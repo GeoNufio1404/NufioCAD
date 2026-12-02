@@ -1,6 +1,9 @@
 #include <nuf/sketch/Sketch.hpp>
 
+#include "CurveContacts.hpp"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -66,84 +69,60 @@ Vec2 BSpline::pointAt(double u) const
 {
     const int n = int(poles.size());
     const int p = effectiveDegree();
-    // Vector de nudos completo (con repeticiones).
-    std::vector<double> flat;
-    const auto distinct = knots();
-    const auto mult = multiplicities();
-    for (std::size_t i = 0; i < distinct.size(); ++i) {
-        flat.insert(flat.end(), std::size_t(mult[i]), distinct[i]);
+    if (std::isnan(u)) {
+        // Sin parámetro no hay punto (como antes): el índice de abajo saldría de los polos.
+        return {u, u};
     }
-    const double t = std::clamp(u, 0.0, 1.0) * distinct.back();
-    int k = p;
-    while (k < n - 1 && t >= flat[std::size_t(k) + 1]) {
-        ++k;
-    }
+    // Nudos uniformes con los extremos repetidos p + 1 veces (los de knots()
+    // y multiplicities()): el nudo i del vector completo es clamp(i − p, 0,
+    // tramos). Se calculan al vuelo, sin reservar memoria: esta función se
+    // llama miles de veces al buscar cortes y áreas.
+    const int spans = n - p;
+    const auto flat = [&](int i) { return double(std::clamp(i - p, 0, spans)); };
+    const double t = std::clamp(u, 0.0, 1.0) * double(spans);
+    const int k = std::min(n - 1, p + int(std::floor(t)));
     // De Boor en coordenadas homogéneas (x·w, y·w, w).
     struct H { double x, y, w; };
-    std::vector<H> d(std::size_t(p) + 1);
+    std::array<H, 16> local{};
+    std::vector<H> heap;
+    H* d = local.data();
+    if (p + 1 > int(local.size())) {
+        heap.resize(std::size_t(p) + 1);
+        d = heap.data();
+    }
     for (int j = 0; j <= p; ++j) {
         const Vec2 pole = poles[std::size_t(j + k - p)];
         const double w = weights.empty() ? 1.0 : weights[std::size_t(j + k - p)];
-        d[std::size_t(j)] = {pole.x * w, pole.y * w, w};
+        d[j] = {pole.x * w, pole.y * w, w};
     }
     for (int r = 1; r <= p; ++r) {
         for (int j = p; j >= r; --j) {
-            const double left = flat[std::size_t(j + k - p)];
-            const double right = flat[std::size_t(j + 1 + k - r)];
+            const double left = flat(j + k - p);
+            const double right = flat(j + 1 + k - r);
             const double alpha = right > left ? (t - left) / (right - left) : 0.0;
-            H& a = d[std::size_t(j)];
-            const H& b = d[std::size_t(j - 1)];
+            H& a = d[j];
+            const H& b = d[j - 1];
             a = {(1 - alpha) * b.x + alpha * a.x, (1 - alpha) * b.y + alpha * a.y, (1 - alpha) * b.w + alpha * a.w};
         }
     }
-    const H& h = d[std::size_t(p)];
+    const H& h = d[p];
     return {h.x / h.w, h.y / h.w};
 }
 
 std::vector<Vec2> polyline(const Geometry& geometry)
 {
-    const auto sampled = [](auto&& at, double from, double to, int segments) {
-        std::vector<Vec2> points;
-        points.reserve(std::size_t(segments) + 1);
-        for (int i = 0; i <= segments; ++i) {
-            points.push_back(at(from + (to - from) * i / segments));
-        }
-        return points;
-    };
-    constexpr double kTwoPi = 2.0 * std::numbers::pi;
-    // Un tramo cada 4° como máximo, al menos 8.
-    const auto arcSegments = [](double sweep) { return std::max(8, int(std::ceil(sweep / (4.0 * std::numbers::pi / 180.0)))); };
-
     if (const auto* l = std::get_if<Line>(&geometry)) {
         return {l->start, l->end};
     }
-    if (const auto* c = std::get_if<Circle>(&geometry)) {
-        return sampled([&](double t) { return polar(c->center, c->radius, t); }, 0.0, kTwoPi, 90);
+    // El muestreo es el de detail::sampling: así una posición en la
+    // polilínea se traduce al parámetro de la curva (Profiles.cpp).
+    const detail::Sampling s = detail::sampling(geometry);
+    std::vector<Vec2> points;
+    points.reserve(std::size_t(std::max(0, s.segments)) + 1);
+    for (int i = 0; s.segments > 0 && i <= s.segments; ++i) {
+        points.push_back(detail::evaluate(geometry, s.from + (s.to - s.from) * i / s.segments));
     }
-    if (const auto* a = std::get_if<Arc>(&geometry)) {
-        double end = a->endAngle;
-        while (end <= a->startAngle) {
-            end += kTwoPi;
-        }
-        return sampled([&](double t) { return polar(a->center, a->radius, t); }, a->startAngle, end,
-                       arcSegments(end - a->startAngle));
-    }
-    if (const auto* e = std::get_if<Ellipse>(&geometry)) {
-        return sampled([&](double t) { return e->pointAt(t); }, 0.0, kTwoPi, 120);
-    }
-    if (const auto* ea = std::get_if<EllipseArc>(&geometry)) {
-        double end = ea->endParam;
-        while (end <= ea->startParam) {
-            end += kTwoPi;
-        }
-        return sampled([&](double t) { return ea->ellipse.pointAt(t); }, ea->startParam, end,
-                       arcSegments(end - ea->startParam));
-    }
-    if (const auto* b = std::get_if<BSpline>(&geometry)) {
-        const int segments = std::max(32, 16 * int(b->poles.size()));
-        return sampled([&](double u) { return b->pointAt(u); }, 0.0, 1.0, segments);
-    }
-    return {};
+    return points;
 }
 
 bool isClosedCurve(const Geometry& geometry)

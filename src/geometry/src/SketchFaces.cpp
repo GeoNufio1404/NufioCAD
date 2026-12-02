@@ -3,6 +3,15 @@
 #include <nuf/sketch/Tools.hpp>
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <ShapeBuild_ReShape.hxx>
+#include <ShapeAnalysis.hxx>
+#include <ShapeFix_Face.hxx>
+#include <gp_Vec.hxx>
+#include <nuf/geometry/Shape.hpp>
 #include <BOPAlgo_Builder.hxx>
 #include <Standard_Failure.hxx>
 #include <BOPAlgo_BuilderFace.hxx>
@@ -23,7 +32,9 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <GC_MakeArcOfEllipse.hxx>
@@ -38,6 +49,7 @@
 #include <gp_Circ.hxx>
 #include <gp_Elips.hxx>
 #include <gp_Pln.hxx>
+
 
 #include <algorithm>
 #include <cmath>
@@ -198,7 +210,7 @@ std::optional<TopoDS_Edge> sketchEdge(const sketch::Entity& e, const gp_Ax3& pla
 namespace {
 
 // El tramo de la arista entre dos puntos suyos (en el sentido de su curva).
-std::optional<TopoDS_Edge> trimmedEdge(const TopoDS_Edge& edge, const gp_Ax3& plane, const sketch::Trim& trim)
+std::optional<TopoDS_Edge> trimmedEdge(const TopoDS_Edge& edge, const gp_Ax3& plane, const sketch::Trim& trim, bool widen)
 {
     const auto at = [&](sketch::Vec2 p) {
         return plane.Location().Translated(gp_Vec(plane.XDirection()) * p.x + gp_Vec(plane.YDirection()) * p.y);
@@ -218,13 +230,75 @@ std::optional<TopoDS_Edge> trimmedEdge(const TopoDS_Edge& edge, const gp_Ax3& pl
     if (!piece.IsDone()) {
         return std::nullopt;
     }
+    // Cada curva se corta en su propio punto del contacto, y en una casi
+    // tangencia los de las dos curvas distan hasta la tolerancia del sketch
+    // (1e-6), más que la del modelador (1e-7): con esa tolerancia en los
+    // vértices del tramo, el contorno los une en uno.
+    constexpr double kSketchJoin = 1.5e-6;
+    BRep_Builder builder;
+    for (TopExp_Explorer ex(piece.Edge(), TopAbs_VERTEX); widen && ex.More(); ex.Next()) {
+        const TopoDS_Vertex& v = TopoDS::Vertex(ex.Current());
+        if (BRep_Tool::Tolerance(v) < kSketchJoin) {
+            builder.UpdateVertex(v, kSketchJoin);
+        }
+    }
     return piece.Edge();
+}
+
+// Un contorno que pasa dos veces por un vértice (la región entre dos curvas
+// tangentes que se tocan en un punto): en ese vértice las dos curvas se tocan
+// tangentes y el cálculo de su intersección (mal condicionado en una
+// tangencia) la sitúa hasta ~1e-6 a lo largo de ellas; con la tolerancia del
+// modelador (1e-7) la comprobación lo veía como un contorno que se corta a sí
+// mismo según hacia dónde mirara el contacto. El vértice toma una tolerancia
+// que cubre esa imprecisión. Dice si el contorno tiene algún vértice así.
+bool widenPinches(const TopoDS_Wire& wire, bool widen)
+{
+    bool pinched = false;
+    constexpr double kPinch = 1e-5;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> seen;
+    std::vector<int> uses;
+    for (TopExp_Explorer ex(wire, TopAbs_VERTEX); ex.More(); ex.Next()) {
+        const int index = seen.Add(ex.Current());
+        if (std::size_t(index) > uses.size()) {
+            uses.resize(std::size_t(index), 0);
+        }
+        ++uses[std::size_t(index) - 1];
+    }
+    BRep_Builder builder;
+    for (int k = 1; k <= seen.Extent(); ++k) {
+        const TopoDS_Vertex& v = TopoDS::Vertex(seen(k));
+        if (uses[std::size_t(k) - 1] > 2) {
+            pinched = true;
+            if (widen && BRep_Tool::Tolerance(v) < kPinch) {
+                builder.UpdateVertex(v, kPinch);
+            }
+        }
+    }
+    return pinched;
+}
+
+// ¿Sirve la cara para modelar? (válida ella y el prisma que sale de ella).
+bool extrudable(const TopoDS_Face& face, const gp_Ax3& plane)
+{
+    if (!BRepCheck_Analyzer(face).IsValid()) {
+        return false;
+    }
+    BRepPrimAPI_MakePrism prism(face, gp_Vec(plane.Direction()));
+    return prism.IsDone() && BRepCheck_Analyzer(prism.Shape()).IsValid();
 }
 
 } // namespace
 
-std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketch::Profile& profile,
-                                       const gp_Ax3& plane, std::vector<EdgeOrigin>* origins)
+namespace {
+
+// La cara del perfil. «widen»: con tolerancias ampliadas en los vértices de
+// los cruces y de los contornos que pasan dos veces por un punto (ver arriba);
+// sin ellas, la construcción más simple (la de siempre). «pinched» dice si
+// algún contorno pasa dos veces por un vértice.
+std::optional<TopoDS_Face> buildFace(const sketch::Sketch& sketch, const sketch::Profile& profile,
+                                     const gp_Ax3& plane, std::vector<EdgeOrigin>* origins, bool widen,
+                                     bool& pinched)
 {
     const auto wireOf = [&](const sketch::Loop& loop) -> std::optional<TopoDS_Wire> {
         BRepBuilderAPI_MakeWire wire;
@@ -236,7 +310,7 @@ std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketc
             }
             if (pe.trim) {
                 // Solo el tramo entre los cruces, en el sentido de la curva.
-                edge = trimmedEdge(*edge, plane, *pe.trim);
+                edge = trimmedEdge(*edge, plane, *pe.trim, widen);
                 if (!edge) {
                     return std::nullopt;
                 }
@@ -254,6 +328,7 @@ std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketc
                 origins->push_back({wire.Edge(), pe.entity});
             }
         }
+        pinched = widenPinches(wire.Wire(), widen) || pinched;
         return wire.Wire();
     };
 
@@ -271,6 +346,173 @@ std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketc
         return std::nullopt;
     }
     return face.Face();
+}
+
+// Las aristas de un contorno, ya compartiendo vértices (sin tolerancias
+// ampliadas), con la curva del sketch de la que sale cada una.
+std::optional<std::vector<EdgeOrigin>> loopEdges(const sketch::Sketch& sketch, const sketch::Loop& loop,
+                                                 const gp_Ax3& plane)
+{
+    BRepBuilderAPI_MakeWire wire;
+    std::vector<EdgeOrigin> edges;
+    for (const sketch::ProfileEdge& pe : loop.edges) {
+        const sketch::Entity* e = sketch.entity(pe.entity);
+        auto edge = e ? sketchEdge(*e, plane) : std::nullopt;
+        if (edge && pe.trim) {
+            edge = trimmedEdge(*edge, plane, *pe.trim, false);
+        }
+        if (!edge) {
+            return std::nullopt;
+        }
+        if (pe.reversed) {
+            edge->Reverse();
+        }
+        wire.Add(*edge);
+        if (!wire.IsDone()) {
+            return std::nullopt;
+        }
+        edges.push_back({wire.Edge(), pe.entity});
+    }
+    return edges;
+}
+
+// Parte un contorno que pasa dos veces por un vértice en los contornos
+// simples que lo forman (la luna entre dos círculos tangentes por dentro es
+// el círculo grande con el pequeño como agujero que lo toca en un punto).
+void splitAtPinches(std::vector<EdgeOrigin> edges, std::vector<std::vector<EdgeOrigin>>& pieces)
+{
+    const auto last = [](const EdgeOrigin& o) { return TopExp::LastVertex(o.edge, true); };
+    for (std::size_t j = 1; j < edges.size(); ++j) {
+        for (std::size_t i = 0; i < j; ++i) {
+            if (last(edges[i]).IsSame(last(edges[j]))) {
+                // Las aristas i+1..j cierran en el vértice; el resto, también.
+                std::vector<EdgeOrigin> inner(edges.begin() + std::ptrdiff_t(i) + 1, edges.begin() + std::ptrdiff_t(j) + 1);
+                edges.erase(edges.begin() + std::ptrdiff_t(i) + 1, edges.begin() + std::ptrdiff_t(j) + 1);
+                splitAtPinches(std::move(inner), pieces);
+                splitAtPinches(std::move(edges), pieces);
+                return;
+            }
+        }
+    }
+    pieces.push_back(std::move(edges));
+}
+
+// Una cara de un contorno que pasa dos veces por un punto solo vale si tiene
+// el área exacta del perfil: si no (un «ocho» de lóbulos no anidados), la
+// cara habría perdido o restado un lóbulo sin decirlo.
+bool sameArea(const TopoDS_Face& face, const sketch::Profile& profile)
+{
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(face, props);
+    return std::abs(props.Mass() - profile.area) <= 1e-3 * std::max(1.0, profile.area);
+}
+
+// La cara con cada contorno partido en sus contornos simples (el de mayor
+// área, el exterior; los demás, agujeros). Devuelve las aristas en «origins».
+std::optional<TopoDS_Face> splitFace(const sketch::Sketch& sketch, const sketch::Profile& profile,
+                                     const gp_Ax3& plane, std::vector<EdgeOrigin>* origins)
+{
+    std::vector<std::vector<EdgeOrigin>> pieces;
+    std::vector<const sketch::Loop*> loops{&profile.outer};
+    for (const sketch::Loop& hole : profile.holes) {
+        loops.push_back(&hole);
+    }
+    for (const sketch::Loop* loop : loops) {
+        auto edges = loopEdges(sketch, *loop, plane);
+        if (!edges) {
+            return std::nullopt;
+        }
+        splitAtPinches(std::move(*edges), pieces);
+    }
+    std::vector<std::pair<double, TopoDS_Wire>> wires;
+    for (const auto& piece : pieces) {
+        BRepBuilderAPI_MakeWire wire;
+        for (const EdgeOrigin& o : piece) {
+            wire.Add(o.edge);
+        }
+        if (!wire.IsDone()) {
+            return std::nullopt;
+        }
+        wires.emplace_back(std::abs(ShapeAnalysis::ContourArea(wire.Wire())), wire.Wire());
+    }
+    std::ranges::sort(wires, [](const auto& a, const auto& b) { return a.first > b.first; });
+    BRepBuilderAPI_MakeFace face(gp_Pln(plane), wires.front().second, true);
+    for (std::size_t k = 1; k < wires.size(); ++k) {
+        face.Add(wires[k].second);
+    }
+    if (!face.IsDone()) {
+        return std::nullopt;
+    }
+    const Handle(ShapeBuild_ReShape) context = new ShapeBuild_ReShape;
+    ShapeFix_Face fix(face.Face());
+    fix.SetContext(context);
+    fix.Perform();
+    if (!extrudable(fix.Face(), plane)) {
+        return std::nullopt;
+    }
+    if (!sameArea(fix.Face(), profile)) {
+        return std::nullopt;
+    }
+    if (origins) {
+        for (const auto& piece : pieces) {
+            for (const EdgeOrigin& o : piece) {
+                const TopoDS_Shape now = context->Apply(o.edge);
+                origins->push_back({!now.IsNull() && now.ShapeType() == TopAbs_EDGE ? TopoDS::Edge(now) : o.edge, o.entity});
+            }
+        }
+    }
+    return fix.Face();
+}
+
+} // namespace
+
+std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketch::Profile& profile,
+                                       const gp_Ax3& plane, std::vector<EdgeOrigin>* origins)
+{
+    const std::size_t originsBefore = origins ? origins->size() : 0;
+    bool pinched = false;
+    const auto widened = buildFace(sketch, profile, plane, origins, true, pinched);
+    if (!widened) {
+        return std::nullopt;
+    }
+    const TopoDS_Face face = *widened;
+    if (!pinched || (extrudable(face, plane) && sameArea(face, profile))) {
+        return face;
+    }
+    // Contorno que pasa dos veces por un punto (dos figuras que se tocan en
+    // un punto, o casi): según hacia dónde mire el contacto, el modelador no
+    // da una cara o un prisma válidos. Primero se intenta reparar la cara;
+    // las aristas que cambie se siguen llamando como su curva.
+    const Handle(ShapeBuild_ReShape) context = new ShapeBuild_ReShape;
+    ShapeFix_Face fix(face);
+    fix.SetContext(context);
+    fix.Perform();
+    if (extrudable(fix.Face(), plane) && sameArea(fix.Face(), profile)) {
+        if (origins) {
+            for (EdgeOrigin& o : *origins) {
+                const TopoDS_Shape now = context->Apply(o.edge);
+                if (!now.IsNull() && now.ShapeType() == TopAbs_EDGE) {
+                    o.edge = TopoDS::Edge(now);
+                }
+            }
+        }
+        return fix.Face();
+    }
+    // Si no, el contorno partido en sus contornos simples (exterior y
+    // agujeros que lo tocan), sin tolerancias ampliadas: así lo construía
+    // «develop» y hay contactos en los que solo esa cara sirve.
+    if (origins) {
+        origins->erase(origins->begin() + std::ptrdiff_t(originsBefore), origins->end());
+    }
+    if (const auto split = splitFace(sketch, profile, plane, origins)) {
+        return split;
+    }
+    if (origins) {
+        // Al modelar, un aviso que dice qué cambiar en el sketch (el dibujo
+        // de la región, sin «origins», se sigue mostrando).
+        throw GeometryError("Las figuras se tocan casi en un punto: sepáralas o solápalas un poco");
+    }
+    return face;
 }
 
 std::vector<TopoDS_Face> profileFaces(const sketch::Sketch& sketch, const gp_Ax3& plane)
