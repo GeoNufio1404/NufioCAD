@@ -10,6 +10,11 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Perfiles con tangencias y elipses que se cruzan (2 dic. 2026, rama `feature/perfiles-tangencias`)
+
+- **Arreglo:** las regiones con un tramo de elipse, arco de elipse o spline cortado por otra curva no formaban cara («Un perfil no forma una cara válida»): el corte se calculaba entre las polilíneas y caía hasta 0,03 fuera de la curva. Ahora los cruces y los contactos (tangencias exactas o a menos de la tolerancia, 1e-6) se afinan sobre las curvas exactas (`src/sketch/src/CurveContacts.cpp`, nuevo); un círculo tangente a otro entra en el grafo con un vértice en el contacto (la «luna» y el círculo pequeño ya no se solapan); en un vértice las curvas salen con su tangente exacta y, si son tangentes, se ordenan por curvatura; el área de cada región se integra sobre las curvas (`Profiles.cpp`). Pruebas: `tests/test_sketch_tangent.cpp`.
+- **Volver atrás:** revertir la fusión de la rama.
+
 ## Versión 0.2.1 y auditoría 5: rendimiento, usabilidad, ACID y documentación (25 nov. 2026)
 
 Resumen de la 0.2.1 respecto de la 0.2.0: menú radial centrado, aristas fáciles de elegir, timeline nueva, colocar con flechas y sombra, cinta y menús ordenados, bayoneta con tope y grada, auditorías 4 y 5. Detalle de la 5 en [`auditorias/auditoria-5-acid-usabilidad.md`](auditorias/auditoria-5-acid-usabilidad.md).

@@ -529,6 +529,17 @@ Rama `feature/auditoria-sketch`. Hace falta un sketch grande: dibuja una **rejil
 | SKP.2 | Termina el sketch y extruye el perfil | Los perfiles salen sin esperas largas |
 | SKP.3 | Acerca y aleja la vista con muchas cotas en pantalla | Las cotas se recolocan con fluidez |
 
+### 2.6 bis Figuras que se tocan o se cruzan con elipses (tangencias)
+
+Código: **TAN**. Estado: **sin probar** (rama `feature/perfiles-tangencias`, sin fusionar hasta que se pruebe). Pruebas automáticas: `nuf_tests "[tangencias]"`.
+
+| ID | Haz esto | Debe pasar |
+|---|---|---|
+| TAN.1 | Círculo de radio 10 en (0, 0) y elipse de centro (2,9948, 0), semiejes 9 y 7,00517, girada 90° (el caso del usuario: toca el círculo en (10, 0) y lo cruza en (5,2; ±8,54)); termina y extruye | Salen **4 regiones** (la parte común, lo del círculo fuera de la elipse y dos puntas finas fuera del círculo que se tocan en (10, 0)); cada una se extruye a su altura |
+| TAN.2 | Elipse que cruza una recta (o un círculo) en cualquier punto; extruye cada región | Todas las regiones forman cara y sólido (antes ninguna región con un tramo de elipse o spline cortado lo hacía) |
+| TAN.3 | Círculo de radio 10 y otro de radio 5 en (5, 0) (tocándolo por dentro en un punto); extruye la «luna» y el círculo pequeño a alturas distintas | Dos regiones que no se solapan; las dos dan sólido |
+| TAN.4 | Lo mismo con el círculo pequeño en (4,9999, 0) (separado 1e-4) | El círculo grande con un agujero y el pequeño, los dos extruibles |
+
 ### 2.7 Pendientes del sketch (categoría S de la hoja de ruta)
 
 Código: **SKS**. Estado: **sin probar** (rama `feature/pendientes-s-sketch`, sin fusionar hasta que se pruebe). Cada prueba tiene su prueba automática, pero ninguna se ha hecho con el ratón.
