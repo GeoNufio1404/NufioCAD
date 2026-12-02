@@ -326,7 +326,7 @@ TEST_CASE("Una referencia vieja sin punto, con varias regiones iguales, avisa", 
 
     const FeatureId ex = doc.addFeature(extrudeOf({old}, 1.0, Operation::NewBody));
     CHECK(doc.status(ex).health == Health::Warning);
-    CHECK(doc.status(ex).message.find("no se distinguen") != std::string::npos);
+    CHECK(doc.status(ex).message.find("no se distingue") != std::string::npos);
 }
 
 TEST_CASE("Una referencia vieja con una sola región posible no avisa", "[perfil-ref]")

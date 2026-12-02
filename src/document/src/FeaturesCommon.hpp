@@ -90,8 +90,11 @@ inline std::vector<geometry::SketchRegion> regionsOf(const ModelState& state, co
     }
     const std::string subject = owner.empty() ? "La operación" : "“" + owner + "”";
     if (ambiguous > 0) {
-        warnings.push_back((ambiguous == 1 ? "Una región elegida en " : "Varias regiones elegidas en ") + subject +
-                           " no se distinguen de otra con las mismas curvas: edita la operación y vuelve a elegirlas.");
+        warnings.push_back(ambiguous == 1
+                               ? "Una región elegida en " + subject +
+                                     " no se distingue de otra con las mismas curvas: edita la operación y vuelve a elegirla."
+                               : "Varias regiones elegidas en " + subject +
+                                     " no se distinguen de otras con las mismas curvas: edita la operación y vuelve a elegirlas.");
     }
     if (repeated > 0) {
         warnings.push_back(subject + " elige más de una vez la misma región: se usa una sola vez.");
