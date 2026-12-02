@@ -1400,7 +1400,9 @@ private:
         const std::vector<Geometry>* list = &info.shapes;
         bool cut = info.shapesCut;
         if (!info.shapesDone) {
-            const bool keep = useLevel_ > 0 && el.node.attrBytes > kHeavyAttributeBytes;
+            // Lo guardado entre todos los elementos no pasa del tope de curvas (si no cupiera, se vuelve a leer en cada copia,
+            // y eso gasta del presupuesto de trabajo).
+            const bool keep = useLevel_ > 0 && el.node.attrBytes > kHeavyAttributeBytes && cachedCurves_ < kMaxCurves;
             std::vector<Geometry>& target = keep ? info.shapes : scratchShapes_;
             target.clear();
             // Cada análisis de un trazado o de unos puntos gasta del presupuesto de trabajo, también cuando se repite.
@@ -1410,8 +1412,9 @@ private:
                 return;
             }
             parsedBytes_ += cost;
-            cut = shapesOf(el, target, keep ? kMaxCurves : kMaxCurves - emitted_);
+            cut = shapesOf(el, target, keep ? kMaxCurves - cachedCurves_ : kMaxCurves - emitted_);
             if (keep) {
+                cachedCurves_ += target.size();
                 info.shapesDone = true;
                 info.shapesCut = cut;
             }
@@ -1547,6 +1550,7 @@ private:
     int useLevel_ = 0;
     std::size_t useVisits_ = 0;
     std::size_t emitted_ = 0;
+    std::size_t cachedCurves_ = 0;  // curvas guardadas en la caché
     std::size_t parsedBytes_ = 0;
 };
 
