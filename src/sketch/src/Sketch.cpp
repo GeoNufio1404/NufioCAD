@@ -3,6 +3,7 @@
 #include "CurveContacts.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -68,37 +69,39 @@ Vec2 BSpline::pointAt(double u) const
 {
     const int n = int(poles.size());
     const int p = effectiveDegree();
-    // Vector de nudos completo (con repeticiones).
-    std::vector<double> flat;
-    const auto distinct = knots();
-    const auto mult = multiplicities();
-    for (std::size_t i = 0; i < distinct.size(); ++i) {
-        flat.insert(flat.end(), std::size_t(mult[i]), distinct[i]);
-    }
-    const double t = std::clamp(u, 0.0, 1.0) * distinct.back();
-    int k = p;
-    while (k < n - 1 && t >= flat[std::size_t(k) + 1]) {
-        ++k;
-    }
+    // Nudos uniformes con los extremos repetidos p + 1 veces (los de knots()
+    // y multiplicities()): el nudo i del vector completo es clamp(i − p, 0,
+    // tramos). Se calculan al vuelo, sin reservar memoria: esta función se
+    // llama miles de veces al buscar cortes y áreas.
+    const int spans = n - p;
+    const auto flat = [&](int i) { return double(std::clamp(i - p, 0, spans)); };
+    const double t = std::clamp(u, 0.0, 1.0) * double(spans);
+    const int k = std::min(n - 1, p + int(std::floor(t)));
     // De Boor en coordenadas homogéneas (x·w, y·w, w).
     struct H { double x, y, w; };
-    std::vector<H> d(std::size_t(p) + 1);
+    std::array<H, 16> local{};
+    std::vector<H> heap;
+    H* d = local.data();
+    if (p + 1 > int(local.size())) {
+        heap.resize(std::size_t(p) + 1);
+        d = heap.data();
+    }
     for (int j = 0; j <= p; ++j) {
         const Vec2 pole = poles[std::size_t(j + k - p)];
         const double w = weights.empty() ? 1.0 : weights[std::size_t(j + k - p)];
-        d[std::size_t(j)] = {pole.x * w, pole.y * w, w};
+        d[j] = {pole.x * w, pole.y * w, w};
     }
     for (int r = 1; r <= p; ++r) {
         for (int j = p; j >= r; --j) {
-            const double left = flat[std::size_t(j + k - p)];
-            const double right = flat[std::size_t(j + 1 + k - r)];
+            const double left = flat(j + k - p);
+            const double right = flat(j + 1 + k - r);
             const double alpha = right > left ? (t - left) / (right - left) : 0.0;
-            H& a = d[std::size_t(j)];
-            const H& b = d[std::size_t(j - 1)];
+            H& a = d[j];
+            const H& b = d[j - 1];
             a = {(1 - alpha) * b.x + alpha * a.x, (1 - alpha) * b.y + alpha * a.y, (1 - alpha) * b.w + alpha * a.w};
         }
     }
-    const H& h = d[std::size_t(p)];
+    const H& h = d[p];
     return {h.x / h.w, h.y / h.w};
 }
 

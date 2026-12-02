@@ -282,6 +282,12 @@ Root parallelBetween(const Curve& a, const Curve& b, const std::vector<Root>& ro
             best = k;
         }
     }
+    // Sin cambio de signo no van paralelas en ningún punto: es un cruce
+    // cerrado (el tramo a ≤ tolerancia a sus lados) y el contacto es el cruce,
+    // el punto del grupo donde las curvas están más juntas.
+    if (std::ranges::all_of(sines, [&](double s) { return (s > 0.0) == (sines.front() > 0.0); })) {
+        return roots[*std::ranges::min_element(group, {}, [&](std::size_t i) { return roots[i].gap; })];
+    }
     // Afina por bisección donde el seno cambia de signo junto a la muestra.
     double lo = double(best) / kSamples;
     double hi = lo;
@@ -427,15 +433,65 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
                 return;
             }
             const Root root = refine(a, b, pa.t0 + sp * (pa.t1 - pa.t0), pb.t0 + tp * (pb.t1 - pb.t0));
-            if (root.gap <= tolerance) {
-                const Vec2 at = a.at(root.t);
+            const Vec2 at = a.at(root.t);
+            if (root.gap <= tolerance
+                && std::ranges::none_of(found, [&](const auto& f) { return distance(f.first, at) <= f.second; })) {
                 // Un cuarto de los trozos: dos cruces distintos más cercanos
                 // no existen sin que la región entre ellos sea más fina que la
                 // tolerancia (y entonces son el mismo contacto).
                 const double reach = 0.25 * (distance(pa.p0, pa.p1) + distance(pb.p0, pb.p1)) + tolerance;
                 found.emplace_back(at, reach);
-                if (std::ranges::none_of(roots, [&](const Root& known) { return distance(a.at(known.t), at) <= tolerance; })) {
-                    roots.push_back(root);
+                const auto keep = [&](const Root& r) {
+                    const Vec2 p = a.at(r.t);
+                    if (std::ranges::none_of(roots, [&](const Root& known) { return distance(a.at(known.t), p) <= tolerance; })) {
+                        roots.push_back(r);
+                    }
+                };
+                keep(root);
+                // Si las curvas siguen juntas (≤ tolerancia) a los lados del
+                // punto (una tangencia, un solape o un cruce muy cerrado), es
+                // el mismo contacto: se recorre ese tramo a pasos que se doblan
+                // (hasta 8 hojas) o se parten, se guardan sus extremos (con
+                // ellos, el contacto queda donde las curvas van paralelas) y
+                // sus hojas ya no se afinan una a una. Más allá, mientras
+                // sigan a menos de 4 tolerancias, una hoja (las que se afinan
+                // están a menos de 3) volvería a caer en este tramo: también
+                // se salta.
+                const double leaf = std::max(std::abs(pa.t1 - pa.t0), 1e-12);
+                const auto walk = [&](double dir, double limit, double finest, double& t, double& u, Vec2& last) {
+                    double step = leaf;
+                    for (int guard = 0; step >= finest && guard < 256; ++guard) {
+                        double next = t + dir * step;
+                        if (!a.closed) {
+                            next = std::clamp(next, a.range.from, a.range.to);
+                        } else if (std::abs(next - root.t) >= 0.5 * (a.range.to - a.range.from)) {
+                            break;
+                        }
+                        if (next == t) {
+                            break;
+                        }
+                        const Vec2 p = a.at(next);
+                        const double v = footOn(b, p, u);
+                        if (distance(p, b.at(v)) <= limit) {
+                            found.emplace_back(p, 0.5 * distance(p, last) + reach);
+                            last = p;
+                            t = next;
+                            u = v;
+                            step = std::min(2.0 * step, 8.0 * leaf);
+                        } else {
+                            step *= 0.5;
+                        }
+                    }
+                };
+                for (const double dir : {-1.0, 1.0}) {
+                    double t = root.t;
+                    double u = root.u;
+                    Vec2 last = at;
+                    walk(dir, tolerance, leaf / 64.0, t, u, last);
+                    if (t != root.t) {
+                        keep(Root{t, u, distance(a.at(t), b.at(u))});
+                    }
+                    walk(dir, 4.0 * tolerance, 0.5 * leaf, t, u, last);
                 }
             }
             return;
@@ -524,23 +580,39 @@ bool liesOn(const Geometry& inner, const Geometry& outer, double tolerance)
     }
     // Cada muestra de «inner» (las de su polilínea y los puntos medios) a
     // menos de la tolerancia de «outer»: se busca el tramo más cercano de la
-    // polilínea de «outer» y se afina sobre la curva.
+    // polilínea de «outer» y se afina sobre la curva. Las muestras van en
+    // orden, así que primero se mira junto al tramo de la anterior y solo si
+    // ahí no está se recorre toda la polilínea.
+    const std::size_t count = b.points.size() - 1;
+    std::size_t previous = 0;
     const auto onOuter = [&](Vec2 p) {
-        double best = 1e300;
-        double bestPosition = 0.0;
-        for (std::size_t j = 0; j + 1 < b.points.size(); ++j) {
-            double s = 0.0;
-            double t = 0.0;
-            closestOnSegments(p, p, b.points[j], b.points[j + 1], s, t);
-            const Vec2 q{b.points[j].x + t * (b.points[j + 1].x - b.points[j].x),
-                         b.points[j].y + t * (b.points[j + 1].y - b.points[j].y)};
-            const double d = distance(p, q);
-            if (d < best) {
-                best = d;
-                bestPosition = double(j) + t;
+        const auto nearest = [&](std::size_t from, std::size_t to) {  // tramos [from, to)
+            double best = 1e300;
+            double bestPosition = 0.0;
+            for (std::size_t k = from; k < to; ++k) {
+                const std::size_t j = k % count;
+                double s = 0.0;
+                double t = 0.0;
+                closestOnSegments(p, p, b.points[j], b.points[j + 1], s, t);
+                const Vec2 q{b.points[j].x + t * (b.points[j + 1].x - b.points[j].x),
+                             b.points[j].y + t * (b.points[j + 1].y - b.points[j].y)};
+                const double d = distance(p, q);
+                if (d < best) {
+                    best = d;
+                    bestPosition = double(j) + t;
+                }
             }
+            return bestPosition;
+        };
+        const std::size_t window = 4;
+        const double local = nearest(previous + count - window, previous + count + window + 1);
+        if (distanceTo(b, p, b.param(local)) <= tolerance) {
+            previous = std::min(count - 1, std::size_t(local));
+            return true;
         }
-        return distanceTo(b, p, b.param(bestPosition)) <= tolerance;
+        const double global = nearest(0, count);
+        previous = std::min(count - 1, std::size_t(global));
+        return distanceTo(b, p, b.param(global)) <= tolerance;
     };
     for (int i = 0; i <= a.range.segments; ++i) {
         if (!onOuter(a.points[std::size_t(i)])) {

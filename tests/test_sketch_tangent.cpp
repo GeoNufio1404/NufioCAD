@@ -286,9 +286,8 @@ TEST_CASE("Tangencias: casi tangentes según la tolerancia (1e-6)", "[sketch][ta
     }
     // Separados 1e-6 o 1e-7, o solapados 1e-9 o 1e-7: para el sketch se tocan
     // (dentro de la tolerancia) y salen las mismas dos regiones; el círculo
-    // pequeño siempre se extruye. La «luna» no la puede construir hoy el
-    // modelador (tolerancia de OpenCASCADE 1e-7 < 1e-6 del sketch): ver la
-    // prueba oculta [.tangencias-pendiente].
+    // pequeño siempre se extruye. La «luna» se extruye o da el aviso de las
+    // figuras que se tocan en un punto: ver la prueba de la luna girada.
     for (const double gap : {1e-6, 1e-7, -1e-9, -1e-7}) {
         DYNAMIC_SECTION("separados " << gap << ": las dos regiones de una tangencia")
         {
@@ -489,6 +488,12 @@ std::vector<std::pair<std::string, sketch::Sketch>> overlappingSketches()
         v.emplace_back("spline de 60 polos y su copia a 1e-7 + recta", s);
     }
     {
+        sketch::Sketch s;  // referencia: la misma spline sin copia
+        s.addBSpline(wavySpline(0));
+        s.addLine({0, 0}, {59, std::sin(59 * 0.7) * 3});
+        v.emplace_back("spline de 60 polos + recta (sin copia)", s);
+    }
+    {
         sketch::Sketch s;
         for (int k = 0; k < 20; ++k) {
             s.addEllipse({{0, 0}, 10, 10 - 1e-3 * k, 0.0});
@@ -652,6 +657,12 @@ TEST_CASE("Tangencias: diagnóstico de los sketches del usuario", "[.diag-tangen
     dump("Sketch1", userSketch1());
     dump("Sketch2", userSketch2());
     dump("circulo dentro de circulo, tangentes en (10, 0)", innerCircles(0.0));
+    {
+        sketch::Sketch poke;
+        poke.addCircle({0, 0}, 10);
+        poke.addCircle(rot({5 + 1e-9, 0}, 0.3), 5);
+        dump("circulo que asoma 1e-9, girado 0.3", poke);
+    }
     for (const double angle : {0.0, kPi / 2}) {
         sketch::Sketch lens;
         lens.addGeometry(rotated(sketch::Circle{{0, 0}, 10}, angle));
