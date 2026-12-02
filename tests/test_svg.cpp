@@ -521,3 +521,160 @@ TEST_CASE("SVG: tiempo de importación de un dibujo de 5000 elementos", "[.svg-r
                                    << " ms, mínimo " << ms.front() << " ms");
     CHECK(count > 0);
 }
+
+// --- Vuelta 2: presupuesto de trabajo y de curvas, avisos exactos ------------------------------------------------
+
+namespace {
+
+std::string repeatText(const std::string& s, std::size_t n)
+{
+    std::string out;
+    out.reserve(s.size() * n);
+    for (std::size_t i = 0; i < n; ++i) {
+        out += s;
+    }
+    return out;
+}
+
+const std::string kHead100 = R"(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100mm" height="100mm" viewBox="0 0 100 100">)";
+
+// Un trazado de «commands» comandos que no dan curvas, copiado 10^5 veces con cinco niveles de 10 «use».
+std::string expensivePathCopies(std::size_t commands)
+{
+    std::string t = kHead100 + "<defs><path id=\"l0\" d=\"M0 0" + repeatText(" L0 0", commands) + "\"/>";
+    for (int level = 1; level <= 5; ++level) {
+        t += "<g id=\"l" + std::to_string(level) + "\">" + repeatText("<use href=\"#l" + std::to_string(level - 1) + "\"/>", 10) + "</g>";
+    }
+    return t + R"(</defs><use href="#l5"/></svg>)";
+}
+
+double secondsOf(const std::string& text, DxfDrawing& out)
+{
+    const auto start = std::chrono::steady_clock::now();
+    out = read(text);
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+} // namespace
+
+TEST_CASE("SVG: un trazado caro copiado cien mil veces con «use» no cuelga la importación (presupuesto de trabajo)", "[svg][svg-use][svg-limites]")
+{
+    DxfDrawing d;
+    // 3 000 comandos (unos 15 KB): antes de la corrección tardaba más de 10 s
+    CHECK(secondsOf(expensivePathCopies(3000), d) < 2.0);
+    INFO(allWarnings(d));
+    CHECK(d.geometry.empty());
+
+    // 100 000 comandos (unos 500 KB): antes 6 minutos
+    const std::string big = expensivePathCopies(100000);
+    CHECK(big.size() > 450000);
+    CHECK(secondsOf(big, d) < 2.0);
+    CHECK(d.geometry.empty());
+}
+
+TEST_CASE("SVG: un «use» con atributos enormes copiado muchas veces no cuelga la importación", "[svg][svg-use][svg-limites]")
+{
+    // style, transform y puntos de 200 KB en un grupo que se copia 10^5 veces
+    const std::string junk = repeatText("fill:none;", 20000);
+    std::string t = kHead100 + "<defs><g id=\"l0\" style=\"" + junk + "\" transform=\"" + repeatText("translate(0 0) ", 12000) +
+                    "\"><polyline points=\"" + repeatText("0,0 ", 50000) + "\"/></g>";
+    for (int level = 1; level <= 5; ++level) {
+        t += "<g id=\"l" + std::to_string(level) + "\">" + repeatText("<use href=\"#l" + std::to_string(level - 1) + "\"/>", 10) + "</g>";
+    }
+    t += R"(</defs><use href="#l5"/></svg>)";
+    DxfDrawing d;
+    CHECK(secondsOf(t, d) < 2.0);
+}
+
+TEST_CASE("SVG: ningún SVG con «use» multiplicado tarda más de 2 s en llegar al aviso", "[svg][svg-use][svg-limites]")
+{
+    DxfDrawing d;
+    // 10 niveles de 10 copias con un círculo: las curvas llegan al tope
+    std::string t = kHead100 + R"(<defs><circle id="l0" cx="1" cy="1" r="1"/>)";
+    for (int level = 1; level <= 10; ++level) {
+        t += "<g id=\"l" + std::to_string(level) + "\">" + repeatText("<use href=\"#l" + std::to_string(level - 1) + "\"/>", 10) + "</g>";
+    }
+    t += R"(</defs><use href="#l10"/></svg>)";
+    CHECK(secondsOf(t, d) < 2.0);
+    CHECK(warns(d, "multiplica"));
+    CHECK(!d.geometry.empty());
+    // abanico ancho: 3 niveles de 1000 y tres «use» arriba
+    t = kHead100 + R"(<defs><rect id="l0" width="1" height="1"/>)";
+    for (int level = 1; level <= 3; ++level) {
+        t += "<g id=\"l" + std::to_string(level) + "\">" + repeatText("<use href=\"#l" + std::to_string(level - 1) + "\"/>", 1000) + "</g>";
+    }
+    t += R"(</defs><use href="#l3"/><use href="#l3"/><use href="#l3"/></svg>)";
+    CHECK(secondsOf(t, d) < 2.0);
+    CHECK(warns(d, "multiplica"));
+}
+
+TEST_CASE("SVG: el tope de curvas es de un millón y se aplica durante la lectura del trazado", "[svg][svg-limites]")
+{
+    DxfDrawing d;
+    // 300 000 segmentos: antes del cambio el tope era de 200 000 curvas
+    CHECK(secondsOf(kHead100 + "<path d=\"M0 0" + repeatText(" l1 0", 300000) + "\"/></svg>", d) < 2.0);
+    INFO(allWarnings(d));
+    CHECK(d.geometry.size() == 300000);
+    CHECK(d.skipped.empty());
+
+    // 1,2 millones: se corta en el millón y se dice
+    CHECK(secondsOf(kHead100 + "<path d=\"M0 0" + repeatText(" l1 0", 1200000) + "\"/></svg>", d) < 3.0);
+    INFO(allWarnings(d));
+    CHECK(d.geometry.size() == 1000000);
+    CHECK(warns(d, "1 000 000 curvas"));
+}
+
+TEST_CASE("SVG: una transformación que anula el dibujo, un viewBox absurdo o un viewBox sin ancho se avisan", "[svg][svg-limites]")
+{
+    const auto zero = read(kHead100 + R"(<g transform="scale(0)"><circle cx="5" cy="5" r="1"/><rect width="5" height="5"/></g></svg>)");
+    INFO(allWarnings(zero));
+    CHECK(zero.geometry.empty());
+    CHECK(warns(zero, "transformación"));
+
+    const auto singular = read(kHead100 + R"(<g transform="scale(0 1)"><rect width="5" height="5"/></g></svg>)");
+    CHECK(singular.geometry.empty());
+    CHECK(warns(singular, "transformación"));
+
+    const auto tiny = read(R"(<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm" viewBox="0 0 1000000000 1000000000"><rect width="1000000000" height="1000000000"/></svg>)");
+    INFO(allWarnings(tiny));
+    CHECK(tiny.geometry.empty());
+    CHECK(warns(tiny, "transformación"));
+
+    for (const char* box : {"0 0 0 100", "0 0 -100 100", "0 0 100 0"}) {
+        const auto d = read(std::string(R"(<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox=")") + box +
+                            R"("><circle cx="5" cy="5" r="1"/></svg>)");
+        INFO(box);
+        INFO(allWarnings(d));
+        CHECK(warns(d, "viewBox"));
+    }
+}
+
+TEST_CASE("SVG: los avisos de la raíz oculta, la profundidad y el ancho negativo dicen lo que pasó", "[svg][svg-limites]")
+{
+    const auto hidden = read(R"(<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="100mm" viewBox="0 0 100 100" style="display:none"><circle cx="5" cy="5" r="1"/></svg>)");
+    INFO(allWarnings(hidden));
+    CHECK(hidden.geometry.empty());
+    CHECK(!warns(hidden, "no es un SVG"));
+    CHECK(warns(hidden, "oculto"));
+
+    // 5 000 «use» encadenados: pasa el corte de 200 niveles del dibujo, no el de 100 de las etiquetas
+    std::string t = kHead100 + R"(<defs><circle id="u0" cx="5" cy="5" r="1"/>)";
+    for (int i = 1; i <= 5000; ++i) {
+        t += "<use id=\"u" + std::to_string(i) + "\" href=\"#u" + std::to_string(i - 1) + "\"/>";
+    }
+    t += R"(</defs><use href="#u5000"/></svg>)";
+    const auto chain = read(t);
+    INFO(allWarnings(chain));
+    CHECK(warns(chain, "encadenados"));
+    CHECK(!warns(chain, "más de 100 niveles"));
+
+    // 150 grupos anidados: pasa de 100 niveles de etiquetas y se dice así
+    const auto nested = read(kHead100 + repeatText("<g>", 150) + R"(<circle cx="5" cy="5" r="1"/>)" + repeatText("</g>", 150) + "</svg>");
+    INFO(allWarnings(nested));
+    CHECK(warns(nested, "más de 100 niveles"));
+
+    const auto negative = read(kHead100 + R"(<symbol id="s" viewBox="0 0 10 10"><circle cx="5" cy="5" r="1"/></symbol><use href="#s" width="-10" height="10"/></svg>)");
+    INFO(allWarnings(negative));
+    CHECK(warns(negative, "negativ"));
+    CHECK(!warns(negative, "sin ancho ni alto"));
+}
