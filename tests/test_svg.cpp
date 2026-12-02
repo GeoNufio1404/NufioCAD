@@ -678,3 +678,23 @@ TEST_CASE("SVG: los avisos de la raíz oculta, la profundidad y el ancho negativ
     CHECK(warns(negative, "negativ"));
     CHECK(!warns(negative, "sin ancho ni alto"));
 }
+
+TEST_CASE("SVG: un elemento con decenas de miles de atributos vacíos copiado cien mil veces por «use» no cuelga", "[svg][svg-use][svg-limites]")
+{
+    std::string t = kHead100 + "<defs><rect id=\"l0\" width=\"1\" height=\"1\" " + repeatText("=\"\" ", 20000) + "/>";
+    for (int level = 1; level <= 5; ++level) {
+        t += "<g id=\"l" + std::to_string(level) + "\">" + repeatText("<use href=\"#l" + std::to_string(level - 1) + "\"/>", 10) + "</g>";
+    }
+    t += R"(</defs><use href="#l5"/></svg>)";
+    DxfDrawing d;
+    CHECK(secondsOf(t, d) < 2.0);
+    CHECK(d.geometry.size() == 400000);
+
+    // Lo mismo con claves de un carácter (no vacías)
+    std::string u = kHead100 + "<defs><rect id=\"l0\" width=\"1\" height=\"1\" " + repeatText("a=\"\" ", 20000) + "/>";
+    for (int level = 1; level <= 5; ++level) {
+        u += "<g id=\"l" + std::to_string(level) + "\">" + repeatText("<use href=\"#l" + std::to_string(level - 1) + "\"/>", 10) + "</g>";
+    }
+    u += R"(</defs><use href="#l5"/></svg>)";
+    CHECK(secondsOf(u, d) < 2.0);
+}
