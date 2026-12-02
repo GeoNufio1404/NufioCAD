@@ -541,6 +541,8 @@ Código: **TAN**. Estado: **sin probar** (rama `feature/perfiles-tangencias`, si
 | TAN.4 | Lo mismo con el círculo pequeño en (4,9999, 0) (separado 1e-4), y girado | El círculo grande con un agujero y el pequeño, los dos extruibles |
 | TAN.5 | Dibuja un círculo, cópialo y pégalo en el mismo sitio (o dibuja 20 elipses de semieje mayor 10 y menor 10; 9,999; 9,998…) | Un círculo duplicado da 1 región; las elipses responden enseguida (menos de 1 s) |
 | TAN.6 | Dos círculos de radio 10 en (0, 0) y (0, 19,99) (una lente muy fina) | Salen 3 regiones (la lente incluida), en cualquier giro |
+| TAN.7 | Círculo de radio 5 en (0, 0) y una sola recta horizontal mucho más larga (de −200 a 200) a y = 4 (o a 0 para el diámetro); termina | Salen 2 regiones (el círculo partido por la recta), no 1, aunque la recta sea 40 veces más larga que el círculo |
+| TAN.8 | Rectángulo de (−8, −8) a (8, 4,9) y círculo de radio 5 en (0, 0), que asoma 0,1 por el lado de arriba; repite con 0,01 y con 1 | Salen 3 regiones (el casquete que asoma, el círculo dentro del rectángulo y el rectángulo con la muesca), nunca 0 |
 
 ### 2.7 Pendientes del sketch (categoría S de la hoja de ruta)
 
