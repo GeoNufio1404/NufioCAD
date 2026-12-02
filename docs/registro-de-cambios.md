@@ -10,6 +10,16 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Importar SVG: `use`, `symbol`, estilos de visibilidad y avisos (2 dic. 2026, feature/svg-use-estilos)
+
+- **`<use>`, `<defs>` y `<symbol>`** (`Svg.cpp`): el archivo se lee ahora en un árbol (sin recursión) y se dibuja siguiendo los `use` (`href` y `xlink:href`), con `x`, `y`, `transform` y el `viewBox` de `symbol` y `svg` anidado. Lo de `defs` no se dibuja solo.
+- **Protección:** ciclos de `use` (directos o indirectos), más de 50 000 copias, más de 200 niveles al dibujar, 100 niveles al leer y 200 000 curvas se cortan con un aviso en español; nunca cuelga ni agota la memoria.
+- **Estilos:** `display:none` y `visibility:hidden` (atributo o `style`, con espacios y mayúsculas; `visibility` se hereda y un hijo puede volver a `visible`). Relleno, trazo y opacidad no cambian la geometría.
+- **Avisos:** textos, imágenes y elementos sin soporte (cuántos y de qué tipo), `use` sin destino o externos, SVG incompleto, números fuera de rango (`1e400`, `nan`, más de 10 km) y codificaciones no entendidas (UTF-16 con o sin marca sí se lee). Todo en un `try/catch` de «todo o nada».
+- **Rendimiento:** SVG de 5000 elementos, 24 ms (23 ms antes).
+- **Pruebas:** `tests/test_svg.cpp` (15 casos, etiquetas `[svg-use]`, `[svg-estilo]`, `[svg-robustez]`, y `[.svg-rendimiento]` oculta). Guía: filas `SVG.1` a `SVG.6`.
+- **Volver atrás:** revertir la fusión de `feature/svg-use-estilos`; solo toca `Svg.cpp` y las pruebas.
+
 ## Versión 0.2.1 y auditoría 5: rendimiento, usabilidad, ACID y documentación (25 nov. 2026)
 
 Resumen de la 0.2.1 respecto de la 0.2.0: menú radial centrado, aristas fáciles de elegir, timeline nueva, colocar con flechas y sombra, cinta y menús ordenados, bayoneta con tope y grada, auditorías 4 y 5. Detalle de la 5 en [`auditorias/auditoria-5-acid-usabilidad.md`](auditorias/auditoria-5-acid-usabilidad.md).
