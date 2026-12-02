@@ -1,4 +1,5 @@
 #include "InterfaceCheck.hpp"
+#include "InterfaceCheckExtras.hpp"
 #include "Recovery.hpp"
 #include "StallWatch.hpp"
 #include "Theme.hpp"
@@ -3052,23 +3053,10 @@ int InterfaceCheck::run()
         undoAll();
     });
 
-    // Lo que cuesta dibujar un cuadro de la vista vacía (el coste de base de la vista, sin pieza ni herramienta).
-    step(QStringLiteral("Coste de dibujar la vista vacía"), [&] {
-        waitIdle();
-        long total = 0;
-        constexpr int kFrames = 30;
-        for (int i = 0; i < kFrames; ++i) {
-            QElapsedTimer frame;
-            frame.start();
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-            window_.viewport_->update();
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-            total += frame.elapsed();
-        }
-        if (current_ != nullptr) {
-            current_->detail += QStringLiteral(" cuadro de la vista vacía: %1 ms").arg(total / kFrames);
-        }
-    });
+    // Los pasos extra de otros archivos (InterfaceCheck_<paquete>.cpp), antes de la comprobación final.
+    for (const ExtraStep& extra : sortedExtraSteps()) {
+        step(extra.name, [&] { extra.run(*this); });
+    }
 
     step(QStringLiteral("Al final todo está limpio"), [&] {
         expect(window_.document_.featureCount() == 0, QStringLiteral("quedan operaciones"));

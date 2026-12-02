@@ -10,6 +10,11 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Andamio de la prueba de interfaz: pasos en archivos propios (2 dic. 2026, rama `feature/pk0-andamio`)
+
+- **Qué:** `InterfaceCheckExtras.hpp` registra pasos extra (`NUF_EXTRA_STEP`) que `InterfaceCheck::run()` ejecuta antes del paso final; cada paquete añade el suyo en `InterfaceCheck_<paquete>.cpp` sin tocar `InterfaceCheck.cpp`. Una línea `friend` en `MainWindow.hpp`. El paso «Coste de dibujar la vista vacía» se movió a `InterfaceCheck_ejemplo.cpp` (mismo nombre, mismo orden). Cómo añadir uno: `docs/desarrollo.md`.
+- **Volver atrás:** revertir la fusión de `feature/pk0-andamio`.
+
 ## Regiones con las mismas curvas se extruyen por separado (2 dic. 2026, rama `feature/regiones-distintas`)
 
 - **Causa:** `ProfileRef` identificaba una región solo por el conjunto de curvas de su contorno exterior. Un círculo cruzado por una recta, dos círculos solapados, un círculo sobre el lado de un cuadrado o el círculo con la elipse de `Error2.nuf` dan regiones que usan las mismas curvas: todas tenían la misma referencia y `resolveProfile` devolvía siempre la primera (se extruía dos veces la misma, sin aviso). No era un fallo de OpenCASCADE ni de la detección de regiones.

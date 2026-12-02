@@ -24,8 +24,11 @@ class QPushButton;
 namespace nuf::app {
 
 class MainWindow;
+struct InterfaceCheckSteps;  // pasos extra en otros archivos (InterfaceCheckExtras.hpp)
 
 class InterfaceCheck {
+    friend struct InterfaceCheckSteps;
+
 public:
     // «thresholdMs»: la parada más larga de la interfaz que se da por buena.
     InterfaceCheck(MainWindow& window, QString reportPath, int thresholdMs);
