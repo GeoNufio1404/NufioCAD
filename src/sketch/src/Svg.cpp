@@ -620,6 +620,7 @@ struct Document {
 Document parseDocument(const std::string& text)
 {
     Document doc;
+    doc.nodes.reserve(text.size() / 40 + 1);  // evita copiar los mapas de atributos al crecer el vector
     doc.nodes.emplace_back();
     struct Open {
         std::string name;
@@ -754,16 +755,24 @@ struct Visibility {
     std::string visibility;
 };
 
+bool equalsNoCase(std::string_view a, std::string_view b)
+{
+    return a.size() == b.size() && std::ranges::equal(a, b, [](char x, char y) { return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y)); });
+}
+
 Visibility visibilityOf(const Node& node)
 {
     Visibility v;
-    if (const auto it = node.attributes.find("display"); it != node.attributes.end()) {
-        v.display = lowerTrim(it->second);
-    }
-    if (const auto it = node.attributes.find("visibility"); it != node.attributes.end()) {
-        v.visibility = lowerTrim(it->second);
-    }
+    // Camino rápido: casi ningún elemento trae estos tres atributos, y esto se llama una vez por elemento.
+    const auto display = node.attributes.find("display");
+    const auto visibility = node.attributes.find("visibility");
     const auto style = node.attributes.find("style");
+    if (display != node.attributes.end()) {
+        v.display = lowerTrim(display->second);
+    }
+    if (visibility != node.attributes.end()) {
+        v.visibility = lowerTrim(visibility->second);
+    }
     if (style == node.attributes.end()) {
         return v;
     }
@@ -776,15 +785,16 @@ Visibility visibilityOf(const Node& node)
         if (colon == std::string_view::npos) {
             continue;
         }
-        const std::string key = lowerTrim(pair.substr(0, colon));
-        if (key != "display" && key != "visibility") {
-            continue;
+        const std::string_view key = trimView(pair.substr(0, colon));
+        const bool isDisplay = equalsNoCase(key, "display");
+        if (!isDisplay && !equalsNoCase(key, "visibility")) {
+            continue;  // fill, stroke, opacity…: no cambian la geometría y no se copian
         }
         std::string value = lowerTrim(pair.substr(colon + 1));
         if (const auto bang = value.find('!'); bang != std::string::npos) {
             value = lowerTrim(std::string_view(value).substr(0, bang));
         }
-        (key == "display" ? v.display : v.visibility) = value;
+        (isDisplay ? v.display : v.visibility) = value;
     }
     return v;
 }
