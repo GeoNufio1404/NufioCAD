@@ -800,3 +800,25 @@ TEST_CASE("Tangencias: diagnóstico de los sketches del usuario", "[.diag-tangen
         dump(name, innerCircles(gap));
     }
 }
+
+TEST_CASE("Tangencias: círculos tangentes por dentro extruyen sin aviso en todos los giros", "[sketch][tangencias]")
+{
+    const double r10 = kPi * 100;
+    const double r5 = kPi * 25;
+    for (const double gap : {0.0, 1e-9}) {
+        for (const double angle : {0.0, 0.3, kPi / 2, kPi, 1.234, -kPi / 3, kPi / 7}) {
+            DYNAMIC_SECTION("separación " << gap << " | giro " << angle)
+            {
+                sketch::Sketch s;
+                s.addGeometry(rotated(sketch::Circle{{0, 0}, 10}, angle));
+                s.addGeometry(rotated(sketch::Circle{{5 - gap, 0}, 5}, angle));
+                const auto profiles = sketch::findProfiles(s);
+                REQUIRE(profiles.size() == 2);
+                // Ninguna región da el aviso: cada una es un sólido válido.
+                CHECK_THAT(requireAllExtrudable(s, profiles), WithinRel(r10, 1e-3));
+                const auto smaller = std::ranges::min_element(profiles, {}, &sketch::Profile::area);
+                CHECK_THAT(smaller->area, WithinRel(r5, 1e-3));
+            }
+        }
+    }
+}
