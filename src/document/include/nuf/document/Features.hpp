@@ -58,18 +58,39 @@ private:
     SketchAttachment attachment_;
 };
 
-// Perfil de un sketch, identificado por las curvas de su contorno exterior
-// (así se reconoce aunque el sketch se edite).
+// Región de un sketch. Se reconoce por las curvas de su contorno exterior y, cuando varias regiones comparten las
+// mismas curvas (un círculo cruzado por una recta, dos círculos solapados…), por un punto bien adentro de ella, su
+// área y su centroide al elegirla. Los archivos viejos solo traen las curvas («located» falso).
 struct ProfileRef {
     FeatureId sketch = 0;
     std::vector<sketch::EntityId> outer;  // ordenadas
+    bool located = false;                 // true si trae punto interior, área y centroide
+    sketch::Vec2 point{};                 // dentro de la región (coordenadas del sketch)
+    double area = 0.0;
+    sketch::Vec2 centroid{};
 
-    friend bool operator==(const ProfileRef&, const ProfileRef&) = default;
+    // Igualdad de todos los campos (dos referencias iguales señalan lo mismo mientras el sketch no cambie).
+    // Para saber qué región señala una referencia, usa matchProfile, no esta comparación.
+    friend bool operator==(const ProfileRef& a, const ProfileRef& b)
+    {
+        return a.sketch == b.sketch && a.outer == b.outer && a.located == b.located && a.point.x == b.point.x &&
+               a.point.y == b.point.y && a.area == b.area && a.centroid.x == b.centroid.x &&
+               a.centroid.y == b.centroid.y;
+    }
 };
 
 ProfileRef profileRef(FeatureId sketch, const sketch::Profile& profile);
-// El perfil que corresponde: el de mismo contorno o, si se editó, el que
-// comparte más curvas (al menos la mitad).
+
+// Qué región de la lista señala una referencia.
+struct ProfileMatch {
+    std::optional<std::size_t> index;  // vacío: la región ya no existe
+    // Varias regiones comparten las mismas curvas y la referencia no basta para distinguirlas (archivo viejo, o
+    // empate exacto): se usó la primera y conviene avisar.
+    bool ambiguous = false;
+};
+// Entre las regiones con el mismo conjunto de curvas (o, si el sketch se editó, las que comparten más, al menos la
+// mitad) elige la que contiene el punto interior; si ninguna lo contiene, la de centroide más cercano y área más parecida.
+ProfileMatch matchProfile(const std::vector<sketch::Profile>& profiles, const ProfileRef& ref);
 std::optional<sketch::Profile> resolveProfile(const std::vector<sketch::Profile>& profiles, const ProfileRef& ref);
 
 // Qué hace el sólido nuevo con los cuerpos que toca.

@@ -399,7 +399,15 @@ Json toJson(const std::vector<ProfileRef>& profiles)
 {
     Json result = Json::array();
     for (const ProfileRef& p : profiles) {
-        result.push_back({{"sketch", p.sketch}, {"outer", p.outer}});
+        Json item = {{"sketch", p.sketch}, {"outer", p.outer}};
+        if (p.located) {
+            // Un punto dentro de la región, su área y su centroide: distinguen las regiones que comparten curvas.
+            // Los archivos viejos y las versiones que no los conocen simplemente los ignoran.
+            item["point"] = {p.point.x, p.point.y};
+            item["area"] = p.area;
+            item["centroid"] = {p.centroid.x, p.centroid.y};
+        }
+        result.push_back(std::move(item));
     }
     return result;
 }
@@ -414,6 +422,20 @@ std::vector<ProfileRef> profilesOf(const Json& j)
                 throw NufError("Perfil mal formado");
             }
             p.outer.push_back(id.get<sk::EntityId>());
+        }
+        // Los campos de región llegaron después: faltan en los archivos viejos (y entonces solo valen las curvas).
+        if (jp.contains("point") && jp.contains("area") && jp.contains("centroid")) {
+            const Json& point = jp.at("point");
+            const Json& centroid = jp.at("centroid");
+            if (!point.is_array() || point.size() != 2 || !centroid.is_array() || centroid.size() != 2 ||
+                !point[0].is_number() || !point[1].is_number() || !centroid[0].is_number() ||
+                !centroid[1].is_number() || !jp.at("area").is_number()) {
+                throw NufError("Perfil mal formado");
+            }
+            p.located = true;
+            p.point = {point[0].get<double>(), point[1].get<double>()};
+            p.area = jp.at("area").get<double>();
+            p.centroid = {centroid[0].get<double>(), centroid[1].get<double>()};
         }
         result.push_back(std::move(p));
     }
