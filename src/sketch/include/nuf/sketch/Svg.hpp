@@ -8,8 +8,11 @@
 // curvas de Bézier salen como B-splines exactas y los arcos como arcos (o arcos de elipse). El tamaño sale en milímetros:
 // con width/height en unidades (mm, cm, in, pt, pc, px) y viewBox se escala a ellas; sin unidades, 1 px = 25,4/96 mm. El
 // eje Y se invierte (en SVG crece hacia abajo) y el dibujo queda en el primer cuadrante, con la esquina inferior
-// izquierda de la caja del documento en el origen. Se ignoran los rellenos, trazos y estilos; el texto, las imágenes y
-// «use» no se importan (salen en «skipped»; convierte el texto a trazados antes de exportar el SVG).
+// izquierda de la caja del documento en el origen. «use» (con «defs» y «symbol» con viewBox) dibuja copias de lo referenciado;
+// display:none y visibility:hidden (atributo o style) ocultan; el resto de rellenos, trazos y estilos se ignora. El texto,
+// las imágenes y otros elementos sin soporte no se importan. Todo lo que no se importó, o se importó a medias (ciclos de
+// «use», topes de trabajo y de curvas, números no válidos, archivo incompleto), sale en «skipped» como frases en español
+// (convierte el texto a trazados antes de exportar el SVG).
 
 #include <nuf/sketch/Dxf.hpp>
 
