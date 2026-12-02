@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <type_traits>
 #include <variant>
 #include <cmath>
@@ -761,6 +762,146 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
         }
     }
     return profiles;
+}
+
+namespace {
+
+// Momento de área de un polígono (área con signo y suma de los centroides ponderados).
+struct Moments {
+    double area = 0.0;
+    double mx = 0.0;
+    double my = 0.0;
+};
+
+Moments momentsOf(const std::vector<Vec2>& polygon)
+{
+    Moments m;
+    for (std::size_t i = 0; i < polygon.size(); ++i) {
+        const Vec2& a = polygon[i];
+        const Vec2& b = polygon[(i + 1) % polygon.size()];
+        const double cross = a.x * b.y - b.x * a.y;
+        m.area += 0.5 * cross;
+        m.mx += (a.x + b.x) * cross / 6.0;
+        m.my += (a.y + b.y) * cross / 6.0;
+    }
+    return m;
+}
+
+double boundaryDistance(const Profile& profile, Vec2 p)
+{
+    double best = std::numeric_limits<double>::infinity();
+    const auto scan = [&](const std::vector<Vec2>& polygon) {
+        for (std::size_t i = 0; i < polygon.size(); ++i) {
+            best = std::min(best, segmentDistance(p, polygon[i], polygon[(i + 1) % polygon.size()]));
+        }
+    };
+    scan(profile.outer.polygon);
+    for (const Loop& hole : profile.holes) {
+        scan(hole.polygon);
+    }
+    return best;
+}
+
+} // namespace
+
+bool profileContains(const Profile& profile, Vec2 point)
+{
+    if (profile.outer.polygon.size() < 3 || !inside(profile.outer.polygon, point)) {
+        return false;
+    }
+    return std::ranges::none_of(profile.holes, [&](const Loop& hole) {
+        return hole.polygon.size() >= 3 && inside(hole.polygon, point);
+    });
+}
+
+Vec2 profileCentroid(const Profile& profile)
+{
+    Moments total = momentsOf(profile.outer.polygon);
+    const double sign = total.area < 0.0 ? -1.0 : 1.0;
+    total.area *= sign;
+    total.mx *= sign;
+    total.my *= sign;
+    for (const Loop& hole : profile.holes) {
+        const Moments h = momentsOf(hole.polygon);
+        const double s = h.area < 0.0 ? -1.0 : 1.0;
+        total.area -= s * h.area;
+        total.mx -= s * h.mx;
+        total.my -= s * h.my;
+    }
+    if (std::abs(total.area) < 1e-12) {
+        return profile.outer.polygon.empty() ? Vec2{} : profile.outer.polygon.front();
+    }
+    return {total.mx / total.area, total.my / total.area};
+}
+
+Vec2 interiorPoint(const Profile& profile)
+{
+    const std::vector<Vec2>& poly = profile.outer.polygon;
+    if (poly.size() < 3) {
+        return poly.empty() ? Vec2{} : poly.front();
+    }
+    double minX = poly.front().x, maxX = minX, minY = poly.front().y, maxY = minY;
+    for (const Vec2& v : poly) {
+        minX = std::min(minX, v.x);
+        maxX = std::max(maxX, v.x);
+        minY = std::min(minY, v.y);
+        maxY = std::max(maxY, v.y);
+    }
+    // Siembra: líneas horizontales que cruzan el contorno; el punto medio de cada tramo interior es candidato.
+    constexpr int kRows = 33;
+    std::optional<Vec2> best;
+    double bestDistance = -1.0;
+    const auto consider = [&](Vec2 p) {
+        if (!profileContains(profile, p)) {
+            return;
+        }
+        const double d = boundaryDistance(profile, p);
+        if (d > bestDistance) {
+            bestDistance = d;
+            best = p;
+        }
+    };
+    std::vector<double> xs;
+    for (int row = 0; row < kRows; ++row) {
+        const double y = minY + (maxY - minY) * (row + 0.5) / kRows;
+        xs.clear();
+        for (std::size_t i = 0; i < poly.size(); ++i) {
+            const Vec2& a = poly[i];
+            const Vec2& b = poly[(i + 1) % poly.size()];
+            if ((a.y > y) != (b.y > y)) {
+                xs.push_back(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+            }
+        }
+        // Los agujeros parten el tramo: se añaden sus cruces para tener tramos exteriores a ellos.
+        for (const Loop& hole : profile.holes) {
+            for (std::size_t i = 0; i < hole.polygon.size(); ++i) {
+                const Vec2& a = hole.polygon[i];
+                const Vec2& b = hole.polygon[(i + 1) % hole.polygon.size()];
+                if ((a.y > y) != (b.y > y)) {
+                    xs.push_back(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y));
+                }
+            }
+        }
+        std::ranges::sort(xs);
+        for (std::size_t i = 0; i + 1 < xs.size(); ++i) {
+            consider({0.5 * (xs[i] + xs[i + 1]), y});
+        }
+    }
+    if (!best) {
+        return profileCentroid(profile);
+    }
+    // Afinado: se busca alrededor del mejor con un paso cada vez menor.
+    double step = (maxY - minY + maxX - minX) / (2.0 * kRows);
+    for (int round = 0; round < 12; ++round) {
+        const Vec2 center = *best;
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                consider({center.x + dx * step, center.y + dy * step});
+            }
+        }
+        step *= 0.6;
+    }
+    return *best;
 }
 
 std::size_t geometryFingerprint(const Sketch& sketch)

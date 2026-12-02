@@ -10,6 +10,18 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Regiones con las mismas curvas se extruyen por separado (2 dic. 2026, rama `feature/regiones-distintas`)
+
+- **Causa:** `ProfileRef` identificaba una región solo por el conjunto de curvas de su contorno exterior. Un círculo cruzado por una recta, dos círculos solapados, un círculo sobre el lado de un cuadrado o el círculo con la elipse de `Error2.nuf` dan regiones que usan las mismas curvas: todas tenían la misma referencia y `resolveProfile` devolvía siempre la primera (se extruía dos veces la misma, sin aviso). No era un fallo de OpenCASCADE ni de la detección de regiones.
+- **Arreglo (`Features.hpp/.cpp`, `Profiles.hpp/.cpp`):** `ProfileRef` guarda además un **punto interior** de la región (el del polígono más lejos de todos los bordes, calculado por `sketch::interiorPoint`), su **área** y su **centroide**. La nueva `matchProfile` toma las regiones con las mismas curvas (o, si el sketch se editó, las que comparten más, al menos la mitad) y entre ellas elige la que **contiene el punto**; si ninguna lo contiene, la de centroide más cercano y área más parecida; un empate exacto se marca `ambiguous`. `resolveProfile` sigue existiendo y usa `matchProfile`.
+- **Avisos (`FeaturesCommon.hpp`, `regionsOf`):** «Una región elegida en “Extrusión2” no se distingue de otra con las mismas curvas: edita la operación y vuelve a elegirlas» (archivos viejos con varias regiones iguales; se usa la primera), y «“Extrusión2” elige más de una vez la misma región: se usa una sola vez» (dos referencias que dan a la misma región, p. ej. el `Error2.nuf` viejo). Un archivo viejo con una sola región posible se abre sin aviso, igual que antes.
+- **Herramientas (`FeatureTools.cpp`):** al editar una operación solo se marca en la vista la región elegida (antes se marcaban todas las que compartían curvas); una región no se elige dos veces.
+- **Formato del archivo `.nuf` (`DocumentFile.cpp`):** cada perfil de una extrusión, revolución, barrido, loft o vaciado guarda, además de `sketch` y `outer`, los campos `point` (`[x, y]`), `area` y `centroid` (`[x, y]`). Los tres van juntos y son opcionales al leer: un archivo sin ellos se abre como antes. Un archivo nuevo en la 0.2.1 sigue abriendo (los campos extra se ignoran), pero ahí vuelve el comportamiento viejo con regiones que comparten curvas.
+- **Pruebas:** `tests/test_profile_ref.cpp` (etiqueta `[perfil-ref]`): seis casos del adversario (círculo y recta, cuerda, círculo en cuatro, Venn, círculo sobre el lado de un cuadrado, elipse cortada) más Sketch1 y Sketch2 de `Error2`: referencias distintas, `resolveProfile` devuelve cada región, extruir todas suma las áreas, cada una por separado, ida y vuelta por archivo, sketch editado, avisos y referencia vieja. Guía: filas `REG.1` a `REG.6` (3.1.2).
+- **Volver atrás:** revertir la fusión de `feature/regiones-distintas`; los archivos guardados con los campos nuevos siguen abriendo (se ignoran).
+
+---
+
 ## Importar SVG: `use`, `symbol`, estilos de visibilidad y avisos (2 dic. 2026, feature/svg-use-estilos)
 
 - **`<use>`, `<defs>` y `<symbol>`** (`Svg.cpp`): el archivo se lee ahora en un árbol sin recursión (las etiquetas y los atributos son posiciones en el texto, sin copiar cadenas) y se dibuja siguiendo los `use` (`href` y `xlink:href`), con `x`, `y`, `transform` y el `viewBox` de `symbol` y `svg` anidado. Lo de `defs` no se dibuja solo.

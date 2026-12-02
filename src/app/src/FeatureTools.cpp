@@ -188,14 +188,10 @@ void FeatureTool::start()
             if (sk == nullptr) {
                 continue;
             }
+            // La región que señala la referencia, y solo esa: otras con las mismas curvas no se marcan.
             const std::vector<sketch::Profile> found = sketch::findProfiles(*sk);
-            if (const auto profile = document::resolveProfile(found, ref)) {
-                const document::ProfileRef exact = document::profileRef(ref.sketch, *profile);
-                for (std::size_t i = 0; i < found.size(); ++i) {
-                    if (document::profileRef(ref.sketch, found[i]) == exact) {
-                        regions.push_back({ref.sketch, int(i)});
-                    }
-                }
+            if (const auto match = document::matchProfile(found, ref); match.index) {
+                regions.push_back({ref.sketch, int(*match.index)});
             }
         }
         viewport_.selectProfiles(regions);
@@ -265,7 +261,11 @@ std::vector<document::ProfileRef> FeatureTool::profilesOf(const render::ModelSel
         }
         const std::vector<sketch::Profile> found = sketch::findProfiles(*sk);
         if (p.index >= 0 && p.index < int(found.size())) {
-            refs.push_back(document::profileRef(p.sketch, found[std::size_t(p.index)]));
+            // Una región no se elige dos veces.
+            const document::ProfileRef ref = document::profileRef(p.sketch, found[std::size_t(p.index)]);
+            if (std::ranges::find(refs, ref) == refs.end()) {
+                refs.push_back(ref);
+            }
         }
     }
     return refs;

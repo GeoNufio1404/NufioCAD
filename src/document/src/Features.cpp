@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <utility>
 #include <numbers>
 #include <map>
 #include <set>
@@ -179,37 +180,109 @@ std::vector<FeatureId> SketchFeature::dependencies() const
 
 // --- Perfiles ----------------------------------------------------------------
 
+namespace {
+
+// Las curvas del contorno exterior, ordenadas y sin repetir.
+std::vector<sketch::EntityId> outerCurves(const sketch::Profile& profile)
+{
+    std::vector<sketch::EntityId> curves;
+    for (const sketch::ProfileEdge& e : profile.outer.edges) {
+        curves.push_back(e.entity);
+    }
+    std::ranges::sort(curves);
+    curves.erase(std::unique(curves.begin(), curves.end()), curves.end());
+    return curves;
+}
+
+} // namespace
+
 ProfileRef profileRef(FeatureId sketch, const sketch::Profile& profile)
 {
-    ProfileRef ref{sketch, {}};
-    for (const sketch::ProfileEdge& e : profile.outer.edges) {
-        ref.outer.push_back(e.entity);
-    }
-    std::ranges::sort(ref.outer);
-    ref.outer.erase(std::unique(ref.outer.begin(), ref.outer.end()), ref.outer.end());
+    ProfileRef ref{sketch, outerCurves(profile)};
+    ref.located = true;
+    ref.point = sketch::interiorPoint(profile);
+    ref.area = profile.area;
+    ref.centroid = sketch::profileCentroid(profile);
     return ref;
+}
+
+ProfileMatch matchProfile(const std::vector<sketch::Profile>& profiles, const ProfileRef& ref)
+{
+    // Candidatas: las de las mismas curvas o, si no hay, las que comparten más (al menos la mitad).
+    std::vector<std::size_t> candidates;
+    std::size_t bestShared = 0;
+    bool exact = false;
+    for (std::size_t i = 0; i < profiles.size(); ++i) {
+        const std::vector<sketch::EntityId> curves = outerCurves(profiles[i]);
+        if (curves == ref.outer) {
+            if (!exact) {
+                candidates.clear();  // hay coincidencia exacta: las parciales ya no cuentan
+                exact = true;
+            }
+            candidates.push_back(i);
+            continue;
+        }
+        if (exact) {
+            continue;
+        }
+        std::vector<sketch::EntityId> shared;
+        std::ranges::set_intersection(curves, ref.outer, std::back_inserter(shared));
+        if (shared.size() > bestShared) {
+            bestShared = shared.size();
+            candidates.assign(1, i);
+        } else if (shared.size() == bestShared && bestShared > 0) {
+            candidates.push_back(i);
+        }
+    }
+    if (candidates.empty() || (!exact && 2 * bestShared < ref.outer.size())) {
+        return {};
+    }
+    if (candidates.size() == 1) {
+        return {candidates.front(), false};
+    }
+    if (!ref.located) {
+        return {candidates.front(), true};  // no hay con qué distinguirlas
+    }
+    // Las que contienen el punto interior (las regiones no se solapan: normalmente queda una).
+    std::vector<std::size_t> containing;
+    for (std::size_t i : candidates) {
+        if (sketch::profileContains(profiles[i], ref.point)) {
+            containing.push_back(i);
+        }
+    }
+    const std::vector<std::size_t>& pool = containing.empty() ? candidates : containing;
+    if (pool.size() == 1) {
+        return {pool.front(), false};
+    }
+    // Sin punto que valga (el sketch se editó) o con varias: centroide más cercano y, a igual distancia, área más parecida.
+    const auto score = [&](std::size_t i) {
+        const sketch::Vec2 c = sketch::profileCentroid(profiles[i]);
+        return std::pair{std::hypot(c.x - ref.centroid.x, c.y - ref.centroid.y), std::abs(profiles[i].area - ref.area)};
+    };
+    std::size_t best = pool.front();
+    auto bestScore = score(best);
+    bool tie = false;
+    for (std::size_t k = 1; k < pool.size(); ++k) {
+        const auto s = score(pool[k]);
+        constexpr double kTie = 1e-9;
+        if (std::abs(s.first - bestScore.first) <= kTie && std::abs(s.second - bestScore.second) <= kTie) {
+            tie = true;
+        } else if (s < bestScore) {
+            best = pool[k];
+            bestScore = s;
+            tie = false;
+        }
+    }
+    return {best, tie};
 }
 
 std::optional<sketch::Profile> resolveProfile(const std::vector<sketch::Profile>& profiles, const ProfileRef& ref)
 {
-    const sketch::Profile* best = nullptr;
-    std::size_t bestShared = 0;
-    for (const sketch::Profile& profile : profiles) {
-        const ProfileRef candidate = profileRef(ref.sketch, profile);
-        if (candidate.outer == ref.outer) {
-            return profile;
-        }
-        std::vector<sketch::EntityId> shared;
-        std::ranges::set_intersection(candidate.outer, ref.outer, std::back_inserter(shared));
-        if (shared.size() > bestShared) {
-            bestShared = shared.size();
-            best = &profile;
-        }
+    const ProfileMatch match = matchProfile(profiles, ref);
+    if (!match.index) {
+        return std::nullopt;
     }
-    if (best != nullptr && 2 * bestShared >= ref.outer.size()) {
-        return *best;
-    }
-    return std::nullopt;
+    return profiles[*match.index];
 }
 
 // --- Aplicar a los cuerpos ---------------------------------------------------
@@ -332,7 +405,7 @@ geometry::Shape ExtrudeFeature::tool(const ModelState& state, std::vector<std::s
     try {
         if (!profiles.empty()) {
             std::vector<geometry::Shape> tools;
-            for (const geometry::SketchRegion& region : regionsOf(state, profiles, notes)) {
+            for (const geometry::SketchRegion& region : regionsOf(state, profiles, notes, name())) {
                 tools.push_back(geometry::extrude(tag(), region, spec, state.shapes()));
             }
             return fuseTools(tools);
@@ -442,7 +515,7 @@ geometry::Shape RevolveFeature::tool(const ModelState& state, std::vector<std::s
     try {
         const geometry::Axis ax = resolveAxis(state, axis);
         std::vector<geometry::Shape> tools;
-        for (const geometry::SketchRegion& region : regionsOf(state, profiles, notes)) {
+        for (const geometry::SketchRegion& region : regionsOf(state, profiles, notes, name())) {
             tools.push_back(geometry::revolve(tag(), region, ax, spec));
         }
         return fuseTools(tools);

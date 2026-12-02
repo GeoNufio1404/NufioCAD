@@ -609,6 +609,19 @@ superficies libres.
 | EXT.7 | Medio cilindro (Revolución de un rectángulo, 180°). Un cuadrado que sale del eje, desde cada lado, hasta su pared curva | Desde el lado de la pared llega a ella; desde el otro lado cruza el cilindro por dentro y termina en la pared de enfrente (no se detiene en el aire donde no hay pared) |
 | EXT.8 | Un cuarto o un octavo de cilindro y un cuadrado que cruza la superficie solo por donde no hay pared | Mensaje «cruza la superficie de la cara de destino, pero no en el trozo que forma la cara» |
 
+#### 3.1.2 Regiones que comparten curvas se extruyen por separado (`REG`)
+
+Un círculo cruzado por una recta, dos círculos solapados o un círculo con una elipse dan regiones limitadas por las mismas curvas. Cada región se reconoce por sus curvas y por un punto que contiene.
+
+| ID | Haz esto | Debe pasar |
+|---|---|---|
+| REG.1 | Abre `Error.nuf` (o dibuja un círculo de 20 mm y una elipse que lo cruce). Extruir › elige solo una de las regiones y acepta; luego otra Extruir con otra región y otra altura | Cada extrusión crea el sólido de la región elegida, no el de la primera; las alturas son las que pusiste |
+| REG.2 | Extruir › elige a la vez las tres regiones (círculo y elipse solapados) con una altura | Sale el sólido completo con las tres partes, no tres veces la misma |
+| REG.3 | Dibuja un círculo y una recta que lo cruce sin ser diámetro. Extruir la parte menor a 5 mm y la mayor a 8 mm (dos operaciones) | Cada parte con su altura |
+| REG.4 | Guarda, cierra y abre el `.nuf` de REG.1; edita la operación con doble clic | Los mismos sólidos; al editar, solo la región elegida aparece marcada en la vista |
+| REG.5 | Abre un `.nuf` guardado antes de este cambio con una extrusión de regiones que comparten curvas (`Error2.nuf` viejo) | La operación muestra un aviso («no se distingue de otra…» o «elige más de una vez la misma región»); al editarla y volver a elegir las regiones el aviso desaparece |
+| REG.6 | Con las regiones de REG.1 ya extruidas, mueve la elipse o cambia su tamaño un poco | Cada extrusión sigue a su región; Deshacer y Rehacer devuelven los mismos sólidos |
+
 ### 3.2 Operaciones de acabado (modificar)
 
 Código: **ACA**.
