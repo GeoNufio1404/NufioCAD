@@ -10,6 +10,12 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK6: errores del kernel en español y vista previa opaca
+- **Errores (U3):** el mensaje de un fallo del kernel ahora es «No se pudo …. Causa probable: …. Qué probar: ….» y el texto técnico de OpenCASCADE (en inglés) pasa a un texto secundario al final, «Detalle técnico: …». El consejo depende de la causa (vector de longitud cero, valor negativo, ángulo fuera de rango, perfil abierto…) y solo cuando no hay uno propio se usa el fijo de la operación. Archivo: `src/geometry/src/Modeling.cpp` (`kernelFailureMessage`, nueva, y `kernelFailure`); prueba en `tests/test_modeling.cpp`. Para volver atrás: revertir el commit.
+- **Vista previa opaca (U4):** casilla en Archivo › Configuración, «Vista previa opaca de los generadores y herramientas»; se guarda en `view/opaquePreview` y se recuerda al reabrir. Archivos: `src/app/src/SettingsDialog.cpp`, `src/render/src/ViewportBodies.cpp`. Pendiente: los segundos transcurridos en «Calculando…» (el distintivo está en `MainWindow.cpp`, fuera de esta entrega).
+
+---
+
 ## Andamio de la prueba de interfaz: pasos en archivos propios (2 dic. 2026, rama `feature/pk0-andamio`)
 
 - **Qué:** `InterfaceCheckExtras.hpp` registra pasos extra (`NUF_EXTRA_STEP`) que `InterfaceCheck::run()` ejecuta antes del paso final; cada paquete añade el suyo en `InterfaceCheck_<paquete>.cpp` sin tocar `InterfaceCheck.cpp`. Una línea `friend` en `MainWindow.hpp`. El paso «Coste de dibujar la vista vacía» se movió a `InterfaceCheck_ejemplo.cpp` (mismo nombre, mismo orden). Cómo añadir uno: `docs/desarrollo.md`.
