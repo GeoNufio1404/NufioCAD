@@ -77,6 +77,14 @@ vcpkg compila OpenCASCADE solo para Release (triplete `x64-windows-release`) la 
 | Pruebas manuales | [`guia-de-pruebas.md`](guia-de-pruebas.md) | Lo que no ve una prueba automática: claridad, fluidez, aspecto |
 | Archivo de referencia | `tests/data/v1.nuf` | Si un cambio rompe el formato `.nuf`, falla una prueba. Se regenera **solo a propósito** con `NUF_WRITE_REFERENCE=1` |
 
+**Añadir pasos a la prueba de interfaz sin tocar `InterfaceCheck.cpp`:**
+1. Crea `src/app/src/InterfaceCheck_<paquete>.cpp` y añádelo a `src/app/CMakeLists.txt` (modelo: `InterfaceCheck_ejemplo.cpp`).
+2. Incluye `InterfaceCheck.hpp`, `InterfaceCheckExtras.hpp` y `MainWindow.hpp`, y dentro de `namespace nuf::app` escribe `NUF_EXTRA_STEP(MiPaso, "Nombre del informe") { ... }`.
+3. El cuerpo tiene `check` (la `InterfaceCheck`) y acceso a lo privado de `MainWindow`: `check.window_.tool_`, `check.expect(cond, "mensaje")`, `check.settle(ms)`, `check.waitIdle()`, `check.current_->detail`.
+4. El paso se registra solo; corre antes de «Al final todo está limpio», ordenado por nombre, con el mismo informe, la medición de paradas y `NUF_PRUEBA_SOLO`. Debe dejar el diseño limpio (`undoAll()`).
+5. Cambiar el `.hpp` obliga a compilar con `/limpio`; añadir solo un `.cpp` de pasos no.
+
+
 Cómo medir el rendimiento de forma comparable: [`rendimiento/mediciones.md`](rendimiento/mediciones.md).
 
 ## Opciones de la línea de comandos

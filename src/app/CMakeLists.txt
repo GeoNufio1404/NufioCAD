@@ -37,6 +37,8 @@ add_executable(nuf_app
     src/ExpressionSpinBox.cpp
     src/InterfaceCheck.cpp
     src/InterfaceCheck.hpp
+    src/InterfaceCheckExtras.hpp
+    src/InterfaceCheck_ejemplo.cpp
     src/GeneratorTool.cpp
     src/GeneratorTool.hpp
     src/SettingsDialog.cpp

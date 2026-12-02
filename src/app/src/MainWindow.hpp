@@ -71,6 +71,7 @@ class TimelineWidget;
 class MainWindow final : public QMainWindow {
     Q_OBJECT
     friend class InterfaceCheck;  // la prueba automática de la interfaz (--prueba-interfaz)
+    friend struct InterfaceCheckSteps;  // sus pasos extra, en archivos propios (InterfaceCheckExtras.hpp)
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
