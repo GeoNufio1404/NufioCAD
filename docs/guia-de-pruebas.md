@@ -537,8 +537,10 @@ Código: **TAN**. Estado: **sin probar** (rama `feature/perfiles-tangencias`, si
 |---|---|---|
 | TAN.1 | Círculo de radio 10 en (0, 0) y elipse de centro (2,9948, 0), semiejes 9 y 7,00517, girada 90° (el caso del usuario: toca el círculo en (10, 0) y lo cruza en (5,2; ±8,54)); termina y extruye | Salen **4 regiones** (la parte común, lo del círculo fuera de la elipse y dos puntas finas fuera del círculo que se tocan en (10, 0)); cada una se extruye a su altura |
 | TAN.2 | Elipse que cruza una recta (o un círculo) en cualquier punto; extruye cada región | Todas las regiones forman cara y sólido (antes ninguna región con un tramo de elipse o spline cortado lo hacía) |
-| TAN.3 | Círculo de radio 10 y otro de radio 5 en (5, 0) (tocándolo por dentro en un punto); extruye la «luna» y el círculo pequeño a alturas distintas | Dos regiones que no se solapan; las dos dan sólido |
-| TAN.4 | Lo mismo con el círculo pequeño en (4,9999, 0) (separado 1e-4) | El círculo grande con un agujero y el pequeño, los dos extruibles |
+| TAN.3 | Círculo de radio 10 y otro de radio 5 en (5, 0) (tocándolo por dentro en un punto); extruye la «luna» y el círculo pequeño a alturas distintas. Repite con el círculo pequeño en (−5, 0) y en (3,54; 3,54) (el contacto mirando a otro lado) | Dos regiones que no se solapan; el círculo pequeño siempre da sólido; la luna da sólido o el aviso «Las figuras se tocan casi en un punto: sepáralas o solápalas un poco» (con (−5, 0) sale el aviso), nunca un sólido roto ni otro error |
+| TAN.4 | Lo mismo con el círculo pequeño en (4,9999, 0) (separado 1e-4), y girado | El círculo grande con un agujero y el pequeño, los dos extruibles |
+| TAN.5 | Dibuja un círculo, cópialo y pégalo en el mismo sitio (o dibuja 20 elipses de semieje mayor 10 y menor 10; 9,999; 9,998…) | Un círculo duplicado da 1 región; las elipses responden enseguida (menos de 1 s) |
+| TAN.6 | Dos círculos de radio 10 en (0, 0) y (0, 19,99) (una lente muy fina) | Salen 3 regiones (la lente incluida), en cualquier giro |
 
 ### 2.7 Pendientes del sketch (categoría S de la hoja de ruta)
 
