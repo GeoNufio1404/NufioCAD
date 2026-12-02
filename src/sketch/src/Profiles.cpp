@@ -1,5 +1,6 @@
 #include <nuf/sketch/Profiles.hpp>
 
+#include "CurveContacts.hpp"
 #include "Curves2d.hpp"
 
 #include <algorithm>
@@ -62,32 +63,6 @@ double positionOn(const std::vector<Vec2>& points, Vec2 p)
         }
     }
     return best;
-}
-
-// Cruces entre dos polilíneas (segmento a segmento).
-std::vector<Vec2> polylineCrossings(const std::vector<Vec2>& p, const std::vector<Vec2>& q, double tolerance)
-{
-    std::vector<Vec2> result;
-    for (std::size_t i = 0; i + 1 < p.size(); ++i) {
-        for (std::size_t j = 0; j + 1 < q.size(); ++j) {
-            const Vec2 d1{p[i + 1].x - p[i].x, p[i + 1].y - p[i].y};
-            const Vec2 d2{q[j + 1].x - q[j].x, q[j + 1].y - q[j].y};
-            const double denom = d1.x * d2.y - d1.y * d2.x;
-            if (std::abs(denom) < 1e-14) {
-                continue;
-            }
-            const double s = ((q[j].x - p[i].x) * d2.y - (q[j].y - p[i].y) * d2.x) / denom;
-            const double t = ((q[j].x - p[i].x) * d1.y - (q[j].y - p[i].y) * d1.x) / denom;
-            if (s < -1e-9 || s > 1.0 + 1e-9 || t < -1e-9 || t > 1.0 + 1e-9) {
-                continue;
-            }
-            const Vec2 x{p[i].x + s * d1.x, p[i].y + s * d1.y};
-            if (std::ranges::none_of(result, [&](Vec2 r) { return distance(r, x) <= tolerance; })) {
-                result.push_back(x);
-            }
-        }
-    }
-    return result;
 }
 
 // Dirección con la que el tramo sale de su inicio (atStart) o de su fin
@@ -246,8 +221,20 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
         sources.push_back({&e, std::move(points), closed, {}});
     }
 
-    // Cruces entre curvas: exactos entre rectas y circunferencias; con la
-    // polilínea en el resto. Cada cruce parte las dos curvas en el mismo punto.
+    // Puntos comunes entre curvas. Política de tolerancia:
+    // - Dos curvas tienen un punto común donde están a ≤ «tolerance» (el
+    //   mismo valor que une vértices), tanto si se cruzan como si solo se
+    //   tocan (tangencia exacta o casi exacta: una separación o un solape
+    //   menor que la tolerancia cuenta como contacto).
+    // - Dos puntos comunes entre los que las curvas no se separan más de
+    //   «tolerance» son uno solo: la región entre ellas sería más fina que la
+    //   tolerancia y no se podría construir.
+    // - El punto se afina sobre las curvas exactas (no sobre sus polilíneas):
+    //   el tramo de cada curva empieza y acaba sobre ella, como exige el
+    //   modelador al recortar la arista. Antes se cortaban las polilíneas y el
+    //   corte de una elipse o spline caía fuera de la curva (hasta 0,03 mm):
+    //   ninguna región con esos tramos formaba una cara.
+    // Entre dos rectas el cruce es exacto y analítico.
     std::vector<std::vector<std::pair<double, Vec2>>> splits(sources.size());
     // Caja de cada curva (algo holgada: la polilínea de un círculo queda por
     // dentro de la curva): dos curvas con las cajas separadas no se cruzan, y
@@ -281,8 +268,8 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
                 crossings = detail::intersections(detail::curveOf(*sources[i].entity),
                                                   detail::curveOf(*sources[j].entity));
             } else {
-                // Cruces y contactos sobre las curvas exactas (ver «Política
-                // de tolerancia» arriba). Cada curva se parte en su propio
+                // Cruces y contactos sobre las curvas exactas (ver la política
+                // de tolerancia arriba). Cada curva se parte en su propio
                 // punto: el tramo empieza y acaba sobre la curva.
                 const bool simple = detail::isSimpleCurve(*sources[i].entity) && detail::isSimpleCurve(*sources[j].entity);
                 for (const detail::Contact& c :
@@ -345,10 +332,13 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
         if (src.closed && unique.size() >= 2 && distance(unique.front().second, unique.back().second) <= tolerance) {
             unique.pop_back();
         }
-        if (src.closed && unique.size() < 2) {
-            closed.push_back(&e);  // un solo contacto no la divide
+        if (src.closed && unique.empty()) {
+            closed.push_back(&e);  // sin contactos: contorno por sí sola
             continue;
         }
+        // Un solo contacto (dos círculos tangentes): la curva entera es una
+        // arista que sale y vuelve a ese vértice, para que el grafo vea que
+        // las dos figuras se tocan y la región entre ellas se cierre ahí.
 
         // Tramos: entre cortes consecutivos (y los extremos, si es abierta).
         std::vector<std::pair<double, Vec2>> marks;
