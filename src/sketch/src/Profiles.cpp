@@ -559,11 +559,13 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
     }
 
     // Tramos de recta repetidos (dos rectas encimadas dan el mismo tramo
-    // entre los mismos vértices): se queda uno solo.
+    // entre los mismos vértices): se queda uno solo. Solo rectas: un tramo
+    // corto de curva también puede tener una polilínea de dos puntos (la lente
+    // fina entre dos círculos que casi se tocan) y no repite al de la otra.
     {
         std::map<std::pair<int, int>, bool> seen;  // pareja de vértices (ordenada) ya vista
         for (Edge& e : edges) {
-            if (!e.alive || e.points.size() != 2) {
+            if (!e.alive || e.geometry == nullptr || !std::holds_alternative<Line>(*e.geometry)) {
                 continue;
             }
             const std::pair<int, int> key{std::min(e.from, e.to), std::max(e.from, e.to)};

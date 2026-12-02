@@ -652,6 +652,12 @@ TEST_CASE("Tangencias: diagnóstico de los sketches del usuario", "[.diag-tangen
     dump("Sketch1", userSketch1());
     dump("Sketch2", userSketch2());
     dump("circulo dentro de circulo, tangentes en (10, 0)", innerCircles(0.0));
+    for (const double angle : {0.0, kPi / 2}) {
+        sketch::Sketch lens;
+        lens.addGeometry(rotated(sketch::Circle{{0, 0}, 10}, angle));
+        lens.addGeometry(rotated(sketch::Circle{{20 - 1e-2, 0}, 10}, angle));
+        dump(angle == 0.0 ? "lente 1e-2 sin girar" : "lente 1e-2 girada pi/2", lens);
+    }
 
     sketch::Sketch outer;  // tangencia externa exacta
     outer.addCircle({0, 0}, 5);
