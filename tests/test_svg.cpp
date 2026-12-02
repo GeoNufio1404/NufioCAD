@@ -626,12 +626,12 @@ TEST_CASE("SVG: el tope de curvas es de un millón y se aplica durante la lectur
 
 TEST_CASE("SVG: una transformación que anula el dibujo, un viewBox absurdo o un viewBox sin ancho se avisan", "[svg][svg-limites]")
 {
-    const auto zero = read(kHead100 + R"(<g transform="scale(0)"><circle cx="5" cy="5" r="1"/><rect width="5" height="5"/></g></svg>)");
+    const auto zero = read(kHead100 + R"x(<g transform="scale(0)"><circle cx="5" cy="5" r="1"/><rect width="5" height="5"/></g></svg>)x");
     INFO(allWarnings(zero));
     CHECK(zero.geometry.empty());
     CHECK(warns(zero, "transformación"));
 
-    const auto singular = read(kHead100 + R"(<g transform="scale(0 1)"><rect width="5" height="5"/></g></svg>)");
+    const auto singular = read(kHead100 + R"x(<g transform="scale(0 1)"><rect width="5" height="5"/></g></svg>)x");
     CHECK(singular.geometry.empty());
     CHECK(warns(singular, "transformación"));
 
