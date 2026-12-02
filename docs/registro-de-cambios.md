@@ -10,6 +10,15 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Varias copias de recuperación y aviso de archivo ya abierto (2 dic. 2026, rama `feature/pk4-recuperacion`)
+
+- **F4:** `offerRecovery` ofrecía solo la copia huérfana más reciente. Ahora, al «Descartar», borra solo esa y ofrece la siguiente (el aviso dice cuántas más antiguas hay); «Restaurar» y «×» no tocan las demás. Archivos: `MainWindowFiles.cpp`.
+- **AU5:** nueva clase `DocumentLock` (`Recovery.hpp/.cpp`): un `QLockFile` por documento en `AppData/bloqueos/doc-<hash de la ruta>.lock` (nada junto al archivo del usuario). Al abrir un `.nuf` que otra ventana o instancia tiene abierto, `openPath` avisa y ofrece «Abrir en solo lectura» (el diseño queda sin ruta: «Guardar» pide otro nombre) o «Cancelar». El bloqueo se suelta al abrir otro, crear uno nuevo y al cerrar; «Guardar como» lo mueve al archivo nuevo. Un bloqueo de un proceso que murió se recupera solo (sin caducidad por edad). Si la carpeta de datos no se puede escribir, se abre normal. `MainWindow.hpp`: un miembro (`// PK4`).
+- **Prueba:** pasos de interfaz en `InterfaceCheck_pk4.cpp`.
+- **Volver atrás:** revertir la fusión de `feature/pk4-recuperacion`.
+
+---
+
 ## Andamio de la prueba de interfaz: pasos en archivos propios (2 dic. 2026, rama `feature/pk0-andamio`)
 
 - **Qué:** `InterfaceCheckExtras.hpp` registra pasos extra (`NUF_EXTRA_STEP`) que `InterfaceCheck::run()` ejecuta antes del paso final; cada paquete añade el suyo en `InterfaceCheck_<paquete>.cpp` sin tocar `InterfaceCheck.cpp`. Una línea `friend` en `MainWindow.hpp`. El paso «Coste de dibujar la vista vacía» se movió a `InterfaceCheck_ejemplo.cpp` (mismo nombre, mismo orden). Cómo añadir uno: `docs/desarrollo.md`.

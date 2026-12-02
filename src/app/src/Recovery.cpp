@@ -1,5 +1,6 @@
 #include "Recovery.hpp"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -27,6 +28,17 @@ QString lockPath(const QString& id) { return directory() + QStringLiteral("/rec-
 std::filesystem::path toPath(const QString& text)
 {
     return std::filesystem::path(text.toStdU16String());
+}
+
+// Clave estable de un documento: su ruta absoluta, sin distinguir mayúsculas (Windows) ni tipo de separador.
+QString documentKey(const std::filesystem::path& path)
+{
+    const QFileInfo info(QString::fromStdU16String(path.u16string()));
+    QString full = info.canonicalFilePath();
+    if (full.isEmpty()) {
+        full = info.absoluteFilePath();
+    }
+    return QDir::cleanPath(full).toLower();
 }
 
 } // namespace
@@ -131,6 +143,37 @@ void Recovery::remove(const Orphan& orphan)
     QFile::remove(nufPath(orphan.id));
     QFile::remove(infoPath(orphan.id));
     QFile::remove(lockPath(orphan.id));
+}
+
+QString DocumentLock::lockFileFor(const std::filesystem::path& path)
+{
+    const QByteArray hash = QCryptographicHash::hash(documentKey(path).toUtf8(), QCryptographicHash::Sha1).toHex();
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/bloqueos");
+    return dir + QStringLiteral("/doc-") + QString::fromLatin1(hash.left(24)) + QStringLiteral(".lock");
+}
+
+DocumentLock::Result DocumentLock::acquire(const std::filesystem::path& path)
+{
+    Result result;
+    const QString lockPath = lockFileFor(path);
+    if (!QDir().mkpath(QFileInfo(lockPath).absolutePath())) {
+        return result;  // no se puede escribir: sin bloqueo
+    }
+    auto file = std::make_unique<QLockFile>(lockPath);
+    file->setStaleLockTime(0);  // solo es «vieja» si su proceso ya no existe, no por la edad (editar puede durar horas)
+    if (file->tryLock(0)) {
+        result.lock.reset(new DocumentLock());
+        result.lock->key_ = documentKey(path);
+        result.lock->file_ = std::move(file);
+        return result;
+    }
+    result.busy = file->error() == QLockFile::LockFailedError;
+    return result;
+}
+
+bool DocumentLock::isFor(const std::filesystem::path& path) const
+{
+    return key_ == documentKey(path);
 }
 
 } // namespace nuf::app
