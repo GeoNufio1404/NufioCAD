@@ -536,6 +536,14 @@ double areaIntegral(const Geometry& geometry, double t0, double t1, int pieces)
                                          0.9061798459386640};
     static constexpr double kWeights[5] = {0.2369268850561891, 0.4786286704993665, 0.5688888888888889,
                                            0.4786286704993665, 0.2369268850561891};
+    if (const auto* l = std::get_if<Line>(&geometry)) {
+        // Exacta (la misma suma que el área de un polígono), con los extremos
+        // tal cual si es la recta entera.
+        const auto at = [&](double t) { return t == 0.0 ? l->start : t == 1.0 ? l->end : evaluate(geometry, t); };
+        const Vec2 p = at(t0);
+        const Vec2 q = at(t1);
+        return 0.5 * (p.x * q.y - q.x * p.y);
+    }
     pieces = std::max(1, pieces);
     const double h = (t1 - t0) / pieces;
     double sum = 0.0;
