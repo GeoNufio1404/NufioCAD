@@ -1,5 +1,7 @@
 #include <nuf/sketch/Sketch.hpp>
 
+#include "CurveContacts.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -102,48 +104,18 @@ Vec2 BSpline::pointAt(double u) const
 
 std::vector<Vec2> polyline(const Geometry& geometry)
 {
-    const auto sampled = [](auto&& at, double from, double to, int segments) {
-        std::vector<Vec2> points;
-        points.reserve(std::size_t(segments) + 1);
-        for (int i = 0; i <= segments; ++i) {
-            points.push_back(at(from + (to - from) * i / segments));
-        }
-        return points;
-    };
-    constexpr double kTwoPi = 2.0 * std::numbers::pi;
-    // Un tramo cada 4° como máximo, al menos 8.
-    const auto arcSegments = [](double sweep) { return std::max(8, int(std::ceil(sweep / (4.0 * std::numbers::pi / 180.0)))); };
-
     if (const auto* l = std::get_if<Line>(&geometry)) {
         return {l->start, l->end};
     }
-    if (const auto* c = std::get_if<Circle>(&geometry)) {
-        return sampled([&](double t) { return polar(c->center, c->radius, t); }, 0.0, kTwoPi, 90);
+    // El muestreo es el de detail::sampling: así una posición en la
+    // polilínea se traduce al parámetro de la curva (Profiles.cpp).
+    const detail::Sampling s = detail::sampling(geometry);
+    std::vector<Vec2> points;
+    points.reserve(std::size_t(std::max(0, s.segments)) + 1);
+    for (int i = 0; s.segments > 0 && i <= s.segments; ++i) {
+        points.push_back(detail::evaluate(geometry, s.from + (s.to - s.from) * i / s.segments));
     }
-    if (const auto* a = std::get_if<Arc>(&geometry)) {
-        double end = a->endAngle;
-        while (end <= a->startAngle) {
-            end += kTwoPi;
-        }
-        return sampled([&](double t) { return polar(a->center, a->radius, t); }, a->startAngle, end,
-                       arcSegments(end - a->startAngle));
-    }
-    if (const auto* e = std::get_if<Ellipse>(&geometry)) {
-        return sampled([&](double t) { return e->pointAt(t); }, 0.0, kTwoPi, 120);
-    }
-    if (const auto* ea = std::get_if<EllipseArc>(&geometry)) {
-        double end = ea->endParam;
-        while (end <= ea->startParam) {
-            end += kTwoPi;
-        }
-        return sampled([&](double t) { return ea->ellipse.pointAt(t); }, ea->startParam, end,
-                       arcSegments(end - ea->startParam));
-    }
-    if (const auto* b = std::get_if<BSpline>(&geometry)) {
-        const int segments = std::max(32, 16 * int(b->poles.size()));
-        return sampled([&](double u) { return b->pointAt(u); }, 0.0, 1.0, segments);
-    }
-    return {};
+    return points;
 }
 
 bool isClosedCurve(const Geometry& geometry)

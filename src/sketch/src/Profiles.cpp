@@ -274,27 +274,31 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
                 || boxes[j].y1 < boxes[i].y0) {
                 continue;
             }
-            std::vector<Vec2> crossings;
-            if (detail::isSimpleCurve(*sources[i].entity) && detail::isSimpleCurve(*sources[j].entity)) {
+            const auto* lineA = std::get_if<Line>(&sources[i].entity->geometry);
+            const auto* lineB = std::get_if<Line>(&sources[j].entity->geometry);
+            std::vector<Vec2> crossings;  // entre dos rectas (el punto es de las dos)
+            if (lineA && lineB) {
                 crossings = detail::intersections(detail::curveOf(*sources[i].entity),
                                                   detail::curveOf(*sources[j].entity));
             } else {
-                // Aproximados: junto a una unión de las dos curvas no son
-                // cruces (dos tramos vecinos de una letra se «tocan» ahí), y
-                // junto a un extremo de una se ajustan a él.
-                for (Vec2 p : polylineCrossings(sources[i].points, sources[j].points, tolerance)) {
-                    const auto endA = nearEndpoint(sources[i], p, tolerance);
-                    const auto endB = nearEndpoint(sources[j], p, tolerance);
-                    if (endA && endB) {
+                // Cruces y contactos sobre las curvas exactas (ver «Política
+                // de tolerancia» arriba). Cada curva se parte en su propio
+                // punto: el tramo empieza y acaba sobre la curva.
+                const bool simple = detail::isSimpleCurve(*sources[i].entity) && detail::isSimpleCurve(*sources[j].entity);
+                for (const detail::Contact& c :
+                     detail::contacts(sources[i].entity->geometry, sources[j].entity->geometry, tolerance)) {
+                    // Junto a una unión de las dos curvas no es un cruce (dos
+                    // tramos vecinos de una letra se «tocan» ahí).
+                    if (!simple && nearEndpoint(sources[i], c.onFirst, tolerance)
+                        && nearEndpoint(sources[j], c.onSecond, tolerance)) {
                         continue;
                     }
-                    crossings.push_back(endA ? *endA : endB ? *endB : p);
+                    splits[i].emplace_back(c.first, c.onFirst);
+                    splits[j].emplace_back(c.second, c.onSecond);
                 }
             }
             // Rectas encimadas (misma recta y tramo en común): ninguna cruza a
             // la otra, pero cada extremo que cae dentro de la otra la parte.
-            const auto* lineA = std::get_if<Line>(&sources[i].entity->geometry);
-            const auto* lineB = std::get_if<Line>(&sources[j].entity->geometry);
             if (lineA && lineB) {
                 const auto strictlyInside = [&](const Line& host, Vec2 p) {
                     const Vec2 d{host.end.x - host.start.x, host.end.y - host.start.y};
