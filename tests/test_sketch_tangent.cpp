@@ -14,6 +14,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -289,6 +290,26 @@ TEST_CASE("Tangencias: la luna de una casi tangencia se extruye (pendiente del m
             CHECK_THAT(requireAllExtrudable(s, sketch::findProfiles(s)), WithinRel(kPi * 100, 1e-3));
         }
     }
+}
+
+TEST_CASE("Tangencias: tiempo de findProfiles con curvas que se cruzan", "[.bench-tangencias]")
+{
+    // 30 círculos y 30 elipses en una rejilla, cada uno cruzando a sus vecinos.
+    sketch::Sketch s;
+    for (int i = 0; i < 6; ++i) {
+        for (int j = 0; j < 5; ++j) {
+            s.addCircle({i * 8.0, j * 8.0}, 5.0);
+            s.addEllipse({{i * 8.0 + 4.0, j * 8.0 + 4.0}, 6.0, 3.0, 0.1 * (i + j)});
+        }
+    }
+    const auto start = std::chrono::steady_clock::now();
+    constexpr int kRuns = 5;
+    std::size_t count = 0;
+    for (int k = 0; k < kRuns; ++k) {
+        count = sketch::findProfiles(s).size();
+    }
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / kRuns;
+    std::printf("\nfindProfiles con 60 curvas que se cruzan: %.1f ms, %zu perfiles\n", ms, count);
 }
 
 TEST_CASE("Tangencias: diagnóstico de los sketches del usuario", "[.diag-tangencias]")
