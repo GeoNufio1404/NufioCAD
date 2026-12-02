@@ -505,10 +505,6 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
         // Un solo contacto (dos círculos tangentes): la curva entera es una
         // vuelta entera que sale y vuelve a ese vértice, para que el grafo vea
         // que las dos figuras se tocan y la región entre ellas se cierre ahí.
-        // Se parte además en el punto opuesto: una arista que empieza y acaba
-        // en el mismo punto solo la construye bien el modelador si ese punto
-        // es la costura de la curva (ángulo 0); fuera de ella el sólido salía
-        // no válido.
 
         // Parámetro de la curva en una posición de su polilínea.
         const detail::Sampling sampling = detail::sampling(e.geometry);
@@ -528,10 +524,6 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
             }
         }
         if (src.closed) {
-            if (marks.size() == 1) {
-                const double opposite = marks.front().first + last / 2.0;
-                marks.emplace_back(opposite, detail::evaluate(e.geometry, parameterAt(opposite)));
-            }
             marks.emplace_back(marks.front().first + last, marks.front().second);  // vuelta completa
         } else {
             marks.emplace_back(last, src.points.back());
@@ -699,6 +691,9 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
 
     // Caras acotadas (antihorarias) y contorno exterior de cada componente
     // (el ciclo horario), que es lo que hace de agujero si queda dentro de otra.
+    // Un ciclo puede pasar dos veces por un vértice (la luna entre dos círculos
+    // tangentes por dentro): queda como un solo contorno (con el círculo
+    // pequeño de agujero que toca el borde, el modelador lo da por cortado).
     struct Region {
         Loop loop;
         int component;

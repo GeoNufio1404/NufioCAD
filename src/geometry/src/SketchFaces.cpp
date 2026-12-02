@@ -3,6 +3,12 @@
 #include <nuf/sketch/Tools.hpp>
 
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepCheck_Analyzer.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <ShapeBuild_ReShape.hxx>
+#include <ShapeFix_Face.hxx>
+#include <gp_Vec.hxx>
+#include <nuf/geometry/Shape.hpp>
 #include <BOPAlgo_Builder.hxx>
 #include <Standard_Failure.hxx>
 #include <BOPAlgo_BuilderFace.hxx>
@@ -23,7 +29,9 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <Geom_TrimmedCurve.hxx>
 #include <GC_MakeArcOfEllipse.hxx>
@@ -218,7 +226,62 @@ std::optional<TopoDS_Edge> trimmedEdge(const TopoDS_Edge& edge, const gp_Ax3& pl
     if (!piece.IsDone()) {
         return std::nullopt;
     }
+    // Cada curva se corta en su propio punto del contacto, y en una casi
+    // tangencia los de las dos curvas distan hasta la tolerancia del sketch
+    // (1e-6), más que la del modelador (1e-7): con esa tolerancia en los
+    // vértices del tramo, el contorno los une en uno.
+    constexpr double kSketchJoin = 1.5e-6;
+    BRep_Builder builder;
+    for (TopExp_Explorer ex(piece.Edge(), TopAbs_VERTEX); ex.More(); ex.Next()) {
+        const TopoDS_Vertex& v = TopoDS::Vertex(ex.Current());
+        if (BRep_Tool::Tolerance(v) < kSketchJoin) {
+            builder.UpdateVertex(v, kSketchJoin);
+        }
+    }
     return piece.Edge();
+}
+
+// Un contorno que pasa dos veces por un vértice (la región entre dos curvas
+// tangentes que se tocan en un punto): en ese vértice las dos curvas se tocan
+// tangentes y el cálculo de su intersección (mal condicionado en una
+// tangencia) la sitúa hasta ~1e-6 a lo largo de ellas; con la tolerancia del
+// modelador (1e-7) la comprobación lo veía como un contorno que se corta a sí
+// mismo según hacia dónde mirara el contacto. El vértice toma una tolerancia
+// que cubre esa imprecisión. Dice si el contorno tiene algún vértice así.
+bool widenPinches(const TopoDS_Wire& wire)
+{
+    bool pinched = false;
+    constexpr double kPinch = 1e-5;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> seen;
+    std::vector<int> uses;
+    for (TopExp_Explorer ex(wire, TopAbs_VERTEX); ex.More(); ex.Next()) {
+        const int index = seen.Add(ex.Current());
+        if (std::size_t(index) > uses.size()) {
+            uses.resize(std::size_t(index), 0);
+        }
+        ++uses[std::size_t(index) - 1];
+    }
+    BRep_Builder builder;
+    for (int k = 1; k <= seen.Extent(); ++k) {
+        const TopoDS_Vertex& v = TopoDS::Vertex(seen(k));
+        if (uses[std::size_t(k) - 1] > 2) {
+            pinched = true;
+            if (BRep_Tool::Tolerance(v) < kPinch) {
+                builder.UpdateVertex(v, kPinch);
+            }
+        }
+    }
+    return pinched;
+}
+
+// ¿Sirve la cara para modelar? (válida ella y el prisma que sale de ella).
+bool extrudable(const TopoDS_Face& face, const gp_Ax3& plane)
+{
+    if (!BRepCheck_Analyzer(face).IsValid()) {
+        return false;
+    }
+    BRepPrimAPI_MakePrism prism(face, gp_Vec(plane.Direction()));
+    return prism.IsDone() && BRepCheck_Analyzer(prism.Shape()).IsValid();
 }
 
 } // namespace
@@ -226,6 +289,7 @@ std::optional<TopoDS_Edge> trimmedEdge(const TopoDS_Edge& edge, const gp_Ax3& pl
 std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketch::Profile& profile,
                                        const gp_Ax3& plane, std::vector<EdgeOrigin>* origins)
 {
+    bool pinched = false;
     const auto wireOf = [&](const sketch::Loop& loop) -> std::optional<TopoDS_Wire> {
         BRepBuilderAPI_MakeWire wire;
         for (const sketch::ProfileEdge& pe : loop.edges) {
@@ -254,6 +318,7 @@ std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketc
                 origins->push_back({wire.Edge(), pe.entity});
             }
         }
+        pinched = widenPinches(wire.Wire()) || pinched;
         return wire.Wire();
     };
 
@@ -269,6 +334,31 @@ std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketc
     }
     if (!face.IsDone()) {
         return std::nullopt;
+    }
+    if (!pinched || extrudable(face.Face(), plane)) {
+        return face.Face();
+    }
+    // Contorno que pasa dos veces por un punto (dos figuras que se tocan en
+    // un punto, o casi): según hacia dónde mire el contacto, el modelador no
+    // da una cara o un prisma válidos. Primero se intenta reparar la cara;
+    // las aristas que cambie se siguen llamando como su curva.
+    ShapeFix_Face fix(face.Face());
+    fix.Perform();
+    if (extrudable(fix.Face(), plane)) {
+        if (origins) {
+            for (EdgeOrigin& o : *origins) {
+                const TopoDS_Shape now = fix.Context()->Apply(o.edge);
+                if (!now.IsNull() && now.ShapeType() == TopAbs_EDGE) {
+                    o.edge = TopoDS::Edge(now);
+                }
+            }
+        }
+        return fix.Face();
+    }
+    if (origins) {
+        // Al modelar, un aviso que dice qué cambiar en el sketch (el dibujo
+        // de la región, sin «origins», se sigue mostrando).
+        throw GeometryError("Las figuras se tocan casi en un punto: sepáralas o solápalas un poco");
     }
     return face.Face();
 }
