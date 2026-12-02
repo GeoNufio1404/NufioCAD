@@ -822,3 +822,34 @@ TEST_CASE("Tangencias: círculos tangentes por dentro extruyen sin aviso en todo
         }
     }
 }
+
+TEST_CASE("Tangencias: un contorno en ocho nunca pierde un lóbulo sin avisar", "[sketch][tangencias]")
+{
+    // Perfil hecho a mano (findProfiles no lo genera): un contorno que pasa
+    // dos veces por (0,0) con dos lóbulos que NO están uno dentro del otro.
+    // La cara partida no puede quedarse con un lóbulo (volumen 8 de 16).
+    for (const double angle : {0.0, 0.3, kPi / 2, kPi, -kPi / 3}) {
+        DYNAMIC_SECTION("giro " << angle)
+        {
+            const auto rot = [angle](sketch::Vec2 p) {
+                return sketch::Vec2{p.x * std::cos(angle) - p.y * std::sin(angle),
+                                    p.x * std::sin(angle) + p.y * std::cos(angle)};
+            };
+            const std::vector<sketch::Vec2> pts{{0, 0}, {4, -2}, {4, 2}, {0, 0}, {-4, 2}, {-4, -2}, {0, 0}};
+            sketch::Sketch s;
+            sketch::Profile p;
+            for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
+                const sketch::EntityId id = s.addGeometry(sketch::Line{rot(pts[i]), rot(pts[i + 1])});
+                p.outer.edges.push_back({id, false, std::nullopt});
+                p.outer.polygon.push_back(rot(pts[i]));
+            }
+            p.outer.area = 16.0;
+            p.area = 16.0;
+            const Extruded x = extrudeOne(s, p);
+            INFO("error: " << x.error << ", volumen " << x.volume);
+            if (x.error.empty()) {
+                CHECK(std::abs(x.volume - 16.0) < 1e-3);
+            }
+        }
+    }
+}

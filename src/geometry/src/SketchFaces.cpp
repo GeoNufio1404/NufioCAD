@@ -4,6 +4,8 @@
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
 #include <ShapeBuild_ReShape.hxx>
 #include <ShapeAnalysis.hxx>
@@ -395,6 +397,16 @@ void splitAtPinches(std::vector<EdgeOrigin> edges, std::vector<std::vector<EdgeO
     pieces.push_back(std::move(edges));
 }
 
+// Una cara de un contorno que pasa dos veces por un punto solo vale si tiene
+// el área exacta del perfil: si no (un «ocho» de lóbulos no anidados), la
+// cara habría perdido o restado un lóbulo sin decirlo.
+bool sameArea(const TopoDS_Face& face, const sketch::Profile& profile)
+{
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(face, props);
+    return std::abs(props.Mass() - profile.area) <= 1e-3 * std::max(1.0, profile.area);
+}
+
 // La cara con cada contorno partido en sus contornos simples (el de mayor
 // área, el exterior; los demás, agujeros). Devuelve las aristas en «origins».
 std::optional<TopoDS_Face> splitFace(const sketch::Sketch& sketch, const sketch::Profile& profile,
@@ -438,6 +450,9 @@ std::optional<TopoDS_Face> splitFace(const sketch::Sketch& sketch, const sketch:
     if (!extrudable(fix.Face(), plane)) {
         return std::nullopt;
     }
+    if (!sameArea(fix.Face(), profile)) {
+        return std::nullopt;
+    }
     if (origins) {
         for (const auto& piece : pieces) {
             for (const EdgeOrigin& o : piece) {
@@ -461,7 +476,7 @@ std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketc
         return std::nullopt;
     }
     const TopoDS_Face face = *widened;
-    if (!pinched || extrudable(face, plane)) {
+    if (!pinched || (extrudable(face, plane) && sameArea(face, profile))) {
         return face;
     }
     // Contorno que pasa dos veces por un punto (dos figuras que se tocan en
@@ -472,7 +487,7 @@ std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketc
     ShapeFix_Face fix(face);
     fix.SetContext(context);
     fix.Perform();
-    if (extrudable(fix.Face(), plane)) {
+    if (extrudable(fix.Face(), plane) && sameArea(fix.Face(), profile)) {
         if (origins) {
             for (EdgeOrigin& o : *origins) {
                 const TopoDS_Shape now = context->Apply(o.edge);
