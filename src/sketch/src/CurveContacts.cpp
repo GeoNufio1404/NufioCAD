@@ -191,8 +191,9 @@ Root refine(const Curve& a, const Curve& b, double t, double u)
     return {t, u, std::sqrt(cost)};
 }
 
-// Distancia de p a la curva, buscando cerca del parámetro u0 (Gauss-Newton).
-double distanceTo(const Curve& c, Vec2 p, double u0)
+// Parámetro del punto de la curva más cercano a p, buscando cerca de u0
+// (Gauss-Newton).
+double footOn(const Curve& c, Vec2 p, double u0)
 {
     double u = u0;
     for (int it = 0; it < 50; ++it) {
@@ -210,8 +211,10 @@ double distanceTo(const Curve& c, Vec2 p, double u0)
         }
         u = next;
     }
-    return distance(c.at(u), p);
+    return u;
 }
+
+double distanceTo(const Curve& c, Vec2 p, double u0) { return distance(c.at(footOn(c, p, u0)), p); }
 
 // Parámetro intermedio entre t0 y t1 (por el camino corto en las cerradas).
 double between(const Curve& c, double t0, double t1, double w)
@@ -227,6 +230,83 @@ double between(const Curve& c, double t0, double t1, double w)
         }
     }
     return t0 + w * d;
+}
+
+// Seno del ángulo entre las dos curvas en t (de la primera) y en el punto de
+// la segunda más cercano (u, que se devuelve).
+double crossing(const Curve& a, const Curve& b, double t, double& u)
+{
+    u = footOn(b, a.at(t), u);
+    const Vec2 da = derivatives(a.geometry, a.clamp(t)).first;
+    const Vec2 db = derivatives(b.geometry, b.clamp(u)).first;
+    const double la = std::hypot(da.x, da.y);
+    const double lb = std::hypot(db.x, db.y);
+    return la > 0.0 && lb > 0.0 ? (da.x * db.y - da.y * db.x) / (la * lb) : 0.0;
+}
+
+// Entre los dos puntos más alejados del grupo, donde las curvas van
+// paralelas (el centro de un solape mínimo o el punto de una tangencia).
+Root parallelBetween(const Curve& a, const Curve& b, const std::vector<Root>& roots,
+                     const std::vector<std::size_t>& group)
+{
+    std::size_t x = group.front();
+    std::size_t y = group.front();
+    double widest = -1.0;
+    for (const std::size_t i : group) {
+        for (const std::size_t j : group) {
+            const double d = distance(a.at(roots[i].t), a.at(roots[j].t));
+            if (d > widest) {
+                widest = d;
+                x = i;
+                y = j;
+            }
+        }
+    }
+    const Root& from = roots[x];
+    const Root& to = roots[y];
+    constexpr int kSamples = 32;
+    std::vector<double> sines(kSamples + 1);
+    std::vector<double> us(kSamples + 1);
+    int best = 0;
+    for (int k = 0; k <= kSamples; ++k) {
+        const double w = double(k) / kSamples;
+        us[std::size_t(k)] = between(b, from.u, to.u, w);
+        sines[std::size_t(k)] = crossing(a, b, between(a, from.t, to.t, w), us[std::size_t(k)]);
+        if (std::abs(sines[std::size_t(k)]) < std::abs(sines[std::size_t(best)])) {
+            best = k;
+        }
+    }
+    // Afina por bisección donde el seno cambia de signo junto a la muestra.
+    double lo = double(best) / kSamples;
+    double hi = lo;
+    double uLo = us[std::size_t(best)];
+    double sLo = sines[std::size_t(best)];
+    if (best > 0 && (sines[std::size_t(best) - 1] > 0.0) != (sLo > 0.0)) {
+        hi = lo;
+        lo = double(best - 1) / kSamples;
+        uLo = us[std::size_t(best) - 1];
+        sLo = sines[std::size_t(best) - 1];
+    } else if (best < kSamples && (sines[std::size_t(best) + 1] > 0.0) != (sLo > 0.0)) {
+        hi = double(best + 1) / kSamples;
+    }
+    double u = uLo;
+    for (int it = 0; it < 50 && hi > lo; ++it) {
+        const double mid = (lo + hi) / 2.0;
+        double um = u;
+        const double sm = crossing(a, b, between(a, from.t, to.t, mid), um);
+        if ((sm > 0.0) == (sLo > 0.0)) {
+            lo = mid;
+            u = um;
+            sLo = sm;
+        } else {
+            hi = mid;
+        }
+    }
+    const double w = (lo + hi) / 2.0;
+    const double t = between(a, from.t, to.t, w);
+    double uw = u;
+    crossing(a, b, t, uw);
+    return {t, uw, distance(a.at(t), b.at(uw))};
 }
 
 } // namespace
@@ -386,23 +466,98 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
             }
         }
     }
-    // De cada grupo, el punto donde las curvas están más juntas.
-    std::vector<int> best(roots.size(), -1);
+    // De cada grupo, un punto: el único, o (si son varios: un solape o una
+    // tangencia que el afinado dio en dos puntos) donde las curvas van
+    // paralelas entre los dos más alejados.
+    std::vector<std::vector<std::size_t>> members(roots.size());
     for (std::size_t k = 0; k < roots.size(); ++k) {
-        const int g = find(int(k));
-        if (best[std::size_t(g)] < 0 || roots[k].gap < roots[std::size_t(best[std::size_t(g)])].gap) {
-            best[std::size_t(g)] = int(k);
-        }
+        members[std::size_t(find(int(k)))].push_back(k);
     }
     std::vector<Contact> result;
-    for (std::size_t k = 0; k < roots.size(); ++k) {
-        if (find(int(k)) != int(k)) {
+    for (const auto& member : members) {
+        if (member.empty()) {
             continue;
         }
-        const Root& r = roots[std::size_t(best[k])];
+        Root r = roots[member.front()];
+        if (member.size() > 1) {
+            r = parallelBetween(a, b, roots, member);
+        }
         result.push_back({a.at(r.t), b.at(r.u), a.position(r.t), b.position(r.u)});
     }
     return result;
+}
+
+Derivatives derivatives(const Geometry& geometry, double t)
+{
+    if (const auto* l = std::get_if<Line>(&geometry)) {
+        return {{l->end.x - l->start.x, l->end.y - l->start.y}, {0.0, 0.0}};
+    }
+    const auto round = [&](double radius) {
+        return Derivatives{{-radius * std::sin(t), radius * std::cos(t)}, {-radius * std::cos(t), -radius * std::sin(t)}};
+    };
+    if (const auto* c = std::get_if<Circle>(&geometry)) {
+        return round(c->radius);
+    }
+    if (const auto* a = std::get_if<Arc>(&geometry)) {
+        return round(a->radius);
+    }
+    const auto elliptic = [&](const Ellipse& e) {
+        const double c = std::cos(e.rotation);
+        const double s = std::sin(e.rotation);
+        const auto rotate = [&](double x, double y) { return Vec2{x * c - y * s, x * s + y * c}; };
+        return Derivatives{rotate(-e.majorRadius * std::sin(t), e.minorRadius * std::cos(t)),
+                           rotate(-e.majorRadius * std::cos(t), -e.minorRadius * std::sin(t))};
+    };
+    if (const auto* e = std::get_if<Ellipse>(&geometry)) {
+        return elliptic(*e);
+    }
+    if (const auto* ea = std::get_if<EllipseArc>(&geometry)) {
+        return elliptic(ea->ellipse);
+    }
+    if (std::holds_alternative<BSpline>(geometry)) {
+        // Diferencias con tres puntos dentro de [0, 1] (centradas, o hacia
+        // dentro en los extremos).
+        constexpr double h = 1e-4;
+        const double t0 = std::clamp(t - h, 0.0, 1.0 - 2.0 * h);
+        const Vec2 p0 = evaluate(geometry, t0);
+        const Vec2 p1 = evaluate(geometry, t0 + h);
+        const Vec2 p2 = evaluate(geometry, t0 + 2.0 * h);
+        const double w = (t - (t0 + h)) / h;  // -1, 0 o 1: dónde cae t entre los tres
+        const Vec2 second{(p0.x - 2.0 * p1.x + p2.x) / (h * h), (p0.y - 2.0 * p1.y + p2.y) / (h * h)};
+        const Vec2 central{(p2.x - p0.x) / (2.0 * h), (p2.y - p0.y) / (2.0 * h)};
+        return {{central.x + w * h * second.x, central.y + w * h * second.y}, second};
+    }
+    return {};
+}
+
+double areaIntegral(const Geometry& geometry, double t0, double t1, int pieces)
+{
+    static constexpr double kNodes[5] = {-0.9061798459386640, -0.5384693101056831, 0.0, 0.5384693101056831,
+                                         0.9061798459386640};
+    static constexpr double kWeights[5] = {0.2369268850561891, 0.4786286704993665, 0.5688888888888889,
+                                           0.4786286704993665, 0.2369268850561891};
+    pieces = std::max(1, pieces);
+    const double h = (t1 - t0) / pieces;
+    double sum = 0.0;
+    for (int k = 0; k < pieces; ++k) {
+        const double mid = t0 + (k + 0.5) * h;
+        for (int n = 0; n < 5; ++n) {
+            const double t = mid + kNodes[n] * h / 2.0;
+            const Vec2 p = evaluate(geometry, t);
+            const Vec2 d = derivatives(geometry, t).first;
+            sum += kWeights[n] * (p.x * d.y - p.y * d.x);
+        }
+    }
+    return 0.5 * sum * h / 2.0;
+}
+
+double curvature(const Derivatives& d)
+{
+    const double speed = std::hypot(d.first.x, d.first.y);
+    if (speed <= 1e-300) {
+        return 0.0;
+    }
+    return (d.first.x * d.second.y - d.first.y * d.second.x) / (speed * speed * speed);
 }
 
 } // namespace nuf::sketch::detail

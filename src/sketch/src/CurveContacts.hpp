@@ -28,6 +28,27 @@ Sampling sampling(const Geometry& geometry);
 // paramétrico en elipses, u ∈ [0, 1] en splines y rectas).
 Vec2 evaluate(const Geometry& geometry, double t);
 
+// Primera y segunda derivada de la curva en el parámetro t (exactas en
+// rectas, arcos y elipses; por diferencias en splines). Dan la dirección con
+// la que un tramo sale de un vértice y, si dos tramos salen tangentes, cuál
+// gira más hacia la izquierda (su curvatura).
+struct Derivatives {
+    Vec2 first;
+    Vec2 second;
+};
+Derivatives derivatives(const Geometry& geometry, double t);
+
+// Curvatura con signo (positiva = gira a la izquierda) en el sentido del
+// parámetro; 0 si la derivada se anula.
+double curvature(const Derivatives& d);
+
+// ½ ∫ (x dy − y dx) a lo largo de la curva de t0 a t1, en «pieces» trozos
+// (Gauss-Legendre de 5 puntos en cada uno). La suma a lo largo de un contorno
+// cerrado es su área con signo exacta: la del polígono de las polilíneas
+// falla en regiones más finas que la flecha de los tramos (hasta 6e-3 en un
+// círculo de radio 10), donde salía con el signo cambiado.
+double areaIntegral(const Geometry& geometry, double t0, double t1, int pieces);
+
 // Punto donde dos curvas se cruzan o se tocan. «onFirst» está sobre la
 // primera curva y «onSecond» sobre la segunda (en un cruce son el mismo punto
 // salvo el redondeo; en un contacto casi tangente, los puntos más cercanos de
@@ -43,7 +64,10 @@ struct Contact {
 // donde la distancia entre ellas es ≤ «tolerance», tanto si se cruzan como si
 // solo se tocan (tangencia exacta o casi exacta). Dos puntos comunes entre los
 // que las curvas no se separan más de «tolerance» son el mismo contacto (la
-// región entre ellas sería más fina que la tolerancia). Los puntos se afinan
+// región entre ellas sería más fina que la tolerancia); el punto de ese
+// contacto es donde las dos van paralelas (en un solape mínimo, el centro del
+// solape), así los tramos salen de él tangentes, como en una tangencia
+// exacta, y no como si se cruzaran. Los puntos se afinan
 // sobre las curvas exactas (no sobre las polilíneas), así que los tramos que
 // salen de ellos empiezan y acaban sobre la curva.
 std::vector<Contact> contacts(const Geometry& first, const Geometry& second, double tolerance);

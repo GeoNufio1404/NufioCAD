@@ -65,24 +65,28 @@ double positionOn(const std::vector<Vec2>& points, Vec2 p)
     return best;
 }
 
-// Dirección con la que el tramo sale de su inicio (atStart) o de su fin
-// (hacia dentro del tramo). En arcos y círculos, la tangente exacta.
-double tangentAngle(const Geometry& geometry, const std::vector<Vec2>& points, bool atStart)
+// Cómo sale un tramo de un vértice: dirección y curvatura con signo en ese
+// sentido (positiva = gira a la izquierda).
+struct Leaving {
+    double angle = 0.0;
+    double curvature = 0.0;
+};
+
+// Cómo sale el tramo de su inicio (atStart, parámetro t) o de su fin (hacia
+// dentro del tramo), con la tangente exacta de la curva: con la cuerda de la
+// polilínea dos curvas tangentes en el vértice (una elipse que toca un
+// círculo) salían en direcciones distintas y en el orden equivocado.
+Leaving leaving(const Geometry& geometry, double t, const std::vector<Vec2>& points, bool atStart)
 {
+    const detail::Derivatives d = detail::derivatives(geometry, t);
+    // Recorrida al revés, la tangente y la curvatura cambian de signo.
+    const double sign = atStart ? 1.0 : -1.0;
+    if (std::hypot(d.first.x, d.first.y) > 1e-300) {
+        return {std::atan2(sign * d.first.y, sign * d.first.x), sign * detail::curvature(d)};
+    }
     const Vec2 p = atStart ? points.front() : points.back();
-    std::optional<Vec2> center;
-    if (const auto* a = std::get_if<Arc>(&geometry)) {
-        center = a->center;
-    } else if (const auto* c = std::get_if<Circle>(&geometry)) {
-        center = c->center;
-    }
-    if (center) {
-        // Las curvas van en sentido antihorario.
-        const double radial = std::atan2(p.y - center->y, p.x - center->x);
-        return atStart ? radial + std::numbers::pi / 2.0 : radial - std::numbers::pi / 2.0;
-    }
     const Vec2 q = atStart ? points[1] : points[points.size() - 2];
-    return std::atan2(q.y - p.y, q.x - p.x);
+    return {std::atan2(q.y - p.y, q.x - p.x), 0.0};
 }
 
 // Línea o arco del grafo.
@@ -90,9 +94,10 @@ struct Edge {
     EntityId entity = 0;
     int from = 0;  // vértice del inicio
     int to = 0;    // vértice del fin
-    // Dirección con la que la curva sale de su inicio y de su fin.
-    double angleAtStart = 0.0;
-    double angleAtEnd = 0.0;
+    // Cómo sale la curva de su inicio y de su fin.
+    Leaving atStart;
+    Leaving atEnd;
+    double area = 0.0;  // ½ ∫ (x dy − y dx) de inicio a fin (sobre la curva exacta)
     std::vector<Vec2> points;  // de inicio a fin
     std::optional<Trim> trim;  // si es solo un tramo de la curva
     bool alive = true;
@@ -104,9 +109,11 @@ struct HalfEdge {
     bool reversed = false;
     int from = 0;
     int to = 0;
-    double angle = 0.0;  // dirección de salida desde «from», en [0, 2π)
-    // Dirección hacia un punto más adentro de la curva: desempata curvas
-    // tangentes en el vértice (un círculo tangente a una recta).
+    double angle = 0.0;  // dirección de salida desde «from», en [-1e-6, 2π - 1e-6)
+    // Desempatan curvas tangentes en el vértice: la curvatura (la que gira
+    // más a la derecha va antes) y, si es la misma, la dirección hacia un
+    // punto más adentro de la curva.
+    double curvature = 0.0;
     double farAngle = 0.0;
 };
 
@@ -115,6 +122,14 @@ double normalized(double angle)
     constexpr double kTwoPi = 2.0 * std::numbers::pi;
     angle = std::fmod(angle, kTwoPi);
     return angle < 0.0 ? angle + kTwoPi : angle;
+}
+
+// Ángulo para ordenar: las direcciones justo por debajo de 2π pasan a ser
+// (casi) 0, para que dos tangentes que salen a 0 y a 2π - ε empaten.
+double sortAngle(double angle)
+{
+    const double a = normalized(angle);
+    return a > 2.0 * std::numbers::pi - 1e-6 ? a - 2.0 * std::numbers::pi : a;
 }
 
 // Diferencia a - b en (-π, π].
@@ -358,6 +373,11 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
             marks.emplace_back(last, src.points.back());
         }
         const bool whole = marks.size() == 2 && !src.closed;
+        // Parámetro de la curva en una posición de su polilínea.
+        const detail::Sampling sampling = detail::sampling(e.geometry);
+        const auto parameterAt = [&](double position) {
+            return sampling.from + (sampling.to - sampling.from) * position / sampling.segments;
+        };
         for (std::size_t k = 0; k + 1 < marks.size(); ++k) {
             const auto [t0, p0] = marks[k];
             const auto [t1, p1] = marks[k + 1];
@@ -373,8 +393,10 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
                 edge.points.push_back(src.points[std::size_t(std::fmod(t, last))]);
             }
             edge.points.push_back(p1);
-            edge.angleAtStart = tangentAngle(e.geometry, edge.points, true);
-            edge.angleAtEnd = tangentAngle(e.geometry, edge.points, false);
+            edge.atStart = leaving(e.geometry, parameterAt(t0), edge.points, true);
+            edge.atEnd = leaving(e.geometry, parameterAt(t1), edge.points, false);
+            edge.area = detail::areaIntegral(e.geometry, parameterAt(t0), parameterAt(t1),
+                                             int(std::ceil(t1 - t0 - 1e-9)));
             if (!whole) {
                 edge.trim = Trim{p0, p1};
             }
@@ -446,9 +468,10 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
         // Un punto a un cuarto del recorrido desde cada extremo.
         const Vec2 nearStart = e.points[std::max<std::size_t>(1, e.points.size() / 4)];
         const Vec2 nearEnd = e.points[std::min(e.points.size() - 2, e.points.size() - 1 - e.points.size() / 4)];
-        halfEdges.push_back({int(i), false, e.from, e.to, normalized(e.angleAtStart),
+        halfEdges.push_back({int(i), false, e.from, e.to, sortAngle(e.atStart.angle), e.atStart.curvature,
                              towards(e.points.front(), nearStart)});
-        halfEdges.push_back({int(i), true, e.to, e.from, normalized(e.angleAtEnd), towards(e.points.back(), nearEnd)});
+        halfEdges.push_back({int(i), true, e.to, e.from, sortAngle(e.atEnd.angle), e.atEnd.curvature,
+                             towards(e.points.back(), nearEnd)});
     }
     std::map<int, std::vector<int>> outgoing;  // vértice → medias aristas, antihorario
     for (std::size_t h = 0; h < halfEdges.size(); ++h) {
@@ -458,10 +481,14 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
         std::ranges::sort(list, [&](int a, int b) {
             const HalfEdge& p = halfEdges[a];
             const HalfEdge& q = halfEdges[b];
-            if (std::abs(angleDifference(p.angle, q.angle)) > 1e-6) {
+            if (std::abs(p.angle - q.angle) > 1e-6) {
                 return p.angle < q.angle;
             }
-            // Tangentes: primero la que gira hacia la derecha (horario).
+            // Tangentes: primero la que gira hacia la derecha (horario), la
+            // de menor curvatura; con la misma, la que se aparta a la derecha.
+            if (std::abs(p.curvature - q.curvature) > 1e-9 * (1.0 + std::abs(p.curvature) + std::abs(q.curvature))) {
+                return p.curvature < q.curvature;
+            }
             return angleDifference(p.farAngle, q.farAngle) < 0.0;
         });
     }
@@ -496,7 +523,12 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
             cycle.polygon.insert(cycle.polygon.end(), pts.begin(), pts.end() - 1);
             h = next(h);
         }
-        cycle.area = signedArea(cycle.polygon);
+        // Área con signo sobre las curvas exactas (no la del polígono).
+        cycle.area = 0.0;
+        for (const int k : cycle.halfEdges) {
+            const double a = edges[std::size_t(halfEdges[std::size_t(k)].edge)].area;
+            cycle.area += halfEdges[std::size_t(k)].reversed ? -a : a;
+        }
         cycle.component = find(halfEdges[start].from);
         if (std::abs(cycle.area) > kMinArea) {
             cycles.push_back(std::move(cycle));
