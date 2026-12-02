@@ -343,7 +343,7 @@ TEST_CASE("SVG: una cadena de «use» que se multiplica (billion laughs) se cort
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     INFO(allWarnings(d));
     CHECK(seconds < 5.0);
-    CHECK(d.geometry.size() <= 200000);
+    CHECK(d.geometry.size() <= 1000000);
     CHECK(!d.geometry.empty());
     CHECK(warns(d, "multiplica"));
 }
@@ -655,7 +655,7 @@ TEST_CASE("SVG: los avisos de la raíz oculta, la profundidad y el ancho negativ
     INFO(allWarnings(hidden));
     CHECK(hidden.geometry.empty());
     CHECK(!warns(hidden, "no es un SVG"));
-    CHECK(warns(hidden, "oculto"));
+    CHECK(warns(hidden, "oculta"));
 
     // 5 000 «use» encadenados: pasa el corte de 200 niveles del dibujo, no el de 100 de las etiquetas
     std::string t = kHead100 + R"(<defs><circle id="u0" cx="5" cy="5" r="1"/>)";

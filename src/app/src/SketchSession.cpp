@@ -507,8 +507,13 @@ void SketchSession::importDxf(const QString& path)
     const bool svg = path.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive);
     const sketch::DxfDrawing drawing = svg ? sketch::readSvg(in) : sketch::readDxf(in);
     if (drawing.geometry.empty()) {
-        emit message(svg ? QStringLiteral("El SVG no tiene trazados que se puedan importar (el texto hay que convertirlo a trazados antes)")
-                         : QStringLiteral("El DXF no tiene geometría que se pueda importar"));
+        // Con los avisos del importador (no es un SVG, codificación, ciclos…) si los hay: dicen por qué no salió nada.
+        QStringList reasons;
+        for (const std::string& reason : drawing.skipped) {
+            reasons << QString::fromStdString(reason);
+        }
+        const QString base = svg ? QStringLiteral("El SVG no tiene trazados que se puedan importar") : QStringLiteral("El DXF no tiene geometría que se pueda importar");
+        emit message(reasons.isEmpty() ? base : QStringLiteral("%1 (%2)").arg(base, reasons.join(QStringLiteral("; "))));
         return;
     }
     remember(sketch_);

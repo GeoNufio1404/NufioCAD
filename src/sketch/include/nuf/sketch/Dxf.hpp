@@ -16,7 +16,8 @@ namespace nuf::sketch {
 
 struct DxfDrawing {
     std::vector<Geometry> geometry;
-    // Tipos de entidad que no se pudieron importar (sin repetir).
+    // Lo que no se pudo importar, o se importó a medias: tipos de entidad en el DXF (sin repetir) y frases completas en español
+    // en el SVG. Se muestran tal cual al usuario.
     std::vector<std::string> skipped;
 };
 

@@ -12,13 +12,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ## Importar SVG: `use`, `symbol`, estilos de visibilidad y avisos (2 dic. 2026, feature/svg-use-estilos)
 
-- **`<use>`, `<defs>` y `<symbol>`** (`Svg.cpp`): el archivo se lee ahora en un árbol (sin recursión) y se dibuja siguiendo los `use` (`href` y `xlink:href`), con `x`, `y`, `transform` y el `viewBox` de `symbol` y `svg` anidado. Lo de `defs` no se dibuja solo.
-- **Protección:** ciclos de `use` (directos o indirectos), más de 50 000 copias, más de 200 niveles al dibujar, 100 niveles al leer y 200 000 curvas se cortan con un aviso en español; nunca cuelga ni agota la memoria.
+- **`<use>`, `<defs>` y `<symbol>`** (`Svg.cpp`): el archivo se lee ahora en un árbol sin recursión (las etiquetas y los atributos son posiciones en el texto, sin copiar cadenas) y se dibuja siguiendo los `use` (`href` y `xlink:href`), con `x`, `y`, `transform` y el `viewBox` de `symbol` y `svg` anidado. Lo de `defs` no se dibuja solo.
+- **Protección por trabajo, no por elementos:** ciclos de `use` (directos o indirectos), 1 000 000 de elementos visitados a través de `use` (cada copia cuenta), 1 000 000 de curvas (el tope se aplica mientras se lee cada trazado, no después), 128 MB de trazados y puntos analizados, 200 niveles al dibujar y 100 al leer se cortan con un aviso en español. Los elementos con atributos largos se analizan una sola vez aunque se copien mil veces; así un SVG de 500 KB que copia un trazado cien mil veces tarda unos 70 ms (antes, 6 minutos) y uno de 50 MB con 10 millones de segmentos usa unos 370 MB de pico con la cadena de entrada incluida (antes, 1,5 GB). **Decisión del usuario:** el tope de curvas es de 1 000 000 (en `develop` no había: un dibujo mayor se importaba entero a costa de varios GB); se sube en `kMaxCurves` si hace falta.
 - **Estilos:** `display:none` y `visibility:hidden` (atributo o `style`, con espacios y mayúsculas; `visibility` se hereda y un hijo puede volver a `visible`). Relleno, trazo y opacidad no cambian la geometría.
-- **Avisos:** textos, imágenes y elementos sin soporte (cuántos y de qué tipo), `use` sin destino o externos, SVG incompleto, números fuera de rango (`1e400`, `nan`, más de 10 km) y codificaciones no entendidas (UTF-16 con o sin marca sí se lee). Todo en un `try/catch` de «todo o nada».
-- **Rendimiento:** SVG de 5000 elementos, 24 ms (23 ms antes).
-- **Pruebas:** `tests/test_svg.cpp` (15 casos, etiquetas `[svg-use]`, `[svg-estilo]`, `[svg-robustez]`, y `[.svg-rendimiento]` oculta). Guía: filas `SVG.1` a `SVG.6`.
-- **Volver atrás:** revertir la fusión de `feature/svg-use-estilos`; solo toca `Svg.cpp` y las pruebas.
+- **Avisos:** textos, imágenes y elementos sin soporte (cuántos y de qué tipo), `use` sin destino o externos, SVG incompleto, números fuera de rango (`1e400`, `nan`, más de 10 km), curvas que una transformación deja sin forma (`scale(0)`, viewBox enorme), `viewBox` no válido, `use` con ancho o alto negativo, raíz `display:none` y codificaciones no entendidas (UTF-16 con o sin marca sí se lee). Todo en un `try/catch` de «todo o nada». Si no sale ninguna geometría, Sketch › Importar muestra esos avisos (antes, un texto fijo sobre el texto del SVG).
+- **Rendimiento:** SVG de 5000 elementos, 10 ms (23 ms en `develop`); 50 000 círculos con id, class y style, 45 ms (125 ms en `develop`); 1 millón de círculos, 250 MB de pico y 0,6 s (323 MB y 2 s en `develop`).
+- **Pruebas:** `tests/test_svg.cpp` (etiquetas `[svg-use]`, `[svg-estilo]`, `[svg-robustez]`, `[svg-limites]`, y `[.svg-rendimiento]` oculta). Guía: filas `SVG.1` a `SVG.9` en su propia sección (2.8).
+- **Sin comprobar:** el camino real de lectura de archivo (`std::ifstream` en modo texto) con un SVG en UTF-16 que contenga un byte 0x1A; las pruebas leen de `istringstream`.
+- **Volver atrás:** revertir la fusión de `feature/svg-use-estilos`; solo toca `Svg.cpp`, el aviso de `SketchSession::importDxf` y las pruebas.
 
 ## Versión 0.2.1 y auditoría 5: rendimiento, usabilidad, ACID y documentación (25 nov. 2026)
 

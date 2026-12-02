@@ -35,6 +35,7 @@ Va en el mismo orden que el programa: **1. General**, **2. Sketch**, **3. Sólid
 | 2.5 Restricciones e iconos | `SKR` |
 | 2.6 Rendimiento del sketch | `SKP` |
 | 2.7 Pendientes del sketch (categoría S) | `SKS` |
+| 2.8 Importar SVG: use, symbol, estilos y avisos | `SVG` |
 | 3.1 Extruir y modelado básico | `EXT` |
 | 3.2 Operaciones de acabado (modificar) | `ACA` |
 | 3.3 Flecha de la medida que se edita (todas las herramientas con medidas) | `FLE` |
@@ -550,6 +551,21 @@ Código: **SKS**. Estado: **sin probar** (rama `feature/pendientes-s-sketch`, si
 | SKS.13 | En **Cota**, **Mayús + clic** en una línea | Se crea una cota de referencia (entre paréntesis) sin preguntar el valor, y sigue la medida si la pieza cambia |
 | SKS.14 | Dibuja varios **arcos con el mismo centro** (por ejemplo, una ranura curva) y acótalos con radio | Cada cota va a un ángulo distinto: los textos no se pisan. Las cotas de **radio y diámetro se ven siempre**, aunque el cursor esté lejos (antes se ocultaban) |
 
+
+### 2.8 Importar SVG: `use`, `symbol`, estilos y avisos (`SVG`)
+
+| ID | Qué hacer | Qué debería pasar |
+|---|---|---|
+| SVG.1 | Sketch › **Importar DXF o SVG…** con un SVG que define una forma en `<defs>` y la dibuja con varios `<use>` (con `x`, `y` y `transform`) | La forma de `defs` no aparece sola; salen tantas copias como `use`, cada una en su sitio; un `use` dentro de otro también funciona |
+| SVG.2 | Importa un SVG con un `<symbol>` con `viewBox` y un `<use width height>` | El símbolo se escala al ancho y alto del `use`; si el símbolo tiene `viewBox` pero no hay tamaño, el aviso dice que se dibujó sin escalar |
+| SVG.3 | Importa un SVG cuyo `use` se apunta a sí mismo (o dos que se apuntan entre sí) y otro que multiplica copias (cada nivel con 10 `use` del anterior) | El programa no se cuelga: se importa el resto y el aviso dice «el SVG se referencia a sí mismo…» o «multiplica sus «use»…» (el tope es de un millón de elementos copiados) |
+| SVG.4 | Importa un SVG con elementos con `display:none`, `visibility:hidden` (en atributo o en `style="…"`, con mayúsculas y espacios) y un trazado con `fill:none` | Lo oculto y sus hijos no se importan; el trazado con `fill:none` sí sale (el relleno no cambia la geometría); un hijo con `visibility:visible` dentro de un grupo oculto sí se importa |
+| SVG.5 | Importa un SVG con `<text>`, `<image>` y algún elemento raro | Se importa lo demás y el aviso cuenta cuántos se omitieron y de qué tipo (los textos: «conviértelos en trazados») |
+| SVG.6 | Importa un archivo vacío, uno que no es SVG, uno cortado a mitad, uno con 10 000 grupos anidados y uno con coordenadas como `1e400` o `nan` | Nunca falla el programa: o un mensaje claro (no es un SVG, codificación no entendida) o una importación parcial con el aviso de que está incompleto, de la anidación o de las curvas no válidas |
+| SVG.7 | Importa un SVG de unos 500 KB con un trazado larguísimo (cientos de miles de comandos) en `<defs>` y una cadena de cinco niveles de 10 `<use>` que lo copia | La importación termina en un par de segundos como mucho (la ventana no se queda congelada) y no se cuelga el programa |
+| SVG.8 | Importa un SVG con `transform="scale(0)"`, otro con `viewBox="0 0 0 100"` y otro con `<svg style="display:none">` | Cada uno dice en el mensaje qué pasó (curvas sin forma por la transformación, viewBox no válido, etiqueta «svg» oculta); ninguno habla de «texto» ni de «no es un SVG» |
+| SVG.9 | Importa un SVG que no es SVG (un `.txt` renombrado) y uno guardado en una codificación rara (UTF-32) | El mensaje de la barra de estado dice lo que pasó («el archivo no es un SVG», «la codificación del archivo no se entiende…») en vez de un texto fijo sobre trazados |
+
 ---
 
 ## 3. Sólido
@@ -1005,12 +1021,6 @@ Código: **PAR**.
 | PAR.43 | Crea con las herramientas sueltas una Caja, un Cilindro, una Extrusión y un Engranaje | Los cuerpos se llaman «Caja 1», «Cilindro 1», «Extrusión 1», «Engranaje 1» (en lugar de «Cuerpo1», «Cuerpo2»…), y la segunda caja «Caja 2» |
 | GEN.31 | Sketch › **Importar DXF o SVG…** y elige un SVG con un logotipo hecho de trazados (con curvas) | El dibujo aparece en el primer cuadrante, con el tamaño en mm del archivo y el eje Y hacia arriba; las curvas son splines; el mensaje dice cuántas entidades y qué se omitió (texto, imágenes) |
 | GEN.32 | Con ese dibujo cerrado: Extruir | Sale el sólido con la forma del logotipo; un SVG con esquinas redondeadas o círculos sale con arcos y círculos reales |
-| SVG.1 | Sketch › **Importar DXF o SVG…** con un SVG que define una forma en `<defs>` y la dibuja con varios `<use>` (con `x`, `y` y `transform`) | La forma de `defs` no aparece sola; salen tantas copias como `use`, cada una en su sitio; un `use` dentro de otro también funciona |
-| SVG.2 | Importa un SVG con un `<symbol>` con `viewBox` y un `<use width height>` | El símbolo se escala al ancho y alto del `use`; si el símbolo tiene `viewBox` pero no hay tamaño, el aviso dice que se dibujó sin escalar |
-| SVG.3 | Importa un SVG cuyo `use` se apunta a sí mismo (o dos que se apuntan entre sí) y otro que multiplica copias (cada nivel con 10 `use` del anterior) | El programa no se cuelga: se importa el resto y el aviso dice «el SVG se referencia a sí mismo…» o «multiplica sus use en más de 50 000 copias» |
-| SVG.4 | Importa un SVG con elementos con `display:none`, `visibility:hidden` (en atributo o en `style="…"`, con mayúsculas y espacios) y un trazado con `fill:none` | Lo oculto y sus hijos no se importan; el trazado con `fill:none` sí sale (el relleno no cambia la geometría); un hijo con `visibility:visible` dentro de un grupo oculto sí se importa |
-| SVG.5 | Importa un SVG con `<text>`, `<image>` y algún elemento raro | Se importa lo demás y el aviso cuenta cuántos se omitieron y de qué tipo (los textos: «conviértelos en trazados») |
-| SVG.6 | Importa un archivo vacío, uno que no es SVG, uno cortado a mitad, uno con 10 000 grupos anidados y uno con coordenadas como `1e400` o `nan` | Nunca falla el programa: o un mensaje claro (no es un SVG, codificación no entendida) o una importación parcial con el aviso de que está incompleto, de la anidación o de las curvas no válidas |
 | GEN.33 | Crea una caja y un cilindro; Exportar › formato **3MF** y ábrelo en Bambu Studio u Orca Slicer | Salen dos objetos con sus nombres y un filamento de color cada uno, sin avisos de malla abierta; se puede asignar otro filamento a cada cuerpo |
 | GEN.34 | Herramientas › **Letrero o llavero**: escribe dos líneas (Intro) y cambia la alineación | El texto sale en dos líneas, centrado, a la izquierda o a la derecha según elijas; «Espacio entre líneas» las separa más; la vista previa se actualiza al escribir |
 | GEN.35 | Herramientas › **Lightbox** con «Canal para tira LED» y una tira de 10 mm | Aparece un muro bajo dentro de la caja, a 10 mm de las paredes, que deja un canal para la tira; con una tira demasiado ancha el formulario avisa |
