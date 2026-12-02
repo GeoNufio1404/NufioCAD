@@ -1,24 +1,83 @@
 name: Publicar
 
-# Fase 19 (D1, D3, D4): construye el instalador de Windows (NSIS y ZIP) y el AppImage de Linux al empujar una etiqueta vX.Y.Z,
-# los firma si hay certificado, calcula los SHA-256 y crea la versión en GitHub (en borrador: se revisa y se publica a mano).
-# También se puede lanzar a mano (workflow_dispatch) para probar el empaquetado sin publicar.
-# SIN EJECUTAR TODAVÍA en GitHub (se escribió el 19 nov. 2026): la primera vez, lanzarlo a mano y mirar el resultado.
-# Pasos y secretos: docs/distribucion.md.
+# Solo a mano: Actions > Publicar > Run workflow
+# (o `gh workflow run Publicar --ref main -f version=0.2.1 -f plataformas=windows`). Sin disparo por etiquetas ni por push.
+# Por omisión SOLO construye y sube artefactos (se guardan 7 días): la Release en borrador se crea únicamente con publicar=true,
+# desde main y con una etiqueta que todavía no exista. Pasos y secretos: docs/distribucion.md.
+#
+# Se puede correr solo Windows (plataformas=windows, lo habitual hasta que Linux se valide), solo Linux o ambas.
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión a empaquetar, sin la «v» (debe coincidir con project(... VERSION) de CMakeLists.txt), p. ej. 0.2.2'
+        required: true
+        type: string
+      plataformas:
+        description: 'Qué construir'
+        required: true
+        type: choice
+        options: [windows, linux, ambas]
+        default: windows
+      publicar:
+        description: 'Crear la Release EN BORRADOR con los archivos (solo desde main). Falso: solo artefactos'
+        required: true
+        type: boolean
+        default: false
+      etiqueta:
+        description: 'Etiqueta de la Release (vacío = v<versión>). Para probar el paso de la Release: p. ej. v0.2.1-prueba'
+        required: false
+        type: string
+        default: ''
 
+# Sin permisos de escritura por omisión: solo el job de la Release los pide.
 permissions:
-  contents: write
+  contents: read
+
+# Dos ejecuciones a la vez se pisarían la caché y gastarían el doble: la segunda espera (no cancela la que va).
+concurrency:
+  group: publicar
+  cancel-in-progress: false
 
 jobs:
+  entradas:
+    name: Comprobar entradas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      etiqueta: ${{ steps.e.outputs.etiqueta }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: e
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          ETIQUETA: ${{ inputs.etiqueta }}
+          PUBLICAR: ${{ inputs.publicar }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::La versión debe ser X.Y.Z (sin «v»): '$VERSION'"; exit 1; }
+          cmake_version="$(sed -n '/^project(/,/)/p' CMakeLists.txt | grep -oP 'VERSION\s+\K[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
+          [[ "$cmake_version" == "$VERSION" ]] || { echo "::error::CMakeLists.txt dice $cmake_version y pediste $VERSION: los archivos se llamarían distinto"; exit 1; }
+          tag="${ETIQUETA:-v$VERSION}"
+          if [[ "$PUBLICAR" == "true" ]]; then
+            [[ "$GITHUB_REF" == "refs/heads/main" ]] || { echo "::error::publicar=true solo se permite desde main (esta ejecución es $GITHUB_REF)"; exit 1; }
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+              echo "::error::La etiqueta $tag ya existe: no se sobrescribe una versión publicada. Usa otra etiqueta."; exit 1
+            fi
+          fi
+          echo "etiqueta=$tag" >> "$GITHUB_OUTPUT"
+          echo "Versión $VERSION, etiqueta $tag, publicar=$PUBLICAR, plataformas=${{ inputs.plataformas }}, ref=$GITHUB_REF" >> "$GITHUB_STEP_SUMMARY"
+
   windows:
     name: Windows (instalador y ZIP)
-    runs-on: windows-2022
+    needs: entradas
+    if: ${{ inputs.plataformas != 'linux' }}
+    runs-on: windows-2022          # tiene Visual Studio 2022: lo que espera comprobar-dependencias.ps1 (busca dumpbin en ...\2022\...)
+    timeout-minutes: 180           # primera vez sin caché: OCCT con vcpkg tarda ~70 min (visto el 20 nov. 2026); con caché, ~20 min
     env:
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
       # Los secretos no se pueden mirar en un «if»: se pasan a variables.
       WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
       WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
@@ -34,33 +93,62 @@ jobs:
           arch: win64_msvc2022_64
           cache: true
 
-      - name: Compilador de Visual Studio en el PATH
-        uses: ilammy/msvc-dev-cmd@v1
+      # Clon propio de vcpkg (completo): la baseline de vcpkg.json debe estar en su historial y el vcpkg del ejecutor puede ser
+      # más viejo (mismo motivo que en ci.yml).
+      - name: Preparar vcpkg
+        shell: pwsh
+        run: |
+          git clone https://github.com/microsoft/vcpkg "$env:GITHUB_WORKSPACE\vcpkg"
+          & "$env:GITHUB_WORKSPACE\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+          "VCPKG_ROOT=$env:GITHUB_WORKSPACE\vcpkg" >> $env:GITHUB_ENV
+          "QT_ROOT=$env:QT_ROOT_DIR" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force -Path "$env:VCPKG_DEFAULT_BINARY_CACHE" | Out-Null
+
+      # Misma técnica que ci.yml: se restaura la más reciente y se guarda con clave nueva JUSTO después de configurar (cuando OCCT ya
+      # está compilado), aunque fallen los pasos siguientes. Con actions/cache normal la caché solo se guardaría si todo el job
+      # termina bien y un fallo tardío tiraría 70 min de compilación. Las cachés son por rama: esta se guarda en main.
+      - name: Restaurar caché de vcpkg
+        id: vcpkg-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}\vcpkg-cache
+          key: vcpkg-win2022-${{ hashFiles('vcpkg.json', 'CMakePresets.json') }}-${{ github.run_id }}
+          restore-keys: |
+            vcpkg-win2022-${{ hashFiles('vcpkg.json', 'CMakePresets.json') }}-
+            vcpkg-win2022-
+
+      - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
 
-      # OpenCASCADE se compila con vcpkg (más de una hora la primera vez): la caché de binarios lo deja en minutos después.
-      - name: Caché de vcpkg
-        uses: actions/cache@v4
-        with:
-          path: ~\AppData\Local\vcpkg\archives
-          key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
-          restore-keys: vcpkg-${{ runner.os }}-
-
-      - name: NSIS (para el instalador)
-        run: choco install nsis --no-progress -y
-
       - name: Configurar
-        env:
-          VCPKG_ROOT: ${{ env.VCPKG_INSTALLATION_ROOT }}
-          QT_ROOT: ${{ env.QT_ROOT_DIR }}
         run: cmake --preset windows-release
 
+      - name: Guardar caché de vcpkg
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ github.workspace }}\vcpkg-cache
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
       - name: Compilar
-        run: cmake --build build/windows-release
+        run: cmake --build --preset windows-release
 
       - name: Pruebas del núcleo
-        run: build\windows-release\tests\nuf_tests.exe
+        run: ctest --preset windows-release
+
+      # NSIS: se instala solo si el ejecutor no lo trae (no se pudo comprobar si la imagen windows-2022 lo incluye).
+      - name: NSIS (para el instalador)
+        shell: pwsh
+        run: |
+          if ((Get-Command makensis -ErrorAction SilentlyContinue) -or (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            Write-Host "NSIS ya está instalado"
+          } else {
+            choco install nsis --no-progress -y
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { Write-Error "No se encontró makensis.exe"; exit 1 }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /VERSION
 
       - name: Preparar el certificado
         if: ${{ env.WINDOWS_CERT_PFX_BASE64 != '' }}
@@ -80,6 +168,24 @@ jobs:
         shell: pwsh
         run: ./packaging/windows/firmar.ps1 -Ruta (Get-ChildItem build/windows-release/NufioCAD-*-win64.exe).FullName
 
+      # El ZIP desempaquetado en una carpeta limpia debe bastarse solo: todas las DLL que piden sus binarios están dentro (o son de
+      # Windows), no hay vc_redist.x64.exe y el programa arranca con un PATH sin Qt ni vcpkg.
+      - name: Comprobar el paquete (ZIP desempaquetado)
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem build/windows-release/NufioCAD-*-win64.zip).FullName
+          $dest = Join-Path $env:RUNNER_TEMP "zip-limpio"
+          if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
+          Expand-Archive -Path $zip -DestinationPath $dest
+          ./packaging/windows/comprobar-dependencias.ps1 -Carpeta $dest
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Get-ChildItem $dest -Recurse -Filter 'vc_redist*') { Write-Error "El ZIP no debe llevar vc_redist"; exit 1 }
+          $exe = (Get-ChildItem $dest -Recurse -Filter NufioCAD.exe | Select-Object -First 1).FullName
+          if (-not $exe) { Write-Error "El ZIP no tiene NufioCAD.exe"; exit 1 }
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"      # sin Qt, sin vcpkg, sin Visual Studio
+          & $exe --self-check | Out-Host
+          if ($LASTEXITCODE -ne 0) { Write-Error "--self-check falló con el PATH limpio"; exit 1 }
+
       - name: SHA-256
         shell: pwsh
         run: |
@@ -95,23 +201,31 @@ jobs:
             build/windows-release/NufioCAD-*-win64.exe
             build/windows-release/NufioCAD-*-win64.zip
             build/windows-release/SHA256SUMS-windows.txt
+          if-no-files-found: error
+          retention-days: 7
 
   linux:
-    name: Linux (AppImage, .deb y .rpm)
+    name: Linux (AppImage, .deb, .rpm y .tar.gz)
+    needs: entradas
+    if: ${{ inputs.plataformas != 'windows' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
+      # Mismos paquetes que ci.yml (probado: compila con OCCT 7.6.3 de Ubuntu) más lo de empaquetar y lo que linuxdeploy necesita
+      # para recoger Qt: qmake6, libxcb-cursor0 (lo pide el plugin xcb de Qt >= 6.5) y las bibliotecas xcb.
       - name: Instalar dependencias
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build rpm file desktop-file-utils libfuse2t64 \
+          sudo apt-get install -y ninja-build rpm file desktop-file-utils libfuse2t64 patchelf \
             libocct-foundation-dev libocct-modeling-data-dev \
             libocct-modeling-algorithms-dev libocct-visualization-dev \
             libocct-data-exchange-dev libocct-ocaf-dev libocct-draw-dev \
             occt-misc libtbb-dev \
-            qt6-base-dev libqt6svg6-dev libgl-dev libglu1-mesa-dev \
-            libsqlite3-dev nlohmann-json3-dev libeigen3-dev catch2
+            qt6-base-dev qmake6 libqt6svg6-dev libgl-dev libglu1-mesa-dev \
+            libsqlite3-dev nlohmann-json3-dev libeigen3-dev catch2 \
+            libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcb-randr0
 
       - name: Configurar y compilar
         run: |
@@ -123,37 +237,62 @@ jobs:
 
       - name: Empaquetar (.tar.gz, .deb y .rpm)
         working-directory: build/linux-release
-        run: cpack
+        run: cpack -G "TGZ;DEB;RPM"
 
       - name: AppImage
+        env:
+          NO_STRIP: "1"       # el strip que trae linuxdeploy falla con bibliotecas con secciones nuevas (.relr.dyn)
         run: packaging/linux/crear-appimage.sh build/linux-release
+
+      - name: Probar el AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          chmod +x NufioCAD-*.AppImage
+          ./NufioCAD-*.AppImage --self-check
 
       - name: SHA-256
         run: |
+          set -euo pipefail
           mkdir -p salida
-          cp build/linux-release/NufioCAD-*.deb build/linux-release/NufioCAD-*.rpm build/linux-release/NufioCAD-*.tar.gz NufioCAD-*.AppImage salida/ || true
+          for patron in 'build/linux-release/NufioCAD-*.deb' 'build/linux-release/NufioCAD-*.rpm' 'build/linux-release/NufioCAD-*.tar.gz' 'NufioCAD-*.AppImage'; do
+            ls $patron >/dev/null 2>&1 || { echo "::error::Falta $patron"; exit 1; }
+            cp $patron salida/
+          done
           cd salida && sha256sum * > SHA256SUMS-linux.txt && cat SHA256SUMS-linux.txt
 
       - uses: actions/upload-artifact@v4
         with:
           name: linux
           path: salida/*
+          if-no-files-found: error
+          retention-days: 7
 
   version:
     name: Crear la versión (borrador)
-    needs: [windows, linux]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [entradas, windows, linux]
+    # Solo con publicar=true y desde main, y solo si nada falló (un job omitido por «plataformas» no cuenta como fallo).
+    if: ${{ !cancelled() && inputs.publicar && github.ref == 'refs/heads/main' && !contains(needs.*.result, 'failure') && (needs.windows.result == 'success' || needs.linux.result == 'success') }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ETIQUETA: ${{ needs.entradas.outputs.etiqueta }}
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: descargas
           merge-multiple: true
 
-      - name: Juntar los SHA-256
+      - name: Juntar los SHA-256 y escribir las notas
         run: |
+          set -euo pipefail
           cd descargas
-          cat SHA256SUMS-windows.txt SHA256SUMS-linux.txt > SHA256SUMS.txt
+          cat SHA256SUMS-*.txt > SHA256SUMS.txt
           {
             echo "## Descargas"
             echo
@@ -166,11 +305,16 @@ jobs:
             echo "En las primeras descargas Windows SmartScreen puede avisar de que el programa es poco habitual: es normal hasta que"
             echo "el certificado gana reputación (ver docs/distribucion.md)."
           } > notas.md
+          ls -l
 
-      - uses: softprops/action-gh-release@v2
-        with:
-          draft: true
-          body_path: descargas/notas.md
-          files: |
-            descargas/NufioCAD-*
-            descargas/SHA256SUMS.txt
+      # Con «gh» y una etiqueta explícita: la acción de terceros usaría el nombre de la rama si no hubiera etiqueta. Un borrador no
+      # crea la etiqueta hasta que se publica; apunta al commit exacto que se construyó.
+      - name: Crear la Release en borrador
+        run: |
+          set -euo pipefail
+          if gh release view "$ETIQUETA" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Ya existe una Release $ETIQUETA"; exit 1
+          fi
+          gh release create "$ETIQUETA" --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" \
+            --title "NufioCAD $VERSION" --notes-file descargas/notas.md \
+            descargas/NufioCAD-* descargas/SHA256SUMS.txt

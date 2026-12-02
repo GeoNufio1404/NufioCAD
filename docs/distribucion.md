@@ -63,12 +63,28 @@ de los paquetes de Qt y de OpenCASCADE de la distribución. Un Flatpak (con su m
 
 1. Todo lo de la versión fusionado en `main`, con la versión puesta en `project(NufioCAD VERSION …)` de `CMakeLists.txt` (de ahí sale la
    del programa, la del instalador y la de los paquetes).
-2. `git tag vX.Y.Z && git push origin vX.Y.Z` (ojo: empujar una etiqueta `v*` **dispara** el flujo Publicar y gasta minutos de Actions; para
-   publicar a mano, `gh release create` sin flujo). El flujo **Publicar** compila Windows y Linux, empaqueta, firma (si hay certificado), calcula
+2. Lanza el flujo **Publicar** a mano (ver más abajo); la etiqueta ya no lo dispara. El flujo **Publicar** compila Windows y Linux, empaqueta, firma (si hay certificado), calcula
    los SHA-256 y deja la versión **en borrador** en GitHub, con los archivos y los SHA-256 en las notas.
 3. Con el ZIP desempaquetado, `packaging\windows\comprobar-dependencias.ps1 -Carpeta <carpeta>` tiene que decir OK: comprueba que el paquete
    lleva todo lo que necesita (también las bibliotecas de Visual C++, que en el equipo de desarrollo siempre están y por eso no se notan).
 4. Se revisa el borrador (notas, archivos), se instala y prueba el instalador en un Windows limpio y se publica.
+
+## Publicar desde GitHub (a mano)
+
+El flujo **Publicar** (`.github/workflows/publicar.yml`) ya **no se dispara** al empujar una etiqueta ni una rama: solo a mano
+(Actions › Publicar › Run workflow, o `gh workflow run Publicar --ref main -f version=0.2.1 -f plataformas=windows`).
+
+| Entrada | Qué hace |
+|---|---|
+| `version` | La del `CMakeLists.txt` (si no coincide, el flujo se para antes de gastar nada) |
+| `plataformas` | `windows` (lo habitual), `linux` o `ambas` |
+| `publicar` | Falso (por omisión): solo construye y sube los archivos como artefactos (7 días). Verdadero: además crea la Release **en borrador**, solo desde `main` y con una etiqueta que no exista |
+| `etiqueta` | Vacío = `v<versión>` |
+
+La primera vez sin caché compila OpenCASCADE (~70 min en total ~90); con la caché de vcpkg, ~20 min. Windows desempaqueta el ZIP, pasa
+`comprobar-dependencias.ps1` y arranca `--self-check` con un PATH limpio. **Linux nunca se ha probado** (AppImage, .deb y .rpm).
+Hasta validarlo, las versiones se siguen publicando a mano (`pack.cmd` y `gh release create`). Detalle del análisis: auditoría 5 y
+`docs/registro-de-cambios.md`.
 
 ## Firma de código (D3)
 

@@ -10,6 +10,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Flujo Publicar solo manual y con comprobaciones (2 dic. 2026)
+
+- `.github/workflows/publicar.yml` reescrito a partir de un análisis (informe P1): solo `workflow_dispatch` (nada de etiquetas ni `push`), `permissions: contents: read` salvo el job de la Release, `concurrency`, `timeout`s, vcpkg propio con caché que se guarda justo después de configurar (un fallo tardío no tira 70 min de OpenCASCADE), comprobación del ZIP desempaquetado (`comprobar-dependencias.ps1`, sin `vc_redist`, `--self-check` con PATH limpio), AppImage probado con `--self-check`, y la Release en borrador solo con `publicar` y desde `main`.
+- **Sin ejecutar todavía en GitHub** (se escribió y se revisó la sintaxis, nada más): la primera ejecución, en frío, tardará ~90 min.
+- **Volver atrás:** `git revert` de la fusión; el flujo anterior está en el historial.
+
+---
+
 ## Versión 0.2.1 y auditoría 5: rendimiento, usabilidad, ACID y documentación (25 nov. 2026)
 
 Resumen de la 0.2.1 respecto de la 0.2.0: menú radial centrado, aristas fáciles de elegir, timeline nueva, colocar con flechas y sombra, cinta y menús ordenados, bayoneta con tope y grada, auditorías 4 y 5. Detalle de la 5 en [`auditorias/auditoria-5-acid-usabilidad.md`](auditorias/auditoria-5-acid-usabilidad.md).
