@@ -90,7 +90,16 @@ public:
         }
         double value = 0.0;
         const auto [end, error] = std::from_chars(text_.data() + start, text_.data() + text_.size(), value);
-        if (error != std::errc() || end == text_.data() + start) {
+        if (error == std::errc::result_out_of_range && end != text_.data() + start) {
+            // «1e400»: no cabe en un double. Se lee como infinito (no como 0) para que el importador lo marque como no válido.
+            const std::string_view matched = text_.substr(start, std::size_t(end - text_.data()) - start);
+            const std::size_t e = matched.find_first_of("eE");
+            if (e != std::string_view::npos && e + 1 < matched.size() && matched[e + 1] == '-') {
+                value = 0.0;  // «1e-400»: demasiado pequeño, es cero
+            } else {
+                value = text_[start] == '-' ? -std::numeric_limits<double>::infinity() : std::numeric_limits<double>::infinity();
+            }
+        } else if (error != std::errc() || end == text_.data() + start) {
             return std::nullopt;
         }
         pos_ = std::size_t(end - text_.data());
