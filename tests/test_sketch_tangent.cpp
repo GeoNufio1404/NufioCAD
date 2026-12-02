@@ -280,6 +280,288 @@ TEST_CASE("Tangencias: casi tangentes según la tolerancia (1e-6)", "[sketch][ta
     }
 }
 
+// --- Escenas giradas (casos de la revisión R-T1) ------------------------------
+//
+// Girar la escena mueve el punto de contacto respecto a la costura de los
+// círculos (ángulo 0), donde la arista cerrada empieza y acaba.
+
+namespace {
+
+sketch::Vec2 rot(sketch::Vec2 p, double a)
+{
+    return {p.x * std::cos(a) - p.y * std::sin(a), p.x * std::sin(a) + p.y * std::cos(a)};
+}
+
+sketch::Geometry rotated(const sketch::Geometry& g, double a)
+{
+    if (const auto* l = std::get_if<sketch::Line>(&g)) {
+        return sketch::Line{rot(l->start, a), rot(l->end, a)};
+    }
+    if (const auto* c = std::get_if<sketch::Circle>(&g)) {
+        return sketch::Circle{rot(c->center, a), c->radius};
+    }
+    if (const auto* r = std::get_if<sketch::Arc>(&g)) {
+        return sketch::Arc{rot(r->center, a), r->radius, r->startAngle + a, r->endAngle + a};
+    }
+    if (const auto* e = std::get_if<sketch::Ellipse>(&g)) {
+        return sketch::Ellipse{rot(e->center, a), e->majorRadius, e->minorRadius, e->rotation + a};
+    }
+    if (const auto* b = std::get_if<sketch::BSpline>(&g)) {
+        sketch::BSpline s = *b;
+        for (auto& p : s.poles) {
+            p = rot(p, a);
+        }
+        return s;
+    }
+    return g;
+}
+
+std::vector<sketch::Geometry> rect(double x0, double y0, double x1, double y1)
+{
+    return {sketch::Line{{x0, y0}, {x1, y0}}, sketch::Line{{x1, y0}, {x1, y1}}, sketch::Line{{x1, y1}, {x0, y1}},
+            sketch::Line{{x0, y1}, {x0, y0}}};
+}
+
+struct Scene {
+    std::string name;
+    std::vector<sketch::Geometry> items;
+    int count = 0;       // perfiles esperados
+    double area = 0.0;   // área de la unión de las figuras (= suma de los perfiles)
+    double rel = 1e-6;   // margen relativo del área
+};
+
+double lensArea(double r, double d) { return 2 * r * r * std::acos(d / (2 * r)) - (d / 2) * std::sqrt(4 * r * r - d * d); }
+
+std::vector<Scene> rotatedScenes()
+{
+    std::vector<Scene> v;
+    v.push_back({"círculos tangentes por fuera", {sketch::Circle{{0, 0}, 5}, sketch::Circle{{10, 0}, 5}}, 2, 50 * kPi});
+    v.push_back({"círculos tangentes por dentro", {sketch::Circle{{0, 0}, 10}, sketch::Circle{{5, 0}, 5}}, 2, 100 * kPi});
+    v.push_back({"círculos tangentes por dentro a 130°",
+                 {sketch::Circle{{0, 0}, 10}, sketch::Circle{{4 * std::cos(2.27), 4 * std::sin(2.27)}, 6}}, 2, 100 * kPi});
+    v.push_back({"elipse tangente por dentro (eje mayor)", {sketch::Circle{{0, 0}, 10}, sketch::Ellipse{{1, 0}, 9, 5, 0}}, 2,
+                 100 * kPi});
+    v.push_back({"elipse tangente por dentro (eje menor)", {sketch::Circle{{0, 0}, 10}, sketch::Ellipse{{0, 7}, 4, 3, 0}}, 2,
+                 100 * kPi});
+    v.push_back({"elipse tangente por fuera", {sketch::Circle{{0, 0}, 5}, sketch::Ellipse{{14, 0}, 9, 4, 0}}, 2, 61 * kPi});
+    {
+        Scene c{"4 círculos tangentes entre sí y a un rectángulo", {}, 14, 16.0};
+        for (int k = 0; k < 4; ++k) {
+            c.items.push_back(sketch::Circle{{2.0 * k, 0}, 1});
+        }
+        for (auto& g : rect(-1, -1, 7, 1)) {
+            c.items.push_back(g);
+        }
+        v.push_back(c);
+    }
+    {
+        Scene c{"elipse inscrita en un rectángulo", {sketch::Ellipse{{0, 0}, 6, 3, 0}}, 5, 72.0};
+        for (auto& g : rect(-6, -3, 6, 3)) {
+            c.items.push_back(g);
+        }
+        v.push_back(c);
+    }
+    v.push_back({"círculo interior separado 1e-9", {sketch::Circle{{0, 0}, 10}, sketch::Circle{{5 - 1e-9, 0}, 5}}, 2,
+                 100 * kPi});
+    v.push_back({"círculo interior separado 1e-4", {sketch::Circle{{0, 0}, 10}, sketch::Circle{{5 - 1e-4, 0}, 5}}, 2,
+                 100 * kPi});
+    v.push_back({"elipse interior separada 1e-9", {sketch::Circle{{0, 0}, 10}, sketch::Ellipse{{1 - 1e-9, 0}, 9, 5, 0}}, 2,
+                 100 * kPi});
+    v.push_back({"elipse interior separada 1e-4", {sketch::Circle{{0, 0}, 10}, sketch::Ellipse{{1 - 1e-4, 0}, 9, 5, 0}}, 2,
+                 100 * kPi});
+    for (double d : {1e-2, 1e-3}) {
+        v.push_back({"lente fina " + std::to_string(d), {sketch::Circle{{0, 0}, 10}, sketch::Circle{{20 - d, 0}, 10}}, 3,
+                     200 * kPi - lensArea(10, 20 - d)});
+    }
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("Tangencias: la misma escena girada da las mismas regiones extruibles", "[sketch][tangencias]")
+{
+    for (const Scene& sc : rotatedScenes()) {
+        for (const double angle : {0.0, 0.3, kPi / 2, kPi, 1.234}) {
+            for (const bool reversedOrder : {false, true}) {
+                DYNAMIC_SECTION(sc.name << " | giro " << angle << (reversedOrder ? " | orden inverso" : ""))
+                {
+                    sketch::Sketch s;
+                    for (std::size_t k = 0; k < sc.items.size(); ++k) {
+                        s.addGeometry(rotated(sc.items[reversedOrder ? sc.items.size() - 1 - k : k], angle));
+                    }
+                    const auto profiles = sketch::findProfiles(s);
+                    CHECK(int(profiles.size()) == sc.count);
+                    double sum = 0.0;
+                    for (const auto& p : profiles) {
+                        sum += p.area;
+                    }
+                    // La suma de las áreas exactas es la unión: ni falta ni se solapa nada.
+                    CHECK_THAT(sum, WithinRel(sc.area, sc.rel));
+                    CHECK_THAT(requireAllExtrudable(s, profiles), WithinRel(sc.area, 1e-3));
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Tangencias: elipse cerca del círculo por dentro, sin tocarlo, es un agujero", "[sketch][tangencias]")
+{
+    for (const double gap : {1e-4, 1e-3, 3e-3, 1e-2}) {
+        for (const double angle : {0.0, 0.3, 1.0, 2.0}) {
+            DYNAMIC_SECTION("separación " << gap << " | giro " << angle)
+            {
+                sketch::Sketch s;
+                s.addGeometry(rotated(sketch::Circle{{0, 0}, 10}, angle));
+                s.addGeometry(rotated(sketch::Ellipse{{1 - gap, 0}, 9, 5, 0}, angle));
+                const auto profiles = sketch::findProfiles(s);
+                REQUIRE(profiles.size() == 2);
+                CHECK(profiles[0].holes.size() + profiles[1].holes.size() == 1);
+                CHECK_THAT(profiles[0].area + profiles[1].area, WithinRel(100 * kPi, 1e-6));
+            }
+        }
+    }
+}
+
+namespace {
+
+sketch::BSpline wavySpline(double dy)
+{
+    sketch::BSpline sp;
+    for (int k = 0; k < 60; ++k) {
+        sp.poles.push_back({double(k), std::sin(k * 0.7) * 3 + dy});
+        sp.weights.push_back(1);
+    }
+    return sp;
+}
+
+// Sketches con curvas encimadas o casi encimadas (copiar y pegar en el sitio,
+// redibujar una curva encima…).
+std::vector<std::pair<std::string, sketch::Sketch>> overlappingSketches()
+{
+    std::vector<std::pair<std::string, sketch::Sketch>> v;
+    {
+        sketch::Sketch s;
+        s.addCircle({0, 0}, 10);
+        s.addCircle({0, 0}, 10);
+        v.emplace_back("círculo duplicado", s);
+    }
+    {
+        sketch::Sketch s;
+        s.addBSpline(wavySpline(0));
+        s.addBSpline(wavySpline(0));
+        s.addLine({0, 0}, {59, std::sin(59 * 0.7) * 3});
+        v.emplace_back("spline de 60 polos duplicada + recta", s);
+    }
+    {
+        sketch::Sketch s;
+        s.addBSpline(wavySpline(0));
+        s.addBSpline(wavySpline(1e-7));
+        s.addLine({0, 0}, {59, std::sin(59 * 0.7) * 3});
+        v.emplace_back("spline de 60 polos y su copia a 1e-7 + recta", s);
+    }
+    {
+        sketch::Sketch s;
+        for (int k = 0; k < 20; ++k) {
+            s.addEllipse({{0, 0}, 10, 10 - 1e-3 * k, 0.0});
+        }
+        v.emplace_back("20 elipses casi iguales (se tocan en los vértices)", s);
+    }
+    {
+        sketch::Sketch s;
+        for (int k = 0; k < 20; ++k) {
+            s.addCircle({0, 0}, 10);
+        }
+        v.emplace_back("20 círculos iguales", s);
+    }
+    {
+        sketch::Sketch s;
+        s.addEllipse({{0, 0}, 10, 5, 0.0});
+        s.addEllipse({{0, 0}, 10, 5, 0.0});
+        v.emplace_back("elipse duplicada", s);
+    }
+    return v;
+}
+
+} // namespace
+
+TEST_CASE("Tangencias: una curva cerrada duplicada es una sola región", "[sketch][tangencias]")
+{
+    SECTION("círculo")
+    {
+        sketch::Sketch s;
+        s.addCircle({0, 0}, 10);
+        s.addCircle({0, 0}, 10);
+        const auto profiles = sketch::findProfiles(s);
+        REQUIRE(profiles.size() == 1);
+        CHECK_THAT(requireAllExtrudable(s, profiles), WithinRel(100 * kPi, 1e-6));
+    }
+    SECTION("20 círculos iguales")
+    {
+        sketch::Sketch s;
+        for (int k = 0; k < 20; ++k) {
+            s.addCircle({0, 0}, 10);
+        }
+        CHECK(sketch::findProfiles(s).size() == 1);
+    }
+    SECTION("círculo duplicado y cortado por un diámetro")
+    {
+        sketch::Sketch s;
+        s.addCircle({3, 4}, 10);
+        s.addCircle({3, 4}, 10);
+        s.addLine({-7, 4}, {13, 4});
+        const auto profiles = sketch::findProfiles(s);
+        REQUIRE(profiles.size() == 2);
+        CHECK_THAT(requireAllExtrudable(s, profiles), WithinRel(100 * kPi, 1e-6));
+    }
+    SECTION("elipse")
+    {
+        sketch::Sketch s;
+        s.addEllipse({{0, 0}, 10, 5, 0.4});
+        s.addEllipse({{0, 0}, 10, 5, 0.4});
+        CHECK(sketch::findProfiles(s).size() == 1);
+    }
+    SECTION("spline duplicada (y su copia a 1e-7) cerrada por una recta: como una sola")
+    {
+        sketch::Sketch single;
+        single.addBSpline(wavySpline(0));
+        single.addLine({0, 0}, {59, std::sin(59 * 0.7) * 3});
+        const auto expected = sketch::findProfiles(single);
+        for (const double dy : {0.0, 1e-7}) {
+            sketch::Sketch s;
+            s.addBSpline(wavySpline(0));
+            s.addBSpline(wavySpline(dy));
+            s.addLine({0, 0}, {59, std::sin(59 * 0.7) * 3});
+            const auto profiles = sketch::findProfiles(s);
+            CHECK(profiles.size() == expected.size());
+        }
+    }
+}
+
+TEST_CASE("Tangencias: las curvas encimadas no congelan findProfiles (menos de 1 s)", "[sketch][tangencias]")
+{
+    for (const auto& [name, s] : overlappingSketches()) {
+        const auto start = std::chrono::steady_clock::now();
+        const auto profiles = sketch::findProfiles(s);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        INFO(name << ": " << ms << " ms, " << profiles.size() << " perfiles");
+        CHECK(ms < 1000.0);
+    }
+}
+
+TEST_CASE("Tangencias: tiempo de findProfiles con curvas encimadas", "[.bench-encimadas]")
+{
+    for (const auto& [name, s] : overlappingSketches()) {
+        constexpr int kRuns = 3;
+        std::size_t count = 0;
+        const auto start = std::chrono::steady_clock::now();
+        for (int k = 0; k < kRuns; ++k) {
+            count = sketch::findProfiles(s).size();
+        }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / kRuns;
+        std::printf("%-55s %10.2f ms, %zu perfiles\n", name.c_str(), ms, count);
+    }
+}
+
 TEST_CASE("Tangencias: la luna de una casi tangencia se extruye (pendiente del modelador)",
           "[.tangencias-pendiente]")
 {
