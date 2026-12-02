@@ -70,6 +70,13 @@ struct Contact {
 // exacta, y no como si se cruzaran. Los puntos se afinan
 // sobre las curvas exactas (no sobre las polilíneas), así que los tramos que
 // salen de ellos empiezan y acaban sobre la curva.
+// Dos curvas encimadas a lo largo de un tramo (sin ser una copia de la otra)
+// no tienen un punto común definido en ese tramo; la búsqueda tiene un tope de
+// trabajo por pareja para no congelarse ahí.
 std::vector<Contact> contacts(const Geometry& first, const Geometry& second, double tolerance);
+
+// ¿Está toda la curva «inner» a menos de «tolerance» de «outer»? (una curva
+// duplicada, o redibujada encima de otra: no añade nada a las regiones).
+bool liesOn(const Geometry& inner, const Geometry& outer, double tolerance);
 
 } // namespace nuf::sketch::detail

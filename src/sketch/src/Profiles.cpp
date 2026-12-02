@@ -45,6 +45,107 @@ bool inside(const std::vector<Vec2>& polygon, Vec2 p)
     return in;
 }
 
+// Trozo de una curva (de t0 a t1 en su parámetro), recorrido al revés si
+// «reversed».
+struct CurvePiece {
+    const Geometry* geometry = nullptr;
+    double t0 = 0.0;
+    double t1 = 0.0;
+    bool reversed = false;
+    bool whole = false;  // una curva cerrada entera: sus extremos no son una esquina
+};
+
+double segmentDistance(Vec2 p, Vec2 a, Vec2 b)
+{
+    const double dx = b.x - a.x;
+    const double dy = b.y - a.y;
+    const double len2 = dx * dx + dy * dy;
+    const double t = len2 > 0.0 ? std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / len2, 0.0, 1.0) : 0.0;
+    return std::hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
+}
+
+// ¿Está p dentro del contorno antihorario «pieces» (con su polígono
+// aproximado «polygon»)? Lejos del contorno basta el polígono; cerca (a menos
+// de lo que el polígono se aparta de las curvas) decide el lado de p respecto
+// al punto más cercano del contorno exacto: una elipse a 1e-4 de un círculo
+// quedaba fuera del polígono del círculo, cuyas cuerdas van hasta 6e-3 por
+// dentro, y no era su agujero.
+bool contains(const std::vector<CurvePiece>& pieces, const std::vector<Vec2>& polygon, Vec2 p)
+{
+    double x0 = 1e300;
+    double y0 = 1e300;
+    double x1 = -1e300;
+    double y1 = -1e300;
+    double near = 1e300;
+    for (std::size_t i = 0; i < polygon.size(); ++i) {
+        const Vec2 a = polygon[i];
+        x0 = std::min(x0, a.x);
+        y0 = std::min(y0, a.y);
+        x1 = std::max(x1, a.x);
+        y1 = std::max(y1, a.y);
+        near = std::min(near, segmentDistance(p, a, polygon[(i + 1) % polygon.size()]));
+    }
+    const bool approx = inside(polygon, p);
+    // Las cuerdas de las polilíneas (4° por tramo) se apartan de la curva menos
+    // de 1e-3 de su tamaño.
+    if (near > 1e-3 * std::hypot(x1 - x0, y1 - y0) + 1e-9 || pieces.empty()) {
+        return approx;
+    }
+    double best = 1e300;
+    double bestT = 0.0;
+    const CurvePiece* bestPiece = nullptr;
+    bool atEnd = false;
+    for (const CurvePiece& piece : pieces) {
+        const double lo = std::min(piece.t0, piece.t1);
+        const double hi = std::max(piece.t0, piece.t1);
+        constexpr int kSamples = 32;
+        double t = lo;
+        double d = 1e300;
+        for (int k = 0; k <= kSamples; ++k) {
+            const double tk = lo + (hi - lo) * k / kSamples;
+            const double dk = distance(detail::evaluate(*piece.geometry, tk), p);
+            if (dk < d) {
+                d = dk;
+                t = tk;
+            }
+        }
+        // Newton sobre el cuadrado de la distancia, sin salir del trozo.
+        const double maxStep = (hi - lo) / kSamples;
+        for (int it = 0; it < 30; ++it) {
+            const Vec2 q = detail::evaluate(*piece.geometry, t);
+            const detail::Derivatives der = detail::derivatives(*piece.geometry, t);
+            const Vec2 r{q.x - p.x, q.y - p.y};
+            const double g = r.x * der.first.x + r.y * der.first.y;
+            const double h = der.first.x * der.first.x + der.first.y * der.first.y + r.x * der.second.x + r.y * der.second.y;
+            if (h <= 0.0) {
+                break;
+            }
+            const double next = std::clamp(t - std::clamp(g / h, -maxStep, maxStep), lo, hi);
+            if (std::abs(next - t) <= 1e-15 * (hi - lo)) {
+                break;
+            }
+            t = next;
+        }
+        d = distance(detail::evaluate(*piece.geometry, t), p);
+        if (d < best) {
+            best = d;
+            bestT = t;
+            bestPiece = &piece;
+            atEnd = !piece.whole
+                    && (std::abs(t - lo) <= 1e-12 * (hi - lo) || std::abs(t - hi) <= 1e-12 * (hi - lo));
+        }
+    }
+    if (!bestPiece || atEnd) {
+        return approx;  // lo más cercano es una esquina: el polígono la tiene exacta
+    }
+    Vec2 tangent = detail::derivatives(*bestPiece->geometry, bestT).first;
+    if (bestPiece->reversed) {
+        tangent = {-tangent.x, -tangent.y};
+    }
+    const Vec2 foot = detail::evaluate(*bestPiece->geometry, bestT);
+    return tangent.x * (p.y - foot.y) - tangent.y * (p.x - foot.x) > 0.0;
+}
+
 // Posición de p a lo largo de la polilínea: índice del tramo + fracción.
 double positionOn(const std::vector<Vec2>& points, Vec2 p)
 {
@@ -98,6 +199,9 @@ struct Edge {
     Leaving atStart;
     Leaving atEnd;
     double area = 0.0;  // ½ ∫ (x dy − y dx) de inicio a fin (sobre la curva exacta)
+    const Geometry* geometry = nullptr;
+    double tStart = 0.0;  // parámetros de la curva en el inicio y el fin
+    double tEnd = 0.0;
     std::vector<Vec2> points;  // de inicio a fin
     std::optional<Trim> trim;  // si es solo un tramo de la curva
     bool alive = true;
@@ -236,6 +340,53 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
         sources.push_back({&e, std::move(points), closed, {}});
     }
 
+    // Curvas encimadas: una curva que queda entera sobre otra (duplicada al
+    // copiar y pegar en el sitio, o redibujada encima) no cambia las
+    // regiones, que dependen solo de los puntos que cubren las curvas; se
+    // quita. Sin esto la copia y la original se tocan en todos sus puntos
+    // (ninguna región, y una búsqueda de contactos que no acaba). Las rectas
+    // encimadas ya se tratan aparte (tramos repetidos, más abajo).
+    {
+        struct Extent {
+            double x0, y0, x1, y1;
+        };
+        std::vector<Extent> extents;
+        extents.reserve(sources.size());
+        for (const Source& src : sources) {
+            Extent x{1e300, 1e300, -1e300, -1e300};
+            for (const Vec2& p : src.points) {
+                x = {std::min(x.x0, p.x), std::min(x.y0, p.y), std::max(x.x1, p.x), std::max(x.y1, p.y)};
+            }
+            extents.push_back(x);
+        }
+        std::vector<bool> drop(sources.size(), false);
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            if (drop[i] || std::holds_alternative<Line>(sources[i].entity->geometry)) {
+                continue;
+            }
+            const Extent& host = extents[i];
+            const double slack = 0.02 * std::max(host.x1 - host.x0, host.y1 - host.y0) + tolerance;
+            for (std::size_t j = 0; j < sources.size(); ++j) {
+                const Extent& x = extents[j];
+                if (j == i || drop[j] || std::holds_alternative<Line>(sources[j].entity->geometry)
+                    || x.x0 < host.x0 - slack || x.y0 < host.y0 - slack || x.x1 > host.x1 + slack
+                    || x.y1 > host.y1 + slack) {
+                    continue;
+                }
+                if (detail::liesOn(sources[j].entity->geometry, sources[i].entity->geometry, tolerance)) {
+                    drop[j] = true;
+                }
+            }
+        }
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            if (!drop[i]) {
+                sources[kept++] = std::move(sources[i]);
+            }
+        }
+        sources.resize(kept);
+    }
+
     // Puntos comunes entre curvas. Política de tolerancia:
     // - Dos curvas tienen un punto común donde están a ≤ «tolerance» (el
     //   mismo valor que une vértices), tanto si se cruzan como si solo se
@@ -352,9 +503,18 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
             continue;
         }
         // Un solo contacto (dos círculos tangentes): la curva entera es una
-        // arista que sale y vuelve a ese vértice, para que el grafo vea que
-        // las dos figuras se tocan y la región entre ellas se cierre ahí.
+        // vuelta entera que sale y vuelve a ese vértice, para que el grafo vea
+        // que las dos figuras se tocan y la región entre ellas se cierre ahí.
+        // Se parte además en el punto opuesto: una arista que empieza y acaba
+        // en el mismo punto solo la construye bien el modelador si ese punto
+        // es la costura de la curva (ángulo 0); fuera de ella el sólido salía
+        // no válido.
 
+        // Parámetro de la curva en una posición de su polilínea.
+        const detail::Sampling sampling = detail::sampling(e.geometry);
+        const auto parameterAt = [&](double position) {
+            return sampling.from + (sampling.to - sampling.from) * position / sampling.segments;
+        };
         // Tramos: entre cortes consecutivos (y los extremos, si es abierta).
         std::vector<std::pair<double, Vec2>> marks;
         const double last = double(src.points.size() - 1);
@@ -368,16 +528,15 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
             }
         }
         if (src.closed) {
+            if (marks.size() == 1) {
+                const double opposite = marks.front().first + last / 2.0;
+                marks.emplace_back(opposite, detail::evaluate(e.geometry, parameterAt(opposite)));
+            }
             marks.emplace_back(marks.front().first + last, marks.front().second);  // vuelta completa
         } else {
             marks.emplace_back(last, src.points.back());
         }
         const bool whole = marks.size() == 2 && !src.closed;
-        // Parámetro de la curva en una posición de su polilínea.
-        const detail::Sampling sampling = detail::sampling(e.geometry);
-        const auto parameterAt = [&](double position) {
-            return sampling.from + (sampling.to - sampling.from) * position / sampling.segments;
-        };
         for (std::size_t k = 0; k + 1 < marks.size(); ++k) {
             const auto [t0, p0] = marks[k];
             const auto [t1, p1] = marks[k + 1];
@@ -395,6 +554,9 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
             edge.points.push_back(p1);
             edge.atStart = leaving(e.geometry, parameterAt(t0), edge.points, true);
             edge.atEnd = leaving(e.geometry, parameterAt(t1), edge.points, false);
+            edge.geometry = &e.geometry;
+            edge.tStart = parameterAt(t0);
+            edge.tEnd = parameterAt(t1);
             edge.area = detail::areaIntegral(e.geometry, parameterAt(t0), parameterAt(t1),
                                              int(std::ceil(t1 - t0 - 1e-9)));
             if (!whole) {
@@ -540,12 +702,18 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
     struct Region {
         Loop loop;
         int component;
+        std::vector<CurvePiece> pieces;  // el contorno sobre las curvas exactas (antihorario)
     };
     std::vector<Region> faces;
     std::map<int, Loop> boundaries;
     for (const Cycle& cycle : cycles) {
         if (cycle.area > 0.0) {
-            faces.push_back({toLoop(cycle, halfEdges, edges, false), cycle.component});
+            std::vector<CurvePiece> pieces;
+            for (const int h : cycle.halfEdges) {
+                const Edge& e = edges[std::size_t(halfEdges[std::size_t(h)].edge)];
+                pieces.push_back({e.geometry, e.tStart, e.tEnd, halfEdges[std::size_t(h)].reversed});
+            }
+            faces.push_back({toLoop(cycle, halfEdges, edges, false), cycle.component, std::move(pieces)});
         } else {
             boundaries[cycle.component] = toLoop(cycle, halfEdges, edges, true);
         }
@@ -564,7 +732,9 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
             loop.area = std::numbers::pi * el->majorRadius * el->minorRadius;
         }
         boundaries[nextComponent] = loop;
-        faces.push_back({std::move(loop), nextComponent});
+        const detail::Sampling range = detail::sampling(e->geometry);
+        std::vector<CurvePiece> pieces{{&e->geometry, range.from, range.to, signedArea(loop.polygon) < 0.0, true}};
+        faces.push_back({std::move(loop), nextComponent, std::move(pieces)});
         ++nextComponent;
     }
 
@@ -581,7 +751,7 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
         std::optional<std::size_t> container;
         for (std::size_t i = 0; i < faces.size(); ++i) {
             if (faces[i].component == component || faces[i].loop.area <= boundary.area
-                || !inside(faces[i].loop.polygon, boundary.polygon.front())) {
+                || !contains(faces[i].pieces, faces[i].loop.polygon, boundary.polygon.front())) {
                 continue;
             }
             if (!container || faces[i].loop.area < faces[*container].loop.area) {
