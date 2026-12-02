@@ -401,9 +401,14 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
         Vec2 p0, p1;    // extremos
         double sag;     // cuánto se aparta la curva de la cuerda (con margen)
     };
-    const auto pieceOf = [](const Curve& c, double t0, double t1, Vec2 p0, Vec2 p1) {
+    // «coarse»: solo el punto medio (la flecha de los tramos de las polilíneas,
+    // del primer nivel, que son muchos y casi todos se descartan por su caja).
+    const auto pieceOf = [](const Curve& c, double t0, double t1, Vec2 p0, Vec2 p1, bool coarse = false) {
         double worst = 0.0;
         for (const double w : {0.25, 0.5, 0.75}) {
+            if (coarse && w != 0.5) {
+                continue;
+            }
             const Vec2 m = c.at(t0 + w * (t1 - t0));
             const Vec2 onChord{p0.x + w * (p1.x - p0.x), p0.y + w * (p1.y - p0.y)};
             worst = std::max(worst, distance(m, onChord));
@@ -432,7 +437,18 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
         const double lengthB = distance(pb.p0, pb.p1);
         const bool flat = pa.sag <= tolerance && pb.sag <= tolerance;
         const bool unbalanced = flat && depth < 40 && (lengthA > 1.5 * lengthB + tolerance || lengthB > 1.5 * lengthA + tolerance);
-        if ((flat && !unbalanced) || depth >= 40) {
+        // Un cruce limpio: las cuerdas se cortan formando un ángulo ancho y las
+        // dos curvas se apartan de ellas mucho menos que lo que miden, así que
+        // hay un solo punto común y se afina ya desde ahí (sin partir hasta que
+        // los trozos sean rectos a la tolerancia).
+        bool transversal = false;
+        if (!flat && lengthA > 0.0 && lengthB > 0.0) {
+            const double sine = std::abs((pa.p1.x - pa.p0.x) * (pb.p1.y - pb.p0.y) - (pa.p1.y - pa.p0.y) * (pb.p1.x - pb.p0.x))
+                                / (lengthA * lengthB);
+            transversal = sine >= 0.25 && std::max(pa.sag, pb.sag) <= 0.1 * std::min(lengthA, lengthB) * sine
+                          && segmentDistance(pa.p0, pa.p1, pb.p0, pb.p1) <= 1e-9 * (lengthA + lengthB);
+        }
+        if ((flat && !unbalanced) || transversal || depth >= 40) {
             ++leaves;
             double sp = 0.0;
             double tp = 0.0;
@@ -517,6 +533,9 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
                     }
                 };
                 for (const double dir : {-1.0, 1.0}) {
+                    if (transversal) {
+                        break;
+                    }
                     double t = root.t;
                     double u = root.u;
                     Vec2 last = at;
@@ -546,10 +565,10 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
     std::vector<Piece> piecesB;
     piecesB.reserve(b.points.size());
     for (std::size_t j = 0; j + 1 < b.points.size(); ++j) {
-        piecesB.push_back(pieceOf(b, b.param(double(j)), b.param(double(j) + 1.0), b.points[j], b.points[j + 1]));
+        piecesB.push_back(pieceOf(b, b.param(double(j)), b.param(double(j) + 1.0), b.points[j], b.points[j + 1], true));
     }
     for (std::size_t i = 0; i + 1 < a.points.size(); ++i) {
-        const Piece pa = pieceOf(a, a.param(double(i)), a.param(double(i) + 1.0), a.points[i], a.points[i + 1]);
+        const Piece pa = pieceOf(a, a.param(double(i)), a.param(double(i) + 1.0), a.points[i], a.points[i + 1], true);
         for (const Piece& pb : piecesB) {
             const double reach = pa.sag + pb.sag + tolerance;
             if (std::min(pa.p0.x, pa.p1.x) - reach > std::max(pb.p0.x, pb.p1.x)
