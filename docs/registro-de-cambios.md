@@ -10,6 +10,10 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK6: errores del kernel en español y vista previa opaca
+- **Errores (U3):** el mensaje de un fallo del kernel ahora es «No se pudo …. Causa probable: …. Qué probar: ….» y el texto técnico de OpenCASCADE (en inglés) pasa a un texto secundario al final, «Detalle técnico: …». El consejo depende de la causa (vector de longitud cero, valor negativo, ángulo fuera de rango, perfil abierto…) y solo cuando no hay uno propio se usa el fijo de la operación. Archivo: `src/geometry/src/Modeling.cpp` (`kernelFailureMessage`, nueva, y `kernelFailure`); prueba en `tests/test_modeling.cpp`. Para volver atrás: revertir el commit.
+- **Vista previa opaca (U4):** casilla en Archivo › Configuración, «Vista previa opaca de los generadores y herramientas»; se guarda en `view/opaquePreview` y se recuerda al reabrir. Archivos: `src/app/src/SettingsDialog.cpp`, `src/render/src/ViewportBodies.cpp`. Pendiente: los segundos transcurridos en «Calculando…» (el distintivo está en `MainWindow.cpp`, fuera de esta entrega).
+
 ## Regiones con las mismas curvas se extruyen por separado (2 dic. 2026, rama `feature/regiones-distintas`)
 
 - **Causa:** `ProfileRef` identificaba una región solo por el conjunto de curvas de su contorno exterior. Un círculo cruzado por una recta, dos círculos solapados, un círculo sobre el lado de un cuadrado o el círculo con la elipse de `Error2.nuf` dan regiones que usan las mismas curvas: todas tenían la misma referencia y `resolveProfile` devolvía siempre la primera (se extruía dos veces la misma, sin aviso). No era un fallo de OpenCASCADE ni de la detección de regiones.
