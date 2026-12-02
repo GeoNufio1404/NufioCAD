@@ -69,6 +69,10 @@ Vec2 BSpline::pointAt(double u) const
 {
     const int n = int(poles.size());
     const int p = effectiveDegree();
+    if (std::isnan(u)) {
+        // Sin parámetro no hay punto (como antes): el índice de abajo saldría de los polos.
+        return {u, u};
+    }
     // Nudos uniformes con los extremos repetidos p + 1 veces (los de knots()
     // y multiplicities()): el nudo i del vector completo es clamp(i − p, 0,
     // tramos). Se calculan al vuelo, sin reservar memoria: esta función se

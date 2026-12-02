@@ -423,7 +423,16 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
         if (leaves >= kMaxLeaves || segmentDistance(pa.p0, pa.p1, pb.p0, pb.p1) > pa.sag + pb.sag + tolerance) {
             return;
         }
-        if ((pa.sag <= tolerance && pb.sag <= tolerance) || depth >= 40) {
+        // Una recta (sin flecha, no se parte nunca por curvada) mucho más larga
+        // que el trozo de la otra curva se parte por su longitud: si no, el
+        // alcance del punto que se encuentra (un cuarto de los trozos) cubriría
+        // toda la recta y taparía los demás cruces (una recta que atraviesa un
+        // círculo pequeño lo cortaría solo por un lado).
+        const double lengthA = distance(pa.p0, pa.p1);
+        const double lengthB = distance(pb.p0, pb.p1);
+        const bool flat = pa.sag <= tolerance && pb.sag <= tolerance;
+        const bool unbalanced = flat && depth < 40 && (lengthA > 1.5 * lengthB + tolerance || lengthB > 1.5 * lengthA + tolerance);
+        if ((flat && !unbalanced) || depth >= 40) {
             ++leaves;
             double sp = 0.0;
             double tp = 0.0;
@@ -436,10 +445,11 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
             const Vec2 at = a.at(root.t);
             if (root.gap <= tolerance
                 && std::ranges::none_of(found, [&](const auto& f) { return distance(f.first, at) <= f.second; })) {
-                // Un cuarto de los trozos: dos cruces distintos más cercanos
-                // no existen sin que la región entre ellos sea más fina que la
-                // tolerancia (y entonces son el mismo contacto).
-                const double reach = 0.25 * (distance(pa.p0, pa.p1) + distance(pb.p0, pb.p1)) + tolerance;
+                // Un cuarto del trozo más corto: dos cruces distintos más
+                // cercanos no existen sin que la región entre ellos sea más
+                // fina que la tolerancia (y entonces son el mismo contacto).
+                // Con el más largo, una recta cubriría los demás cruces.
+                const double reach = 0.25 * std::min(lengthA, lengthB) + tolerance;
                 found.emplace_back(at, reach);
                 const auto keep = [&](const Root& r) {
                     const Vec2 p = a.at(r.t);
@@ -458,8 +468,14 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
                 // están a menos de 3) volvería a caer en este tramo: también
                 // se salta.
                 const double leaf = std::max(std::abs(pa.t1 - pa.t0), 1e-12);
-                const auto walk = [&](double dir, double limit, double finest, double& t, double& u, Vec2& last) {
+                // «sameSide»: sin atravesar a la otra curva. Un cruce (la recta
+                // que corta la punta de un círculo en dos puntos muy juntos) no
+                // es una tangencia: el tramo que sigue después del cruce tiene
+                // su propio punto y no se salta.
+                const auto walk = [&](double dir, double limit, double finest, bool sameSide, double& t, double& u,
+                                      Vec2& last) {
                     double step = leaf;
+                    double side = 0.0;
                     for (int guard = 0; step >= finest && guard < 256; ++guard) {
                         double next = t + dir * step;
                         if (!a.closed) {
@@ -472,8 +488,25 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
                         }
                         const Vec2 p = a.at(next);
                         const double v = footOn(b, p, u);
-                        if (distance(p, b.at(v)) <= limit) {
-                            found.emplace_back(p, 0.5 * distance(p, last) + reach);
+                        const Vec2 q = b.at(v);
+                        bool crosses = false;
+                        if (sameSide && distance(p, q) > 0.01 * tolerance) {
+                            const Vec2 db = b.derivative(v);
+                            const double s = db.x * (p.y - q.y) - db.y * (p.x - q.x);
+                            crosses = side != 0.0 && (s > 0.0) != (side > 0.0);
+                            if (side == 0.0) {
+                                side = s;
+                            }
+                        }
+                        if (distance(p, q) <= limit && !crosses) {
+                            if (sameSide) {
+                                // Solo el tramo recorrido (de «last» a «p»), no
+                                // más allá: ahí puede haber un cruce.
+                                found.emplace_back(Vec2{0.5 * (p.x + last.x), 0.5 * (p.y + last.y)},
+                                                   0.5 * distance(p, last) + tolerance);
+                            } else {
+                                found.emplace_back(p, 0.5 * distance(p, last) + reach);
+                            }
                             last = p;
                             t = next;
                             u = v;
@@ -487,11 +520,11 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
                     double t = root.t;
                     double u = root.u;
                     Vec2 last = at;
-                    walk(dir, tolerance, leaf / 64.0, t, u, last);
+                    walk(dir, tolerance, leaf / 64.0, false, t, u, last);
                     if (t != root.t) {
                         keep(Root{t, u, distance(a.at(t), b.at(u))});
                     }
-                    walk(dir, 4.0 * tolerance, 0.5 * leaf, t, u, last);
+                    walk(dir, 4.0 * tolerance, 0.5 * leaf, true, t, u, last);
                 }
             }
             return;
@@ -502,7 +535,7 @@ std::vector<Contact> contacts(const Geometry& first, const Geometry& second, dou
             visit(pieceOf(c, p.t0, tm, p.p0, pm));
             visit(pieceOf(c, tm, p.t1, pm, p.p1));
         };
-        if (pa.sag >= pb.sag) {
+        if (unbalanced ? lengthA >= lengthB : pa.sag >= pb.sag) {
             split(a, pa, [&](const Piece& half) { explore(half, pb, depth + 1); });
         } else {
             split(b, pb, [&](const Piece& half) { explore(pa, half, depth + 1); });
