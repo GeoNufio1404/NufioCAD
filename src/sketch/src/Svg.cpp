@@ -547,8 +547,9 @@ bool parsePath(std::vector<Geometry>& out, std::string_view text, std::size_t ro
 
 // --- Lectura del XML -----------------------------------------------------------------------------------
 
-// Límites contra archivos dañados o hechos para colgar el programa. Son de TRABAJO (no solo de elementos): cada uno acota
-// una cosa distinta y entre todos el tiempo y la memoria quedan acotados con cualquier entrada.
+// Límites contra archivos dañados o hechos para colgar el programa. Son de TRABAJO (no solo de elementos): visitas por «use»,
+// curvas y bytes de trazados. Lo que no pasa por esos contadores se acota por otro lado: lo que cuesta un elemento «ligero»
+// (hasta 256 bytes contando 8 por atributo) es pequeño por construcción, y uno «pesado» se analiza una sola vez.
 constexpr std::size_t kMaxNesting = 100;          // niveles de etiquetas que se leen
 constexpr int kMaxRenderDepth = 200;               // niveles al dibujar, contando los «use» encadenados
 constexpr std::size_t kMaxUseVisits = 1000000;     // elementos visitados a través de «use» (cada copia cuenta)
@@ -567,7 +568,7 @@ struct Attr {
 struct Node {
     std::uint32_t nameOff = 0, nameLen = 0;
     std::uint32_t attrBegin = 0, attrCount = 0;
-    std::uint32_t attrBytes = 0;  // suma de lo que miden las claves y los valores
+    std::uint32_t attrBytes = 0;  // lo que miden las claves y los valores, más 8 por atributo (para decidir si es «pesado»)
     int firstChild = -1, lastChild = -1, nextSibling = -1;
 };
 
@@ -656,9 +657,12 @@ void parseTag(std::string_view text, std::size_t from, std::size_t to, std::vect
         while (i < to && text[i] != quote) {
             ++i;
         }
-        attrs.push_back({std::uint32_t(keyStart), std::uint32_t(keyEnd - keyStart), std::uint32_t(valueStart), std::uint32_t(i - valueStart)});
-        tag.attrBytes += std::uint32_t(keyEnd - keyStart) + std::uint32_t(i - valueStart);
-        ++tag.attrCount;
+        if (keyEnd > keyStart) {  // un «=""» suelto, sin nombre, no es un atributo: no se guarda
+            attrs.push_back({std::uint32_t(keyStart), std::uint32_t(keyEnd - keyStart), std::uint32_t(valueStart), std::uint32_t(i - valueStart)});
+            // Cada atributo cuenta como mínimo 8 bytes: buscar en miles de atributos cuesta aunque midan poco.
+            tag.attrBytes += std::uint32_t(keyEnd - keyStart) + std::uint32_t(i - valueStart) + 8;
+            ++tag.attrCount;
+        }
         ++i;
     }
 }
@@ -1010,12 +1014,12 @@ bool pointsToLines(std::vector<Geometry>& shapes, std::string_view text, bool cl
 
 // Las curvas de una forma básica (path, rect, circle, ellipse, line, polyline, polygon) en sus propias coordenadas. Como
 // mucho «room» curvas de trazados y listas de puntos; true si el tope cortó la lectura.
-bool shapesOf(const Element& el, std::vector<Geometry>& shapes, std::size_t room)
+bool shapesOf(const Element& el, std::vector<Geometry>& shapes, std::size_t room, std::size_t maxData)
 {
     const std::string_view name = el.name();
     if (name == "path") {
         if (const auto d = el.attr("d")) {
-            return parsePath(shapes, *d, room);
+            return parsePath(shapes, d->substr(0, maxData), room);
         }
     } else if (name == "rect") {
         const double x = attribute(el, "x"), y = attribute(el, "y"), w = attribute(el, "width"), h = attribute(el, "height");
@@ -1079,7 +1083,7 @@ bool shapesOf(const Element& el, std::vector<Geometry>& shapes, std::size_t room
         }
     } else if (name == "polyline" || name == "polygon") {
         if (const auto points = el.attr("points")) {
-            return pointsToLines(shapes, *points, name == "polygon", room);
+            return pointsToLines(shapes, points->substr(0, maxData), name == "polygon", room);
         }
     }
     return false;
@@ -1405,14 +1409,21 @@ private:
             const bool keep = useLevel_ > 0 && el.node.attrBytes > kHeavyAttributeBytes && cachedCurves_ < kMaxCurves;
             std::vector<Geometry>& target = keep ? info.shapes : scratchShapes_;
             target.clear();
-            // Cada análisis de un trazado o de unos puntos gasta del presupuesto de trabajo, también cuando se repite.
-            const std::size_t cost = el.node.attrBytes;
-            if (parsedBytes_ + cost > kMaxParsedBytes) {
-                tooMuchWork = true;
-                return;
+            // Cada análisis de un trazado ("d") o de unos puntos ("points") gasta del presupuesto de trabajo, también cuando se
+            // repite; los demás atributos no cuentan. Si no cabe entero, se lee hasta donde llegue el presupuesto y se avisa.
+            std::size_t dataLength = 0;
+            if (name == "path") {
+                dataLength = el.attr("d").value_or(std::string_view()).size();
+            } else if (name == "polyline" || name == "polygon") {
+                dataLength = el.attr("points").value_or(std::string_view()).size();
             }
-            parsedBytes_ += cost;
-            cut = shapesOf(el, target, keep ? kMaxCurves - cachedCurves_ : kMaxCurves - emitted_);
+            const std::size_t allowed = kMaxParsedBytes - parsedBytes_;
+            if (dataLength > allowed) {
+                tooMuchWork = true;
+                dataLength = allowed;
+            }
+            parsedBytes_ += dataLength;
+            cut = shapesOf(el, target, keep ? kMaxCurves - cachedCurves_ : kMaxCurves - emitted_, dataLength);
             if (keep) {
                 cachedCurves_ += target.size();
                 info.shapesDone = true;
