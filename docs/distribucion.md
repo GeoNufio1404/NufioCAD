@@ -72,7 +72,7 @@ de los paquetes de Qt y de OpenCASCADE de la distribución. Un Flatpak (con su m
 ## Publicar desde GitHub (a mano)
 
 El flujo **Publicar** (`.github/workflows/publicar.yml`) ya **no se dispara** al empujar una etiqueta ni una rama: solo a mano
-(Actions › Publicar › Run workflow, o `gh workflow run Publicar --ref main -f version=0.2.1 -f plataformas=windows`).
+(Actions › Publicar › Run workflow, o `gh workflow run Publicar --ref main -f version=0.2.2 -f plataformas=windows`).
 
 | Entrada | Qué hace |
 |---|---|

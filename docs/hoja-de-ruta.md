@@ -22,7 +22,7 @@ Un CAD paramétrico de escritorio para **Windows y Linux**, **offline y con arch
 
 ## Dónde estamos (25 nov. 2026)
 
-`main` está en la **v0.1.0** (9 nov. 2026) y `develop` en la **v0.2.1** (25 nov. 2026; la v0.2.0, del 24 nov. 2026, es un borrador de Release en GitHub). `develop` tiene además todo lo hecho desde entonces: la parte nueva de la 10 y las Fases 11, 12, 13, 15, 16, 17, 18, 19, 20 y 21, con los pendientes O1–O6 y los menores de la 15 (todas las ramas `feature/…` de esas fases ya están fusionadas). Casi todo lo nuevo espera la prueba manual: es la Fase 14, lo único que queda antes de la v0.2.0 junto con las decisiones de la Fase 19 (licencia y certificado).
+`main` y `develop` están en la **v0.2.2** (2 dic. 2026: corrige las regiones del sketch con tangencias y con las mismas curvas e importa `use` y estilos de SVG; la v0.2.1 es del 25 nov. 2026; la v0.2.0, del 24 nov. 2026, es un borrador de Release en GitHub). `develop` tiene además todo lo hecho desde entonces: la parte nueva de la 10 y las Fases 11, 12, 13, 15, 16, 17, 18, 19, 20 y 21, con los pendientes O1–O6 y los menores de la 15 (todas las ramas `feature/…` de esas fases ya están fusionadas). Casi todo lo nuevo espera la prueba manual: es la Fase 14, lo único que queda antes de la v0.2.0 junto con las decisiones de la Fase 19 (licencia y certificado).
 
 | Fase | Estado |
 |---|---|

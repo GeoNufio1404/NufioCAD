@@ -22,6 +22,18 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Versión 0.2.2: regiones del sketch que se tocan o comparten curvas (2 dic. 2026)
+
+Versión de corrección. Resumen para quien la instala:
+- **Cada región se extruye por separado.** Un círculo cruzado por una elipse o por una línea (o dos círculos que se solapan) daba regiones con las mismas curvas alrededor: al elegir una segunda región se extruía otra vez la primera. Ahora cada región elegida se recuerda por sus curvas, un punto de su interior, su área y su centro (`feature/regiones-distintas`). Un archivo guardado con la 0.2.1 que tenga ese caso avisa «no se distingue de otra…»: edita la operación y vuelve a elegir la región.
+- **Figuras que se tocan en un punto o se cortan con elipses y splines** forman sus regiones y se extruyen (antes un tramo de elipse cortado no daba cara). Si OpenCASCADE no puede construir una región que solo se toca en un punto, avisa «Las figuras se tocan casi en un punto: sepáralas o solápalas un poco» en vez de dar un sólido roto (`feature/perfiles-tangencias`).
+- **Importar SVG:** `use`, `defs`, `symbol` y los estilos `display:none` / `visibility:hidden`; avisa de lo que no importa; no se cuelga con archivos hostiles (`feature/svg-use-estilos`).
+- Trabajo hecho con agentes trabajadores y revisores independientes (informes en el registro de cada rama abajo); suite del núcleo 434 casos y prueba de interfaz 67 de 67 pasos.
+- **Formato `.nuf`:** las regiones guardan campos nuevos opcionales (`point`, `area`, `centroid`); la 0.2.1 abre los archivos nuevos (los ignora).
+- **Volver atrás:** instalar la 0.2.1 desde las Releases; en el código, `git revert -m 1` de la fusión de `integracion/auditoria-sketch`.
+
+---
+
 ## Importar SVG: `use`, `symbol`, estilos de visibilidad y avisos (2 dic. 2026, feature/svg-use-estilos)
 
 - **`<use>`, `<defs>` y `<symbol>`** (`Svg.cpp`): el archivo se lee ahora en un árbol sin recursión (las etiquetas y los atributos son posiciones en el texto, sin copiar cadenas) y se dibuja siguiendo los `use` (`href` y `xlink:href`), con `x`, `y`, `transform` y el `viewBox` de `symbol` y `svg` anidado. Lo de `defs` no se dibuja solo.
