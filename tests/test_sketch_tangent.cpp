@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <limits>
 #include <numbers>
 #include <string>
 #include <vector>
@@ -610,6 +611,114 @@ TEST_CASE("Tangencias: la luna de una casi tangencia se extruye o avisa en espa�
             }
         }
     }
+}
+
+// Regresiones de la vuelta 2 (R-T1b): lo que develop ya resolvía bien con
+// rectas y círculos no puede empeorar.
+namespace {
+
+double sumAreas(const std::vector<sketch::Profile>& profiles)
+{
+    double sum = 0.0;
+    for (const auto& p : profiles) {
+        sum += p.area;
+    }
+    return sum;
+}
+
+// Área del casquete de un círculo de radio r cortado a profundidad d.
+double capArea(double r, double d)
+{
+    return r * r * std::acos((r - d) / r) - (r - d) * std::sqrt(2 * r * d - d * d);
+}
+
+} // namespace
+
+TEST_CASE("Tangencias: una recta mucho más larga que el círculo lo parte en dos", "[sketch][tangencias]")
+{
+    for (const double half : {8.0, 50.0, 200.0}) {
+        for (const double d : {0.01, 0.1, 0.5, 1.0, 2.0, 5.0}) {
+            for (const double angle : {0.0, 0.3, 1.234, kPi / 2}) {
+                sketch::Sketch s;
+                s.addGeometry(rotated(sketch::Circle{{0, 0}, 5}, angle));
+                s.addGeometry(rotated(sketch::Line{{half, 5 - d}, {-half, 5 - d}}, angle));
+                const auto profiles = sketch::findProfiles(s);
+                INFO("semilargo " << half << ", profundidad " << d << ", giro " << angle);
+                CHECK(profiles.size() == 2);
+                CHECK(std::abs(sumAreas(profiles) - 25 * kPi) < 1e-3);
+            }
+        }
+    }
+}
+
+TEST_CASE("Tangencias: un círculo que asoma por un lado de un rectángulo no hace desaparecer nada", "[sketch][tangencias]")
+{
+    for (const double d : {2e-6, 3.9e-6, 4.1e-6, 8e-6, 1e-5, 1e-4, 1e-3, 1e-2, 0.1, 1.0, 3.0}) {
+        for (const double angle : {0.0, 0.3, 1.234, kPi / 2}) {
+            sketch::Sketch s;
+            s.addGeometry(rotated(sketch::Circle{{0, 0}, 5}, angle));
+            for (const auto& g : rect(-8, -8, 8, 5 - d)) {
+                s.addGeometry(rotated(g, angle));
+            }
+            const auto profiles = sketch::findProfiles(s);
+            INFO("asoma " << d << ", giro " << angle);
+            CHECK(profiles.size() >= 2);
+            if (d >= 1e-2) {
+                CHECK(profiles.size() == 3);
+            }
+            CHECK(std::abs(sumAreas(profiles) - (16 * (13 - d) + capArea(5, d))) < 1e-4);
+        }
+    }
+}
+
+TEST_CASE("Tangencias: un círculo que asoma 1e-4 por debajo de un cuadrado sigue dando sus regiones", "[sketch][tangencias]")
+{
+    for (const double angle : {0.0, 0.3, 1.234, kPi / 2, kPi, -kPi / 3, 2.5}) {
+        sketch::Sketch s;
+        s.addGeometry(rotated(sketch::Circle{{0, 0}, 5}, angle));
+        for (const auto& g : rect(-5, -5 + 1e-4, 5, 5)) {
+            s.addGeometry(rotated(g, angle));
+        }
+        const auto profiles = sketch::findProfiles(s);
+        INFO("giro " << angle);
+        CHECK(profiles.size() >= 5);
+        CHECK(std::abs(sumAreas(profiles) - 99.999) < 1e-3);
+    }
+}
+
+TEST_CASE("Tangencias: las dos rectas del adversario (semilla 20261202) cubren todas las figuras", "[sketch][tangencias]")
+{
+    {
+        sketch::Sketch s;
+        s.addCircle({0, 4}, 2);
+        s.addCircle({5, 4}, 2);
+        s.addLine({7, 4}, {0, 2});
+        const auto profiles = sketch::findProfiles(s);
+        CHECK(std::abs(sumAreas(profiles) - 8 * kPi) < 1e-6);
+    }
+    {
+        sketch::Sketch s;
+        s.addCircle({3, 5}, 1);
+        for (const auto& g : rect(1, 1, 6, 2)) {
+            s.addGeometry(g);
+        }
+        s.addLine({2, 5}, {3, 2});
+        const auto profiles = sketch::findProfiles(s);
+        CHECK(std::abs(sumAreas(profiles) - (kPi + 5.0)) < 1e-6);
+    }
+}
+
+TEST_CASE("Tangencias: BSpline::pointAt con un parámetro que no es un número no se cae", "[sketch][tangencias]")
+{
+    sketch::BSpline b;
+    b.degree = 3;
+    for (int k = 0; k < 6; ++k) {
+        b.poles.push_back({double(k), double(k % 2)});
+        b.weights.push_back(1.0);
+    }
+    const auto p = b.pointAt(std::numeric_limits<double>::quiet_NaN());
+    CHECK(std::isnan(p.x));
+    CHECK(std::isnan(p.y));
 }
 
 TEST_CASE("Tangencias: tiempo de findProfiles con curvas que se cruzan", "[.bench-tangencias]")
