@@ -108,18 +108,13 @@ bool MainWindow::sketchVisible(document::FeatureId id, std::size_t upTo) const
 void MainWindow::updateExportAction()
 {
     updateStartScreen();
-    for (QAction* action : {filletAction_, chamferAction_, shellAction_, holeAction_, mirrorAction_, splitAction_, patternAction_, moveAction_, combineAction_, organizeAction_, duplicateAction_, dragAction_, alignAction_, jointAction_, linkAction_, interferenceAction_}) {
+    for (QAction* action : {filletAction_, chamferAction_, shellAction_, holeAction_, mirrorAction_, splitAction_, patternAction_, moveAction_, combineAction_, organizeAction_, duplicateAction_, alignAction_, jointAction_, linkAction_, interferenceAction_}) {
         if (action != nullptr) {
             action->setEnabled(!sketch_ && !tool_ && !viewport_->isPickingSketchPlane() && !document_.result().bodies.empty());
         }
     }
     for (QAction* action : generatorActions_) {
         action->setEnabled(!sketch_ && !tool_ && !viewport_->isPickingSketchPlane());
-    }
-    // Sin cuerpos, o con una herramienta o un sketch abiertos, arrastrar piezas se apaga solo.
-    if (dragAction_ != nullptr && !dragAction_->isEnabled() && dragAction_->isChecked()) {
-        dragAction_->setChecked(false);
-        viewport_->setBodyDragEnabled(false);
     }
     if (sectionAction_ != nullptr) {
         if ((sketch_ || tool_) && sectionAction_->isChecked()) {
@@ -559,6 +554,7 @@ void MainWindow::exportBodies()
     const QString filter = QStringLiteral("%1 (*.%2)").arg(extension.toUpper(), extension);
     const std::vector<std::size_t> chosen = dialog.selected();
     const QString suggested = QString::fromStdString(document_.name());
+    const std::vector<std::optional<std::uint32_t>> filamentColors = dialog.filamentColors();  // uno por cuerpo
 
     // Una lista de (archivo, cuerpos) según «un archivo por cuerpo» o «por componente».
     std::vector<ExportJob> jobs;
@@ -581,6 +577,7 @@ void MainWindow::exportBodies()
             }
             it->second.shapes.push_back(bodies[index].shape);
             it->second.names.push_back(bodies[index].name);
+            it->second.colors.push_back(filamentColors[index]);
         }
         for (const std::string& key : order) {
             jobs.push_back(std::move(byComponent.at(key)));
@@ -592,7 +589,7 @@ void MainWindow::exportBodies()
         }
         for (std::size_t index : chosen) {
             const QString name = QString::fromStdString(bodies[index].name);
-            jobs.push_back({QDir(folder).filePath(name + QLatin1Char('.') + extension), {bodies[index].shape}, {bodies[index].name}});
+            jobs.push_back({QDir(folder).filePath(name + QLatin1Char('.') + extension), {bodies[index].shape}, {bodies[index].name}, {filamentColors[index]}});
         }
     } else {
         QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Exportar"), suggested + QLatin1Char('.') + extension,
@@ -605,11 +602,13 @@ void MainWindow::exportBodies()
         }
         std::vector<geometry::Shape> shapes;
         std::vector<std::string> names;
+        std::vector<std::optional<std::uint32_t>> colors;
         for (std::size_t index : chosen) {
             shapes.push_back(bodies[index].shape);
             names.push_back(bodies[index].name);
+            colors.push_back(filamentColors[index]);
         }
-        jobs.push_back({path, std::move(shapes), std::move(names)});
+        jobs.push_back({path, std::move(shapes), std::move(names), std::move(colors)});
     }
 
     // «Un archivo por cuerpo» no pregunta cada nombre: avisa antes de pisar.
@@ -665,7 +664,9 @@ void MainWindow::startExport(std::vector<ExportJob> jobs, ExportDialog::Format f
                     case ExportDialog::Format::ThreeMf: {
                         std::vector<geometry::ThreeMfPart> parts;
                         for (std::size_t i = 0; i < job.shapes.size(); ++i) {
-                            parts.push_back({job.shapes[i], i < job.names.size() ? job.names[i] : "Cuerpo " + std::to_string(i + 1), 0});
+                            const std::string name = i < job.names.size() ? job.names[i] : "Cuerpo " + std::to_string(i + 1);
+                            // Sin color elegido, el 3MF pone el de la paleta de fábrica según el orden.
+                            parts.push_back({job.shapes[i], name, i < job.colors.size() ? job.colors[i] : std::nullopt});
                         }
                         geometry::writeThreeMf(out, parts, quality);
                         break;
@@ -750,8 +751,10 @@ void MainWindow::refreshModel()
         if (placed == state.sketches.end()) {
             continue;  // suprimido
         }
-        // Al usar una herramienta, se ven todos (para elegir perfiles).
-        if (!tool_ && !sketchVisible(sk->id(), upTo)) {
+        // Al usar una herramienta que puede necesitarlos, se ven todos (para elegir perfiles); con Redondeo, Chaflán o
+        // Vaciado, solo los que el usuario dejó visibles (si no, tapan las aristas de la base).
+        const bool showAll = tool_ && tool_->usesSketches();
+        if (!showAll && !sketchVisible(sk->id(), upTo)) {
             continue;
         }
         visibleIds.insert(sk->id());

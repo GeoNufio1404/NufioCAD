@@ -206,16 +206,35 @@ public:
     gp_Pnt gizmoOrigin;
     double gizmoBuiltSize = 0.0;
     // Arrastrar piezas (Fase 21)
-    bool bodyDragEnabled = false;
+    bool bodyDragEnabled = true;  // siempre activo, como en Fusion (sin herramienta abierta)
     std::function<bool(const std::string&)> bodyDragFilter;
-    bool bodyDragging = false;
+    bool bodyPressed = false;    // se pulsó sobre un cuerpo que se puede arrastrar y aún no se sabe si es clic o arrastre
+    bool bodyDragging = false;   // ya se movió lo bastante: es un arrastre
+    bool bodyRefused = false;    // se pulsó sobre un cuerpo que no se arrastra (fijo): se avisa una vez al moverse
     std::string dragKey;
     std::optional<gp_Pnt> lastPick;  // el punto 3D donde cayó el último clic que seleccionó algo
     gp_Pnt dragGrab;      // el punto del cuerpo que se agarró
     gp_Dir dragNormal;    // la dirección de la vista: el plano del arrastre pasa por «dragGrab» perpendicular a ella
     QPointF dragPress;
+    Vec2i dragPressPoint;  // el píxel del clic, para repetirlo si al final no fue un arrastre
     bool dragMoved = false;
     std::optional<gp_Pnt> dragPlanePoint(const Vec2i& pixel) const;
+    // Arrastre en X/Y o en Z (ver Viewport::setBodyDragMotion)
+    Viewport::BodyDragMotion dragMotion = Viewport::BodyDragMotion::Screen;
+    double dragGroundOffsetZ = 0.0;
+    bool dragVertical = false;          // el modo de la última medida (para re-anclar al cambiar)
+    bool dragAnchored = false;
+    gp_Vec dragBase;                    // lo arrastrado hasta el último re-anclaje
+    gp_Pnt dragAnchorHit;               // X/Y: dónde cortó el rayo al anclar
+    Vec2i dragAnchorPixel;              // Z: el píxel al anclar
+    gp_Vec dragLast;                    // lo último emitido
+    std::optional<gp_Vec> bodyDragDelta(const Vec2i& pixel, bool shift, bool alt);
+    bool rightDeferred = false;         // clic derecho aún sin pasar a OpenCASCADE (puede ser el menú radial)
+    QPointF rightPressPos;
+    Vec2i rightPressPoint;
+    bool dragUsedAlt = false;           // un arrastre usó Alt: al soltarlo no debe abrirse el menú de Windows
+    std::optional<gp_Pnt> groundPoint(const Vec2i& pixel) const;
+    std::optional<gp_Pnt> horizontalPoint(const Vec2i& pixel) const;
     int gizmoActive = -1;  // el eje que se está arrastrando
     gp_Pnt gizmoDragOrigin;  // dónde estaba el centro al agarrar (el arrastre se mide desde ahí)
     double gizmoGrab = 0.0;  // mover: parámetro sobre el eje al agarrar; girar: ángulo anterior

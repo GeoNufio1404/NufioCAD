@@ -1,10 +1,22 @@
 #include "ViewportImpl.hpp"
 #include <cstdlib>
 
+#include <QSettings>
+
 // Cuerpos del modelo, mallado en segundo plano, sección, vista previa de herramientas y selección.
 // Métodos de Viewport::Impl; el estado y las declaraciones están en ViewportImpl.hpp.
 
 namespace nuf::render {
+
+namespace {
+
+// Transparencia de la vista previa de generadores y herramientas; 0 (opaca) si el usuario lo pidió en Ajustes (U4).
+double previewTransparency(double translucent)
+{
+    return QSettings().value(QStringLiteral("view/opaquePreview"), false).toBool() ? 0.0 : translucent;
+}
+
+} // namespace
 
 void Viewport::Impl::pullTowardCamera(const Handle(AIS_Shape)& shape)
 {
@@ -273,7 +285,7 @@ void Viewport::Impl::showBodies(const std::vector<document::Body>& list)
             // La vista previa de un generador (todavía no está en el diseño): azul translúcido, como la de lo que
             // una herramienta quita o añade, para no confundirla con lo que ya existe.
             ais->SetColor(rgb(0x6C, 0xA6, 0xFF));
-            ais->SetTransparency(0.45);
+            ais->SetTransparency(previewTransparency(0.45));
         }
         if (geometry::hasHeavySurface(body.shape) || geometry::hasMesh(body.shape)) {
             // Mallar es lo que más paraba la ventana (una rosca con el mallado normal daba cientos de miles de
@@ -405,7 +417,7 @@ void Viewport::Impl::showPendingTool()
     }
     toolPreview = new AIS_Shape(geometry::occtShape(pendingTool));
     toolPreview->SetColor(toolPreviewColor());
-    toolPreview->SetTransparency(0.55);
+    toolPreview->SetTransparency(previewTransparency(0.55));
     toolPreview->Attributes()->SetFaceBoundaryDraw(false);
     if (geometry::hasMesh(pendingTool)) {
         const BodyMeshing meshing = meshingFor(pendingTool);

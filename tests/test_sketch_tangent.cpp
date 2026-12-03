@@ -572,14 +572,16 @@ TEST_CASE("Tangencias: una curva cerrada duplicada es una sola región", "[sketc
     }
 }
 
-TEST_CASE("Tangencias: las curvas encimadas no congelan findProfiles (menos de 1 s)", "[sketch][tangencias]")
+TEST_CASE("Tangencias: las curvas encimadas no congelan findProfiles (menos de 5 s)", "[sketch][tangencias]")
 {
     for (const auto& [name, s] : overlappingSketches()) {
         const auto start = std::chrono::steady_clock::now();
         const auto profiles = sketch::findProfiles(s);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         INFO(name << ": " << ms << " ms, " << profiles.size() << " perfiles");
-        CHECK(ms < 1000.0);
+        // Vigila la congelación (antes del arreglo: 50 s o más), no el tiempo fino: con la máquina cargada
+        // (otras compilaciones) las 20 elipses tardan 1-2 s. El banco [.bench-tangencias] mide el tiempo.
+        CHECK(ms < 5000.0);
     }
 }
 

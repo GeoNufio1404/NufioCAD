@@ -109,8 +109,9 @@ void RadialMenu::paintEvent(QPaintEvent*)
     const QColor highlight = palette().color(QPalette::Highlight);
     const QColor text = palette().color(QPalette::WindowText);
     for (std::size_t i = 0; i < actions_.size(); ++i) {
-        // Qt mide los ángulos desde la derecha y en sentido antihorario: el sector 0 queda centrado arriba.
-        const double start = 90.0 - (double(i) + 0.5) * step;
+        // Qt mide los ángulos desde la derecha y en sentido antihorario: el sector 0 queda centrado arriba (empieza medio
+        // sector antes de la vertical y barre en sentido horario, como sectorAt y los iconos).
+        const double start = 90.0 + (0.5 - double(i)) * step;
         QPainterPath ring;
         ring.arcMoveTo(QRectF(center.x() - kOuter, center.y() - kOuter, 2.0 * kOuter, 2.0 * kOuter), start);
         ring.arcTo(QRectF(center.x() - kOuter, center.y() - kOuter, 2.0 * kOuter, 2.0 * kOuter), start, -step);

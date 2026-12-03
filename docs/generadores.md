@@ -277,6 +277,11 @@ transmisión, la distancia entre ejes y los diámetros primitivos mientras cambi
 | Agujero de la rueda 1 / 2 | `agujero_1`, `agujero_2` | 5 mm | 0 – 100 | 0 = macizo |
 | Juego entre dientes | `juego` | 0,15 mm | 0 – 2 | Aire para que giren sin atascarse al imprimir |
 
+Mientras se edita, el **juego** se señala con una flecha en el eje de la rueda 2 (a lo largo de la línea de ejes: es lo que se suma a la
+distancia entre ejes) y los ángulos con un arco en el punto primitivo de la rueda 1: el de **presión** gira alrededor del eje de la rueda
+(entre la tangente a la circunferencia primitiva y la línea de acción) y el de **hélice** alrededor de la tangente (entre el eje de la rueda y
+el diente), como en la herramienta Engranaje.
+
 Con los valores por defecto: ruedas de Ø24 y Ø48 mm, distancia entre ejes de 36,15 mm (36 + 0,15 de juego) y giro de la
 rueda 2 de 7,5°. La rueda 1 queda en el origen y la 2 en X = distancia entre ejes.
 
@@ -419,11 +424,15 @@ Un generador es una clase (`document::Generator`, en `src/document/src/Generator
 un componente. Se registra en `generators()` y aparece solo en la cinta y en el menú. Las pruebas están en
 `tests/test_edge_ops.cpp` (`[generator]`).
 
+## Reabrir un generador
+
+Al aceptar un generador reabierto, si el usuario había editado a mano alguna operación del grupo (o un parámetro de la receta), sale un cuadro con Aceptar y Cancelar que lista lo que se perdería (`ReplaceRecipe::handEdited`: compara con la receta de las respuestas guardadas; no detecta opciones sin número). Cancelar deja el formulario abierto.
+
 ## Pendiente
 
 Lo que queda de los generadores está en la hoja de ruta, «[Pendientes por categoría](hoja-de-ruta.md#pendientes-por-categoría)»
 (categorías G — Generadores y E — Engranajes). Lo más cercano: poner tu SVG sobre la cara central de la Lightbox (relieve o
-corte), avisar antes de perder lo editado a mano al reabrir un generador, y la Caja con tapa redonda con bisagra y clips.
+corte) y la Caja con tapa redonda con bisagra y clips.
 
 ## Tornillo sin fin y rueda
 
@@ -435,7 +444,7 @@ Un piñón (eje Z) y una corona (eje X) con los ejes a 90° y el vértice de los
 
 ## Letrero con varias líneas
 
-El texto del letrero es un cuadro de varias líneas (Intro empieza otra). Las líneas van una debajo de otra; la distancia de una línea base a la siguiente es el **tamaño del texto × 1,1 + «Espacio entre líneas»**. La **alineación** (centrado, a la izquierda, a la derecha) alinea las líneas entre sí; el conjunto queda centrado en la placa.
+El texto del letrero es un cuadro de varias líneas (Intro empieza otra). Las líneas van una debajo de otra; la distancia de una línea base a la siguiente es el **«Interlineado (%)»** del tamaño del texto (100 % = una línea normal, 1,2 veces el tamaño; de 50 a 300). Los diseños guardados antes de este ajuste guardaron un «Espacio entre líneas» en mm (tamaño × 1,1 + ese espacio): se siguen leyendo así y dan exactamente la misma separación, sin cambiar nada al abrirlos. La **alineación** (centrado, a la izquierda, a la derecha) alinea las líneas entre sí; el conjunto queda centrado en la placa.
 
 ## Lightbox: canal para tira LED
 
@@ -447,4 +456,8 @@ Con «Canal para tira LED», un muro bajo (un anillo de «Grosor del muro del ca
 
 ## Caja con tapa: redonda, bisagra, ranuras en las paredes y clips
 
-Todo es opcional. **Forma redonda:** un cilindro hueco con tapa redonda y los postes sobre la circunferencia (divisiones, bisagra, clips y ranuras de pared solo existen en la rectangular). **Bisagra:** tres nudillos a lo largo del borde de atrás (dos de la caja y uno de la tapa, con 0,4 mm de aire entre ellos) y un agujero para un pasador de filamento (el diámetro del pasador más 0,3 mm); la tapa sale **cerrada** sobre la caja, a 0,2 mm, y se imprime ahí mismo. **Ranuras de ventilación en las paredes:** N ranuras de 2 mm una sobre otra, a media altura, en las paredes largas, en las cortas o en las cuatro. **Clips:** en cada lado corto, un resalte de 1 mm en la caja y una lengüeta de la tapa con un gancho que queda justo bajo el resalte al cerrar (ancho y largo de la lengüeta ajustables); funciona con el cierre por labio o por tornillos.
+Todo es opcional. **Forma redonda:** un cilindro hueco con tapa redonda y los postes sobre la circunferencia (divisiones, bisagra, clips y ranuras de pared solo existen en la rectangular). **Bisagra:** tres nudillos a lo largo del borde de atrás (dos de la caja y uno de la tapa, con 0,4 mm de aire entre ellos) y un agujero para un pasador de filamento (el diámetro del pasador más 0,3 mm); la tapa sale **cerrada** sobre la caja, a 0,2 mm, y se imprime ahí mismo. **Ranuras de ventilación en las paredes:** N ranuras de 2 mm una sobre otra, a media altura, en las paredes largas, en las cortas o en las cuatro. **Clips:** en cada lado corto, un resalte de 1,5 mm en la caja y, en la tapa, un brazo con gancho que queda justo bajo el resalte al cerrar (ancho y largo del brazo ajustables; el largo mínimo es 6 mm); funciona con el cierre por labio o por tornillos. **Cómo es el clip (PK11, medidas por omisión):** el brazo sale de la tapa a 2 mm de la pared y es **en cuña**: 1,8 mm de grueso en la raíz y 1,0 en la punta (cuatro tramos de 1,7 · 1,5 · 1,3 · 1,1), la regla de los clips a presión (punta ≈ 0,55 de la raíz), de modo que flexa con el esfuerzo repartido y no solo en la raíz. El rincón de dentro entre el brazo y la tapa, donde se rompen los clips (concentración de tensión y capas de la impresión), lleva un **redondeo de radio 0,8 mm** (≈ 0,5 del grosor medio del brazo; un relleno cuadrado menos un cilindro, así que el redondeo es un arco de verdad). Deformación al encajar (viga en voladizo de sección rectangular y grosor lineal: ε ≈ 0,92 · h · y / L², con h = 1,8 la raíz, y = 0,8 mm lo que se aparta el gancho —de 0,2 de holgura a 1,0 de resalte— y L = 8 el largo): ε ≈ 2,1 %, dentro del 2–3 % que aguantan el PLA y el PETG. Con el largo mínimo (6 mm) sube a ~3,7 %: úsalo solo en PETG o con un resalte menor. Más largo, menos deformación (∝ 1/L²). **Tipo de clips** (`clip_tipo`, desmontables de fábrica): *Desmontables* tienen la cara de retención del gancho **a 45°** (la rampa pasa a 0,3 mm de la esquina del resalte; sale por debajo en seis escalones) y, en la punta de cada brazo, una **pestaña en cuña** de 2 mm que sale hacia fuera (plana arriba y a 45° abajo, así imprime sin soportes): se tira de ella con el dedo o se hace palanca con una uña o un destornillador plano, y el resalte resbala por la rampa en vez de trabarse. *Fijos* tienen la cara de retención recta (90°) y no llevan pestaña: agarran más y casi no se sueltan, para cajas que no se abren. Los dos tipos llevan la raíz redondeada y el brazo en cuña. **Holgura de los clips** (0 – 0,6 mm, 0,2 de fábrica): el aire entre el gancho y la pared de la caja; el gancho conserva su cara de retención y pierde material por dentro, así que más holgura encaja más fácil pero agarra menos. **Chaflán de entrada del gancho** (0 – 1 mm, 0 de fábrica): una rampa en la punta del gancho, del lado de la pared, para que pase sobre el resalte al cerrar; el kernel de la herramienta solo hace cajas y cilindros, así que las rampas son escaleras (la sección es la del chaflán a 45° en su punto medio). Con 0 la punta es plana. Los diseños guardados antes de PK11 se vuelven a generar con el clip nuevo (desmontable).
+
+## Auditoría de resistencia de los generadores (PK11)
+
+Se revisaron todos los generadores buscando lo que se rompe al imprimir o usar la pieza. Arreglado (con prueba en `tests/test_generators_audit.cpp`): el clip de la Caja con tapa (raíz redondeada, brazo en cuña, gancho a 45° y pestaña) y cuatro avisos con palabras para medidas que dejaban una pared de menos de 0,8–1,2 mm: postes de tornillo (pared del poste ≥ 1,2 mm), nudillos de la bisagra (≥ 1,2 mm alrededor del pasador), anilla del llavero (≥ 1,2 mm alrededor del agujero) y guía de la tapa deslizante del Bote (deja ≥ 0,8 mm de pared; antes dejaba 0,4 aunque su ayuda decía 0,8). Lo grande queda en la [hoja de ruta](hoja-de-ruta.md) como «Pendiente de PK11».

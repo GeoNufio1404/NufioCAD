@@ -1,4 +1,5 @@
 #include <QColor>
+#include <QApplication>
 #include <QCursor>
 #include <QPainter>
 #include <QPen>
@@ -8,6 +9,7 @@
 #include <SelectMgr_ViewerSelector.hxx>
 #include <StdSelect_ViewerSelector3d.hxx>
 
+#include <cmath>
 #include <mutex>
 
 namespace nuf::render {
@@ -592,10 +594,98 @@ void Viewport::setBodyDragEnabled(bool on)
     impl_->bodyDragEnabled = on;
     if (!on) {
         impl_->bodyDragging = false;
+        impl_->bodyPressed = false;
+        impl_->bodyRefused = false;
     }
 }
 
 bool Viewport::bodyDragEnabled() const { return impl_->bodyDragEnabled; }
+
+void Viewport::setBodyDragMotion(BodyDragMotion motion, double groundOffsetZ)
+{
+    impl_->dragMotion = motion;
+    impl_->dragGroundOffsetZ = groundOffsetZ;
+    impl_->dragAnchored = false;
+    impl_->dragBase = gp_Vec(0, 0, 0);
+    impl_->dragLast = gp_Vec(0, 0, 0);
+    impl_->dragVertical = false;
+}
+
+// Dónde corta el rayo del ratón el plano horizontal del punto agarrado; nada si la vista está casi de canto (< ~10°).
+std::optional<gp_Pnt> Viewport::Impl::groundPoint(const Vec2i& pixel) const
+{
+    double x = 0, y = 0, z = 0, dx = 0, dy = 0, dz = 0;
+    view->ConvertWithProj(pixel.x(), pixel.y(), x, y, z, dx, dy, dz);
+    const gp_Vec ray(dx, dy, dz);
+    if (ray.Magnitude() < 1e-12 || std::abs(ray.Z() / ray.Magnitude()) < 0.17364817766693033 /* sen 10° */) {
+        return std::nullopt;
+    }
+    const double t = (dragGrab.Z() + dragGroundOffsetZ + dragBase.Z() - z) / ray.Z();
+    return gp_Pnt(x, y, z).Translated(ray * t);
+}
+
+// El punto de X/Y que sigue al ratón: el del plano horizontal o, con la vista casi de canto, el del plano de la pantalla
+// (el movimiento de pantalla proyectado sobre X/Y).
+std::optional<gp_Pnt> Viewport::Impl::horizontalPoint(const Vec2i& pixel) const
+{
+    if (const auto hit = groundPoint(pixel)) {
+        return hit;
+    }
+    return dragPlanePoint(pixel);
+}
+
+// El desplazamiento total del arrastre según el modo; nada si no se puede medir con este píxel.
+std::optional<gp_Vec> Viewport::Impl::bodyDragDelta(const Vec2i& pixel, bool shift, bool alt)
+{
+    if (dragMotion == Viewport::BodyDragMotion::Screen) {
+        const auto hit = dragPlanePoint(pixel);
+        if (!hit) {
+            return std::nullopt;
+        }
+        return gp_Vec(dragGrab, *hit);
+    }
+    const bool vertical = (dragMotion == Viewport::BodyDragMotion::GroundOrShiftVertical && (shift || alt)) ||
+                          (dragMotion == Viewport::BodyDragMotion::GroundOrAltVertical && alt);
+    if (alt && dragMotion != Viewport::BodyDragMotion::Ground) {
+        dragUsedAlt = true;
+    }
+    if (!dragAnchored || vertical != dragVertical) {
+        // Se ancla de nuevo en el punto de ahora, con lo ya arrastrado como base: sin saltos al cambiar de modo.
+        const Vec2i anchor = dragAnchored ? pixel : dragPressPoint;  // el primero, desde donde se pulsó
+        dragBase = dragLast;
+        dragVertical = vertical;
+        dragAnchored = true;
+        dragAnchorPixel = anchor;
+        dragAnchorHit = horizontalPoint(anchor).value_or(gp_Pnt(dragGrab.X() + dragBase.X(), dragGrab.Y() + dragBase.Y(), dragGrab.Z()));
+    }
+    gp_Vec delta = dragBase;
+    if (vertical) {
+        // Cuántos píxeles ocupa un milímetro del eje Z en pantalla, y se proyecta el movimiento del ratón sobre él.
+        int p0x = 0, p0y = 0, p1x = 0, p1y = 0;
+        const double z0 = dragGrab.Z() + dragBase.Z();
+        view->Convert(dragGrab.X() + dragBase.X(), dragGrab.Y() + dragBase.Y(), z0, p0x, p0y);
+        view->Convert(dragGrab.X() + dragBase.X(), dragGrab.Y() + dragBase.Y(), z0 + 100.0, p1x, p1y);
+        const double sx = (p1x - p0x) / 100.0;
+        const double sy = (p1y - p0y) / 100.0;
+        const double len2 = sx * sx + sy * sy;
+        const double mx = pixel.x() - dragAnchorPixel.x();
+        const double my = pixel.y() - dragAnchorPixel.y();
+        // Píxeles por milímetro de algo paralelo a la pantalla: si el eje Z se ve mucho más corto (vista casi desde arriba o
+        // desde abajo, el eje apunta a la pantalla), proyectar sobre él no movería nada o daría saltos enormes; entonces
+        // subir el ratón sube la pieza, a la escala de la pantalla.
+        const double full = 1.0 / std::max(pixelSize(), 1e-12);
+        if (len2 > 0.09 * full * full) {
+            delta.SetZ(dragBase.Z() + (mx * sx + my * sy) / len2);
+        } else {
+            delta.SetZ(dragBase.Z() - my / full);
+        }
+    } else if (const auto hit = horizontalPoint(pixel)) {
+        delta.SetX(dragBase.X() + hit->X() - dragAnchorHit.X());
+        delta.SetY(dragBase.Y() + hit->Y() - dragAnchorHit.Y());
+    }
+    dragLast = delta;
+    return delta;
+}
 
 void Viewport::setBodyDragFilter(std::function<bool(const std::string& key)> filter)
 {
@@ -608,7 +698,7 @@ Qt::MouseButtons Viewport::navigationButtons(Qt::MouseButtons buttons) const
         return buttons;
     }
     if (((impl_->sketchToolActive || impl_->sketchDragging) && isSketching()) || impl_->handleDragging ||
-        impl_->gizmoActive >= 0 || impl_->bodyDragging) {
+        impl_->gizmoActive >= 0 || impl_->bodyDragging || impl_->bodyPressed) {
         buttons &= ~Qt::MouseButtons(Qt::LeftButton);
     }
     return buttons;
@@ -725,6 +815,10 @@ void Viewport::mousePressEvent(QMouseEvent* event)
     const qreal ratio = devicePixelRatioF();
     const Vec2i point(int(event->position().x() * ratio), int(event->position().y() * ratio));
     const bool navigating = impl_->navMode != NavigationMode::Default;
+    if (event->button() == Qt::LeftButton) {
+        impl_->bodyPressed = false;
+        impl_->bodyRefused = false;
+    }
     if (event->button() == Qt::LeftButton && !navigating && !isSketching() && impl_->gizmoKind != GizmoKind::None) {
         // ¿Se agarra una flecha o un anillo?
         impl_->context->MoveTo(point.x(), point.y(), impl_->view, false);
@@ -737,23 +831,27 @@ void Viewport::mousePressEvent(QMouseEvent* event)
             }
         }
     }
+    // Con Mayús pulsado manda OpenCASCADE (rectángulo de selección): ni arrastre ni aviso de fijo.
     if (event->button() == Qt::LeftButton && !navigating && !isSketching() && impl_->bodyDragEnabled &&
-        impl_->gizmoActive < 0 && impl_->mode == Impl::Mode::Model) {
+        !(event->modifiers() & Qt::ShiftModifier) && impl_->gizmoActive < 0 && impl_->mode == Impl::Mode::Model) {
         // ¿Se agarra un cuerpo para arrastrarlo (Fase 21)?
         impl_->context->MoveTo(point.x(), point.y(), impl_->view, false);
         if (impl_->context->HasDetected()) {
             if (const auto* body = impl_->bodyOf(impl_->context->DetectedInteractive())) {
+                impl_->dragKey = body->key;
+                impl_->dragUsedAlt = false;
+                impl_->dragPress = event->position();
+                impl_->dragPressPoint = point;
+                impl_->dragMoved = false;
                 if (!impl_->bodyDragFilter || impl_->bodyDragFilter(body->key)) {
                     double vx = 0, vy = 0, vz = 0;
                     impl_->view->Proj(vx, vy, vz);
                     impl_->dragNormal = gp_Dir(vx, vy, vz);
                     impl_->dragGrab = impl_->context->MainSelector()->PickedPoint(1);
-                    impl_->dragKey = body->key;
-                    impl_->dragPress = event->position();
-                    impl_->dragMoved = false;
-                    impl_->bodyDragging = true;
-                    emit bodyDragStarted(QString::fromStdString(body->key),
-                                         {impl_->dragGrab.X(), impl_->dragGrab.Y(), impl_->dragGrab.Z()});
+                    // Hasta que el ratón se mueva no se sabe si es un clic (selecciona) o un arrastre.
+                    impl_->bodyPressed = true;
+                } else {
+                    impl_->bodyRefused = true;
                 }
             }
         }
@@ -779,6 +877,15 @@ void Viewport::mousePressEvent(QMouseEvent* event)
             }
         }
     }
+    if (event->button() == Qt::RightButton && event->buttons() == Qt::RightButton) {
+        // Clic derecho solo: OpenCASCADE empezaría a desplazar la vista con el primer píxel que se mueva el ratón (el
+        // temblor de la mano), y la vista se corría al abrirse el menú radial. Se le avisa recién al pasar de unos píxeles.
+        impl_->rightDeferred = true;
+        impl_->rightPressPos = event->position();
+        impl_->rightPressPoint = point;
+        return;
+    }
+    impl_->rightDeferred = false;
     if (impl_->UpdateMouseButtons(point, toOcctButtons(navigationButtons(event->buttons())),
                                   toOcctModifiers(event->modifiers()), false)) {
         update();
@@ -789,8 +896,19 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
 {
     const qreal ratio = devicePixelRatioF();
     const Vec2i point(int(event->position().x() * ratio), int(event->position().y() * ratio));
-    if (event->button() == Qt::LeftButton && impl_->bodyDragging) {
+    if (event->button() == Qt::LeftButton && (impl_->bodyPressed || impl_->bodyRefused) && !impl_->bodyDragging) {
+        // Un clic sin mover (o sobre un cuerpo que no se arrastra): selecciona como siempre. OpenCASCADE no vio la
+        // pulsación (se le quitó para que no orbite), así que se le repite entera aquí.
+        const bool replay = impl_->bodyPressed;
+        impl_->bodyPressed = false;
+        impl_->bodyRefused = false;
+        if (replay) {
+            impl_->UpdateMouseButtons(impl_->dragPressPoint, toOcctButtons(Qt::LeftButton),
+                                      toOcctModifiers(event->modifiers()), false);
+        }
+    } else if (event->button() == Qt::LeftButton && impl_->bodyDragging) {
         impl_->bodyDragging = false;
+        impl_->bodyPressed = false;
         emit bodyDragFinished(QString::fromStdString(impl_->dragKey), impl_->dragMoved);
     } else if (event->button() == Qt::LeftButton && impl_->gizmoActive >= 0) {
         flushGizmoDrag();  // lo último que se movió llega antes de soltar
@@ -836,6 +954,10 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
                 emit sketchBoxSelected(impl_->pressSketchPoint->x, impl_->pressSketchPoint->y, p->x, p->y);
             }
         }
+    }
+    if (event->button() == Qt::RightButton && impl_->rightDeferred) {
+        impl_->rightDeferred = false;  // un clic derecho sin mover: la vista no vio la pulsación y no se desplazó
+        return;
     }
     if (impl_->UpdateMouseButtons(point, toOcctButtons(navigationButtons(event->buttons())),
                                   toOcctModifiers(event->modifiers()), false)) {
@@ -894,14 +1016,35 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
         }
         return;
     }
-    if (impl_->bodyDragging) {
-        if ((event->position() - impl_->dragPress).manhattanLength() > 3.0) {
+    const auto beyondDragDistance = [&] {
+        const QPointF d = event->position() - impl_->dragPress;
+        return std::hypot(d.x(), d.y()) > QApplication::startDragDistance();
+    };
+    if (impl_->bodyRefused && (event->buttons() & Qt::LeftButton) && beyondDragDistance()) {
+        impl_->bodyRefused = false;
+        emit bodyDragRefused(QString::fromStdString(impl_->dragKey));
+    }
+    if (impl_->bodyPressed || impl_->bodyDragging) {
+        if (!(event->buttons() & Qt::LeftButton)) {
+            // El botón se soltó fuera del visor y no llegó el aviso: se cierra lo que hubiera.
+            impl_->bodyPressed = false;
+            if (impl_->bodyDragging) {
+                impl_->bodyDragging = false;
+                emit bodyDragFinished(QString::fromStdString(impl_->dragKey), impl_->dragMoved);
+            }
+            return;
+        }
+        if (!impl_->dragMoved && beyondDragDistance()) {
             impl_->dragMoved = true;
+            impl_->bodyDragging = true;
+            impl_->bodyPressed = false;
+            emit bodyDragStarted(QString::fromStdString(impl_->dragKey),
+                                 {impl_->dragGrab.X(), impl_->dragGrab.Y(), impl_->dragGrab.Z()});
         }
         if (impl_->dragMoved) {
-            if (const auto hit = impl_->dragPlanePoint(point)) {
-                emit bodyDragged(QString::fromStdString(impl_->dragKey),
-                                 {hit->X() - impl_->dragGrab.X(), hit->Y() - impl_->dragGrab.Y(), hit->Z() - impl_->dragGrab.Z()},
+            if (const auto delta = impl_->bodyDragDelta(point, bool(event->modifiers() & Qt::ShiftModifier),
+                                                        bool(event->modifiers() & Qt::AltModifier))) {
+                emit bodyDragged(QString::fromStdString(impl_->dragKey), {delta->X(), delta->Y(), delta->Z()},
                                  bool(event->modifiers() & Qt::ControlModifier));
             }
         }
@@ -912,6 +1055,18 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
             emit distanceHandleDragged(*t - impl_->handleGrab);
         }
         return;
+    }
+    if (impl_->rightDeferred) {
+        if (!(event->buttons() & Qt::RightButton)) {
+            impl_->rightDeferred = false;
+        } else if ((event->position() - impl_->rightPressPos).manhattanLength() < 6.0) {
+            return;  // todavía puede ser un clic (menú radial): la vista no se mueve
+        } else {
+            // Ya es un arrastre: OpenCASCADE empieza a desplazar desde donde se pulsó.
+            impl_->rightDeferred = false;
+            impl_->UpdateMouseButtons(impl_->rightPressPoint, toOcctButtons(Qt::RightButton),
+                                      toOcctModifiers(event->modifiers()), false);
+        }
     }
     if (impl_->UpdateMousePosition(point, toOcctButtons(navigationButtons(event->buttons())),
                                    toOcctModifiers(event->modifiers()), false)) {
@@ -946,6 +1101,17 @@ void Viewport::keyPressEvent(QKeyEvent* event)
     QOpenGLWidget::keyPressEvent(event);
 }
 
+void Viewport::keyReleaseEvent(QKeyEvent* event)
+{
+    // Soltar Alt tras subir o bajar una pieza con él no debe activar la barra de menús de Windows: el evento se queda aquí.
+    if (event->key() == Qt::Key_Alt && impl_->dragUsedAlt) {
+        impl_->dragUsedAlt = false;
+        event->accept();
+        return;
+    }
+    QOpenGLWidget::keyReleaseEvent(event);
+}
+
 void Viewport::resetNavigationInput()
 {
     if (impl_->UpdateMouseButtons(Vec2i(0, 0), Aspect_VKeyMouse_NONE, Aspect_VKeyFlags_NONE, false)) {
@@ -957,6 +1123,7 @@ void Viewport::focusOutEvent(QFocusEvent* event)
 {
     QOpenGLWidget::focusOutEvent(event);
     // Al perder el foco (se abre un menú, una ventana, otro panel) no llegarán las sueltas de lo que estuviera pulsado.
+    impl_->rightDeferred = false;
     resetNavigationInput();
 }
 

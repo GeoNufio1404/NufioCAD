@@ -5,6 +5,8 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QColor>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -108,6 +110,13 @@ ExportDialog::ExportDialog(const std::vector<document::Body>& bodies, const std:
     form->addRow(QStringLiteral("Cuerpos:"), list_);
     form->addRow(QString(), onePerBody_);
     form->addRow(QString(), onePerComponent_);
+    // Colores de cada cuerpo en el 3MF (los slicers los toman como filamentos): un botón de color por cuerpo marcado. Sin elegir,
+    // sale la paleta de fábrica. Los textos dicen «color», no «filamento»: Exportar no habla de impresión (hay quien solo modela).
+    chosenColors_.assign(bodies_.size(), std::nullopt);
+    filaments_ = new QWidget(this);
+    new QVBoxLayout(filaments_);
+    filaments_->layout()->setContentsMargins(0, 0, 0, 0);
+    form->addRow(QStringLiteral("Colores:"), filaments_);
 
     // La impresora del usuario: con sus medidas se calcula la revisión.
     QSettings settings;
@@ -225,6 +234,7 @@ ExportDialog::ExportDialog(const std::vector<document::Body>& bodies, const std:
         onePerComponent_->hide();
     }
     connect(format_, &QComboBox::currentIndexChanged, this, &ExportDialog::updateSummary);
+    connect(onePerBody_, &QCheckBox::toggled, this, &ExportDialog::rebuildFilaments);  // cambia el color de fábrica que se muestra
     connect(quality_, &QComboBox::currentIndexChanged, this, &ExportDialog::updateSummary);
     for (QDoubleSpinBox* box : {customLinear_, customAngular_}) {
         connect(box, &QDoubleSpinBox::valueChanged, this, [this] {
@@ -285,6 +295,74 @@ std::vector<std::size_t> ExportDialog::selected() const
         }
     }
     return result;
+}
+
+std::vector<std::optional<std::uint32_t>> ExportDialog::filamentColors() const
+{
+    std::vector<std::optional<std::uint32_t>> colors(bodies_.size());
+    if (format() == Format::ThreeMf && mode_ == Mode::Export) {
+        colors = chosenColors_;
+    }
+    return colors;
+}
+
+void ExportDialog::rebuildFilaments()
+{
+    auto* column = qobject_cast<QVBoxLayout*>(filaments_->layout());
+    while (QLayoutItem* item = column->takeAt(0)) {
+        // Se puede llegar aquí desde un clic del propio botón: se suelta con deleteLater, no al instante.
+        if (QWidget* old = item->widget()) {
+            old->hide();
+            old->deleteLater();
+        }
+        delete item;
+    }
+    const bool show = format() == Format::ThreeMf && mode_ == Mode::Export;
+    if (auto* form = qobject_cast<QFormLayout*>(layout()->itemAt(0)->layout())) {
+        form->setRowVisible(filaments_, show);
+    }
+    if (!show) {
+        return;
+    }
+    // El color que saldría sin elegir: el de la paleta según el orden entre los marcados (con un archivo por cuerpo, el primero).
+    std::size_t position = 0;
+    for (const std::size_t body : selected()) {
+        const std::size_t paletteIndex = onePerBody() ? 0 : position++;
+        const std::uint32_t shown = chosenColors_[body].value_or(geometry::defaultFilamentColor(paletteIndex));
+        auto* row = new QWidget(filaments_);
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        auto* swatch = new QPushButton(row);
+        swatch->setFixedSize(40, 22);
+        swatch->setCursor(Qt::PointingHandCursor);
+        swatch->setStyleSheet(QStringLiteral("QPushButton { background: #%1; border: 1px solid palette(mid); border-radius: 3px; }"
+                                             "QPushButton:hover { border: 2px solid palette(highlight); }")
+                                  .arg(shown, 6, 16, QLatin1Char('0')));
+        const QString name = QString::fromStdString(bodies_[body].name);
+        swatch->setToolTip(QStringLiteral("Color de «%1» en el 3MF. Clic para cambiarlo; si no lo cambias, sale el de fábrica.").arg(name));
+        swatch->setAccessibleName(QStringLiteral("Color de %1").arg(name));
+        connect(swatch, &QPushButton::clicked, this, [this, body, shown, name] {
+            const QColor picked = QColorDialog::getColor(QColor::fromRgb(shown), this, QStringLiteral("Color de «%1»").arg(name));
+            if (picked.isValid()) {
+                chosenColors_[body] = picked.rgb() & 0xFFFFFFU;  // el negro (0) también es un color elegido
+                rebuildFilaments();
+            }
+        });
+        auto* label = new QLabel(name, row);
+        line->addWidget(swatch);
+        line->addWidget(label, 1);
+        if (chosenColors_[body].has_value()) {
+            auto* reset = new QPushButton(QStringLiteral("De fábrica"), row);
+            reset->setFlat(true);
+            reset->setToolTip(QStringLiteral("Vuelve al color de la paleta de fábrica"));
+            connect(reset, &QPushButton::clicked, this, [this, body] {
+                chosenColors_[body].reset();
+                rebuildFilaments();
+            });
+            line->addWidget(reset);
+        }
+        column->addWidget(row);
+    }
 }
 
 QString ExportDialog::extension(Format format)
@@ -513,6 +591,7 @@ void ExportDialog::updateSummary()
         reviewRun_.cancel();  // lo que estuviera revisándose ya no vale
         reviewTimer_->start();
     }
+    rebuildFilaments();
     onePerBody_->setEnabled(count > 1);
     onePerComponent_->setEnabled(count > 1);
     ok_->setEnabled(count > 0 && (mode_ != Mode::Print || QFileInfo(slicerPath()).isFile()));

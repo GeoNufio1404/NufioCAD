@@ -2,6 +2,7 @@
 
 #include <nuf/geometry/Cancel.hpp>
 #include <nuf/geometry/DisplayMesh.hpp>
+#include <nuf/geometry/Guarded.hpp>
 #include <nuf/geometry/Modeling.hpp>
 #include <nuf/geometry/Occt.hpp>
 
@@ -112,50 +113,73 @@ std::string kernelMessage(const Standard_Failure& e)
 #endif
 }
 
-// Un fallo del kernel en lenguaje claro: qué se intentaba, qué probar y, al final, el detalle técnico.
-// Qué quiere decir en español el error del kernel (U8): el nombre de la excepción de OpenCASCADE y su causa más probable.
-std::string explainKernelError(const std::string& detail)
+// Qué quiere decir en español el error del kernel (U8) y qué probar según la causa (U3): el nombre de la excepción de
+// OpenCASCADE, su causa más probable y el consejo que corresponde a esa causa (si no hay uno propio, vale el de la operación).
+struct KernelCause {
+    const char* marker;
+    const char* text;
+    const char* advice;
+};
+
+const KernelCause* findKernelCause(const std::string& detail)
 {
-    struct Cause {
-        const char* marker;
-        const char* text;
-    };
-    static const Cause causes[] = {
-        {"ConstructionError", "se intentó construir una forma con medidas imposibles (un radio, un ancho o una distancia que no caben)"},
-        {"DomainError", "un valor está fuera de lo que admite la operación (un ángulo, una distancia o una cantidad)"},
-        {"OutOfRange", "se pidió un elemento que no existe (una cara o una arista que ya no está)"},
-        {"NullObject", "falta una forma de entrada (un cuerpo vacío o una cara que desapareció)"},
-        {"NoSuchObject", "no se encontró una de las caras o aristas elegidas"},
-        {"TypeMismatch", "una de las entradas no es del tipo que pide la operación (por ejemplo, una cara curva donde hace falta una plana)"},
-        {"NotDone", "el kernel no pudo terminar el cálculo (la geometría es muy ajustada, tangente o se solapa consigo misma)"},
-        {"command not done", "el kernel no pudo terminar el cálculo (la geometría es muy ajustada, tangente o se solapa consigo misma)"},
-        {"Overflow", "una medida es tan grande que el cálculo se desborda"},
-        {"NullMagnitude", "dos puntos coinciden y la dirección que forman tiene longitud cero (una arista o un eje de largo cero)"},
-        {"NumericError", "un cálculo numérico se salió de rango (medidas enormes, minúsculas o casi iguales entre sí)"},
-        {"NegativeValue", "hay una medida negativa donde la operación necesita una positiva"},
-        {"UndefinedDerivative", "una curva o una superficie tiene un punto singular (un pico o una esquina viva que no se puede seguir)"},
-        {"NotImplemented", "esa combinación de formas todavía no está soportada por el kernel"},
-        {"DimensionError", "las formas que se combinan no son compatibles (por ejemplo, un perfil abierto)"}};
-    for (const Cause& cause : causes) {
+    static const KernelCause causes[] = {
+        {"ConstructionError", "se intentó construir una forma con medidas imposibles (un radio, un ancho o una distancia que no caben)",
+         "revisa que ningún radio, ancho o distancia sea 0 ni mayor de lo que cabe en la pieza"},
+        {"DomainError", "un valor está fuera de lo que admite la operación (un ángulo, una distancia o una cantidad)",
+         "revisa que los ángulos, las distancias y las cantidades estén dentro de lo permitido"},
+        {"OutOfRange", "se pidió un elemento que no existe (una cara o una arista que ya no está)",
+         "vuelve a elegir las caras o aristas, porque alguna ya no existe"},
+        {"NullObject", "falta una forma de entrada (un cuerpo vacío o una cara que desapareció)",
+         "vuelve a elegir el cuerpo o la cara de entrada, porque está vacío o desapareció"},
+        {"NoSuchObject", "no se encontró una de las caras o aristas elegidas", "vuelve a elegir las caras o aristas"},
+        {"TypeMismatch", "una de las entradas no es del tipo que pide la operación (por ejemplo, una cara curva donde hace falta una plana)",
+         "elige una entrada del tipo que pide la operación (por ejemplo, una cara plana)"},
+        {"NotDone", "el kernel no pudo terminar el cálculo (la geometría es muy ajustada, tangente o se solapa consigo misma)", nullptr},
+        {"command not done", "el kernel no pudo terminar el cálculo (la geometría es muy ajustada, tangente o se solapa consigo misma)", nullptr},
+        {"Overflow", "una medida es tan grande que el cálculo se desborda", "reduce la medida más grande"},
+        {"NullMagnitude", "dos puntos coinciden y la dirección que forman tiene longitud cero (una arista o un eje de largo cero)",
+         "revisa que la distancia, el ángulo o el eje no sean 0 y que no haya dos puntos en el mismo sitio"},
+        {"NumericError", "un cálculo numérico se salió de rango (medidas enormes, minúsculas o casi iguales entre sí)",
+         "evita las medidas enormes, las minúsculas o las casi iguales entre sí"},
+        {"NegativeValue", "hay una medida negativa donde la operación necesita una positiva", "cambia la medida negativa por una positiva"},
+        {"UndefinedDerivative", "una curva o una superficie tiene un punto singular (un pico o una esquina viva que no se puede seguir)",
+         "suaviza el pico o la esquina viva de la curva"},
+        {"NotImplemented", "esa combinación de formas todavía no está soportada por el kernel", "prueba con otra combinación de formas"},
+        {"DimensionError", "las formas que se combinan no son compatibles (por ejemplo, un perfil abierto)",
+         "revisa que las formas sean compatibles (por ejemplo, que el perfil esté cerrado)"}};
+    for (const KernelCause& cause : causes) {
         if (detail.find(cause.marker) != std::string::npos) {
-            return cause.text;
+            return &cause;
         }
     }
-    return {};
+    return nullptr;
 }
+
+} // namespace
+
+// «No se pudo <acción>. Causa probable: … Qué probar: …» y, aparte y al final, «Detalle técnico: …» (el texto del kernel,
+// en inglés, que se conserva para diagnosticar pero no es el mensaje). Pública solo para que la pruebe el módulo.
+std::string kernelFailureMessage(const std::string& action, const std::string& hint, const std::string& detail)
+{
+    const KernelCause* cause = findKernelCause(detail);
+    std::string message = "No se pudo " + action;
+    if (cause != nullptr) {
+        message += ". Causa probable: " + std::string(cause->text);
+    }
+    message += ". Qué probar: " + std::string(cause != nullptr && cause->advice != nullptr ? cause->advice : hint.c_str());
+    message += ".";
+    if (!detail.empty()) {
+        message += " Detalle técnico: " + detail;
+    }
+    return message;
+}
+
+namespace {
 
 GeometryError kernelFailure(const std::string& action, const std::string& hint, const Standard_Failure& e)
 {
-    const std::string detail = kernelMessage(e);
-    const std::string cause = explainKernelError(detail);
-    std::string message = "No se pudo " + action + ": " + hint;
-    if (!cause.empty()) {
-        message += ". Causa probable: " + cause;
-    }
-    if (!detail.empty()) {
-        message += " (detalle técnico: " + detail + ")";
-    }
-    return GeometryError(message);
+    return GeometryError(kernelFailureMessage(action, hint, kernelMessage(e)));
 }
 
 // Deja que el kernel se detenga a media operación cuando el hilo de trabajo pide cancelar (cerrar la ventana, un
@@ -1037,7 +1061,10 @@ Shape edgeOperation(std::string_view tag, const std::string& label, const Shape&
         throw GeometryError("La medida debe ser mayor que cero");
     }
     try {
-        Maker maker(occtShape(body));
+        // En el montón: si OpenCASCADE revienta dentro de Build (lee un puntero nulo en algunas esquinas de chaflán o
+        // redondeo), el constructor queda en un estado que no se puede destruir con seguridad y se deja sin liberar.
+        auto owned = std::make_unique<Maker>(occtShape(body));
+        Maker& maker = *owned;
         for (int edge : edges) {
             if (add) {
                 add(maker, edgeAt(body, edge));
@@ -1045,7 +1072,10 @@ Shape edgeOperation(std::string_view tag, const std::string& label, const Shape&
                 maker.Add(size, edgeAt(body, edge));
             }
         }
-        buildCancellable(maker);
+        if (!guarded([&] { buildCancellable(maker); })) {
+            static_cast<void>(owned.release());
+            throw GeometryError(failure + " (el núcleo geométrico falló en una esquina: prueba otra medida o menos aristas a la vez)");
+        }
         if (!maker.IsDone() || maker.Shape().IsNull()) {
             throw GeometryError(failure);
         }

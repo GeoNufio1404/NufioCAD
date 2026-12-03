@@ -215,6 +215,11 @@ std::unique_ptr<document::Feature> FeatureTool::make() const
         }
         // Lo ligado a parámetros que este panel no muestra (o muestra sin expresión) se conserva mientras su valor no se
         // haya cambiado aquí: editar el diámetro de un hueco generado no puede quitarle el redondeo del fondo.
+        // Editar una operación que salió de un generador no la saca de su grupo: sin su marca, «Reabrir» ya no la veía como
+        // parte del generador (no avisaba de lo editado a mano y la dejaba suelta al rehacerlo).
+        if (original_ && original_->kind() == feature->kind()) {
+            feature->origin = original_->origin;
+        }
         if (original_ && original_->kind() == feature->kind()) {
             const auto numbers = feature->numericFields();
             for (const auto& [key, expression] : original_->expressions) {

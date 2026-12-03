@@ -461,7 +461,8 @@ TEST_CASE("La caja con tapa redonda, con bisagra, con ranuras en las paredes y c
         REQUIRE(doc->result().bodies.size() == 2);
         CHECK(doc->result().bodies[0].shape.bounds().max.x == Catch::Approx(51.0).margin(0.05));
         CHECK(doc->result().bodies[0].shape.volume() > boxVolume);
-        CHECK(doc->result().bodies[1].shape.bounds().max.x == Catch::Approx(52.6).margin(0.1));
+        // PK11: lo más lejano de la tapa es la pestaña para quitar el clip (50 + 2 de brazo + 1,1 de grueso + 1,75 de pestaña = 54,85).
+        CHECK(doc->result().bodies[1].shape.bounds().max.x == Catch::Approx(54.85).margin(0.1));
         CHECK(common(*doc) < 0.5);
         // El ancho de los clips pasa por un parámetro
         bool found = false;

@@ -57,6 +57,7 @@ class BusySpinner;
 class FeatureTool;
 class StatusBanner;
 class InterfaceCheck;
+class DocumentLock;
 class Recovery;
 class Ribbon;
 class StartScreen;
@@ -71,6 +72,7 @@ class TimelineWidget;
 class MainWindow final : public QMainWindow {
     Q_OBJECT
     friend class InterfaceCheck;  // la prueba automática de la interfaz (--prueba-interfaz)
+    friend struct InterfaceCheckSteps;  // sus pasos extra, en archivos propios (InterfaceCheckExtras.hpp)
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
@@ -144,6 +146,8 @@ private:
         QString path;
         std::vector<geometry::Shape> shapes;
         std::vector<std::string> names;  // el nombre de cada cuerpo (el 3MF los guarda)
+        // El color de filamento elegido para cada cuerpo (3MF); vacío o sin valor = el de la paleta de fábrica.
+        std::vector<std::optional<std::uint32_t>> colors;
     };
     void startExport(std::vector<ExportJob> jobs, ExportDialog::Format format, geometry::MeshQuality quality);
     void connectReviewHighlight(ExportDialog& dialog, const std::vector<document::Body>& bodies);
@@ -169,10 +173,13 @@ private:
     void connectAssembly();
     std::vector<std::string> selectedBodyKeys() const;
     void duplicateBodies(const std::vector<std::string>& keys);
+    // A7: Ctrl+C / Ctrl+V de cuerpos por el portapapeles del sistema (entre diseños y ventanas).
+    void copyBodies();
+    void pasteBodies();
+    QString bodyClipboardOrigin() const;
     void setBodiesFixed(const std::vector<std::string>& keys, bool fix);
     void groupBodies(const std::vector<std::string>& keys);
     QAction* duplicateAction_ = nullptr;
-    QAction* dragAction_ = nullptr;
     // Arrastrar piezas (A5, A7): lo que se agarró y cómo se mueve.
     struct BodyDragState {
         std::vector<std::string> group;           // los cuerpos que se mueven (el agarrado, primero)
@@ -184,10 +191,14 @@ private:
         std::unique_ptr<document::Feature> original;  // la unión antes de arrastrar
         std::unique_ptr<document::Feature> edited;    // la unión con el valor de ahora
         double startValue = 0.0;                  // el ángulo o el deslizamiento de antes
+        double dropZ = 0.0;                       // «Dejar caer»: lo que baja o sube para que la base quede en z = 0
     };
+    bool dropToPlane_ = true;  // «Dejar caer al plano XY» (en Vista; se recuerda en QSettings)
     std::unique_ptr<BodyDragState> bodyDrag_;
     void connectBodyDrag();
     bool canDragBody(const std::string& key);
+    void explainRefusedDrag(const std::string& key);
+    std::string fixedMemberOf(const std::string& key) const;
     void beginBodyDrag(const std::string& key, const sketch::Vec3& grab);
     void moveBodyDrag(const sketch::Vec3& delta, bool snap);
     void endBodyDrag(bool moved);
@@ -320,6 +331,9 @@ private:
     QAction* reimportAction_ = nullptr;
     QMenu* recentMenu_ = nullptr;
     std::unique_ptr<Recovery> recovery_;
+    // PK4: bloqueo del documento abierto, para avisar si otra ventana lo abre (AU5).
+    std::unique_ptr<DocumentLock> docLock_;
+    bool readOnly_ = false;  // PK4: abierto en solo lectura (otra ventana lo tiene): sin ruta, Guardar pide otro nombre
     StartScreen* startScreen_ = nullptr;
     bool recentsOpen_ = false;  // el panel de recientes (Archivo › Recientes…) está a la vista
 

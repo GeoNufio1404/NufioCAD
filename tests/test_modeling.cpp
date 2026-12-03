@@ -1,4 +1,5 @@
 #include <nuf/geometry/Exchange.hpp>
+#include <nuf/geometry/Guarded.hpp>
 #include <nuf/geometry/Modeling.hpp>
 #include <nuf/sketch/Profiles.hpp>
 
@@ -10,6 +11,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <stdexcept>
+#include <string>
 
 using namespace nuf;
 using namespace nuf::geometry;
@@ -771,4 +774,69 @@ TEST_CASE("Dividir un cuerpo con una cara curva de otro cuerpo", "[split]")
         }
     }
     CHECK_THROWS_AS(geometry::splitBodyByFace("s", box, away, farWall), geometry::GeometryError);
+}
+
+namespace nuf::geometry {
+std::string kernelFailureMessage(const std::string& action, const std::string& hint, const std::string& detail);
+}
+
+// PK6 (U3): el fallo del kernel se presenta en español, con el consejo según la causa y el detalle técnico aparte, al final.
+TEST_CASE("Los fallos del kernel dicen en español qué pasó y qué hacer, y dejan el detalle técnico aparte", "[modeling][errors]")
+{
+    const std::string hint = "revisa el perfil";
+    struct Case {
+        const char* detail;
+        const char* mustSay;  // fragmento del consejo propio de la causa
+    };
+    const Case cases[] = {
+        {"gp_Vec::Normalized() - vector has zero norm  Standard_ConstructionError", "ningún radio"},
+        {"Standard_NullMagnitude: gp_Dir() - vector has zero norm", "no sean 0"},
+        {"Standard_DomainError: BRepPrimAPI_MakeRevol", "ángulos"},
+        {"Standard_NegativeValue: bad radius", "positiva"},
+        {"BRep_API: command not done", "revisa el perfil"},  // sin consejo propio: vale el de la operación
+    };
+    for (const Case& c : cases) {
+        const std::string message = kernelFailureMessage("extruir el perfil", hint, c.detail);
+        INFO(message);
+        CHECK(message.rfind("No se pudo extruir el perfil", 0) == 0);
+        CHECK(message.find("Qué probar: ") != std::string::npos);
+        CHECK(message.find(c.mustSay) != std::string::npos);
+        // El detalle técnico va al final, tras el mensaje en español, y no entre paréntesis.
+        const auto detailAt = message.find("Detalle técnico: ");
+        REQUIRE(detailAt != std::string::npos);
+        CHECK(detailAt > message.find("Qué probar: "));
+        CHECK(message.substr(detailAt) == std::string("Detalle técnico: ") + c.detail);
+        CHECK(message.find("(detalle") == std::string::npos);
+    }
+    // Una causa desconocida usa el consejo de la operación y no inventa una causa.
+    const std::string unknown = kernelFailureMessage("barrer el perfil", hint, "algo raro");
+    CHECK(unknown.find("Causa probable") == std::string::npos);
+    CHECK(unknown.find("Qué probar: revisa el perfil.") != std::string::npos);
+    // Sin detalle técnico no queda un «Detalle técnico:» vacío.
+    CHECK(kernelFailureMessage("barrer el perfil", hint, "").find("Detalle técnico") == std::string::npos);
+}
+
+TEST_CASE("La caja ajustada de una pieza curva no tiene holgura: apoyarla en un plano no la deja en el aire", "[modeling][bounds]")
+{
+    // Un cilindro tumbado (eje Y): su punto más bajo está en la superficie curva, a un radio del eje.
+    const Shape lying = cylinder("c", sketch::Plane::fromPointAndNormal({0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}), 22.05, 30.0);
+    REQUIRE_THAT(lying.tightBounds().min.z, WithinAbs(-11.025, 1e-6));
+    REQUIRE_THAT(lying.tightBounds().max.z, WithinAbs(11.025, 1e-6));
+    REQUIRE(lying.bounds().min.z <= lying.tightBounds().min.z + 1e-9);  // la rápida nunca queda por dentro
+}
+
+TEST_CASE("Ejecución protegida: un fallo de memoria del núcleo no cierra el programa", "[geometry][guarded]")
+{
+    // Un fallo de lectura (como el de OCCT en algunas esquinas de chaflán) sale como «false», no como un cierre.
+    int ran = 0;
+    REQUIRE(guarded([&] { ++ran; }));
+    REQUIRE(ran == 1);
+#ifdef _WIN32
+    REQUIRE_FALSE(guarded([] {
+        volatile int* nothing = nullptr;
+        static_cast<void>(*nothing);
+    }));
+#endif
+    // Las excepciones de C++ siguen su camino de siempre.
+    REQUIRE_THROWS_AS(guarded([] { throw std::runtime_error("x"); }), std::runtime_error);
 }
