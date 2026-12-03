@@ -472,19 +472,52 @@ TEST_CASE("La revisión de paredes también mira las mallas de miles de caras", 
     CHECK_FALSE(hasWallIssue(checkPrintable({{"Placa", perforatedPlate(20, 1.0)}}, {})));
 }
 
-// Medida del coste de la revisión de impresión según las caras: nuf_tests "[.medida-impresion]"
+// Medida del coste de la revisión de impresión según las caras. Dos formas: la «placa» con miles de agujeros (una cara con
+// cientos de contornos: lo que tarda es BRepCheck, ver el informe) y las «cajas» sueltas (6 caras cada una, sin contornos
+// grandes). NUF_MEDIDA_TIPO=placa|cajas y NUF_MEDIDA_LADO=n para una sola medida: nuf_tests "[.medida-impresion]"
 TEST_CASE("Medida: coste de la revisión para imprimir", "[.][medida-impresion]")
 {
-    std::vector<int> sizes = {20, 35, 70};  // 1606, 4906 y 19606 caras
+    const char* kindEnv = std::getenv("NUF_MEDIDA_TIPO");
+    const std::string kind = kindEnv ? kindEnv : "cajas";
+    std::vector<int> sizes = kind == "placa" ? std::vector<int>{20, 35, 70} : std::vector<int>{16, 28, 57};
     if (const char* only = std::getenv("NUF_MEDIDA_LADO")) {
         sizes = {std::atoi(only)};
     }
+    const auto since = [](std::chrono::steady_clock::time_point t) {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+    };
     for (const int side : sizes) {
-        const Shape shape = perforatedPlate(side, 0.3);
-        const auto start = std::chrono::steady_clock::now();
-        const auto issues = checkPrintable({{"Placa", shape}}, {});
-        const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-        std::printf("MEDIDA caras=%d aviso_paredes=%d tiempo=%.1f ms\n", shape.faceCount(), int(hasWallIssue(issues)), ms);
+        Shape shape;
+        if (kind == "placa") {
+            shape = perforatedPlate(side, 0.3);
+        } else {
+            // side × side cajas de 0,3 × 1 × 1 mm, separadas (un sketch de rectángulos sueltos, extruidos a la vez): 6 caras cada una.
+            sketch::Sketch s;
+            for (int i = 0; i < side; ++i) {
+                for (int j = 0; j < side; ++j) {
+                    const double x = i * 2.0, y = j * 2.0;
+                    s.addLine({x, y}, {x + 0.3, y});
+                    s.addLine({x + 0.3, y}, {x + 0.3, y + 1.0});
+                    s.addLine({x + 0.3, y + 1.0}, {x, y + 1.0});
+                    s.addLine({x, y + 1.0}, {x, y});
+                }
+            }
+            SketchRegion region{&s, sketch::Plane::xy(), sketch::findProfiles(s)};
+            ExtrudeSpec spec;
+            spec.side1.distance = 1.0;
+            shape = extrude("f1", region, spec);
+        }
+        auto start = std::chrono::steady_clock::now();
+        const auto issues = checkPrintable({{"Pieza", shape}}, {});
+        const double total = since(start);
+        start = std::chrono::steady_clock::now();
+        const bool valid = shape.isValid();
+        const double validMs = since(start);
+        start = std::chrono::steady_clock::now();
+        (void)analyzeOverhang(shape, MeshQuality::low(), 45.0);
+        const double overhangMs = since(start);
+        std::printf("MEDIDA %s caras=%d aviso_paredes=%d valido=%d total=%.1f ms isValid=%.1f ms voladizos=%.1f ms resto(paredes y demas)=%.1f ms\n",
+                    kind.c_str(), shape.faceCount(), int(hasWallIssue(issues)), int(valid), total, validMs, overhangMs, total - validMs - overhangMs);
     }
 }
 

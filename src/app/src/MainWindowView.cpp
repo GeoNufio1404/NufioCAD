@@ -531,6 +531,17 @@ void MainWindow::connectReviewHighlight(ExportDialog& dialog, const std::vector<
     });
 }
 
+namespace {
+
+// Hasta que startExport los recoge: nombre del cuerpo -> 0xRRGGBB elegido en el diálogo de exportar (solo 3MF).
+std::map<std::string, std::uint32_t>& pendingFilamentColors()
+{
+    static std::map<std::string, std::uint32_t> colors;
+    return colors;
+}
+
+} // namespace
+
 void MainWindow::exportBodies()
 {
     if (modelBusy()) {
@@ -628,6 +639,14 @@ void MainWindow::exportBodies()
             return;
         }
     }
+    // Los colores de filamento elegidos (por nombre de cuerpo) viajan hasta startExport sin tocar su firma.
+    const std::vector<std::uint32_t> filamentColors = dialog.filamentColors();
+    pendingFilamentColors().clear();
+    for (const std::size_t index : chosen) {
+        if (filamentColors[index] != 0) {
+            pendingFilamentColors()[bodies[index].name] = filamentColors[index];
+        }
+    }
     startExport(std::move(jobs), dialog.format(), dialog.quality());
 }
 
@@ -643,12 +662,15 @@ void MainWindow::startExport(std::vector<ExportJob> jobs, ExportDialog::Format f
         QString error;
     };
     auto outcome = std::make_shared<Outcome>();
+    // Los colores de filamento del diálogo (se recogen una vez: la siguiente exportación empieza sin ellos).
+    std::map<std::string, std::uint32_t> colors = std::move(pendingFilamentColors());
+    pendingFilamentColors().clear();
     const std::size_t count = jobs.size();
     const QString first = count == 0 ? QString() : QDir::toNativeSeparators(jobs.front().path);
     statusBar()->showMessage(count == 1 ? QStringLiteral("Exportando a %1… puedes seguir mirando el diseño").arg(first)
                                         : QStringLiteral("Exportando %1 archivos… puedes seguir mirando el diseño").arg(count));
     exportRun_.start(
-        [outcome, jobs = std::move(jobs), format, quality] {
+        [outcome, jobs = std::move(jobs), format, quality, colors = std::move(colors)] {
             try {
                 for (const ExportJob& job : jobs) {
                     const std::filesystem::path out = job.path.toStdU16String();
@@ -665,7 +687,10 @@ void MainWindow::startExport(std::vector<ExportJob> jobs, ExportDialog::Format f
                     case ExportDialog::Format::ThreeMf: {
                         std::vector<geometry::ThreeMfPart> parts;
                         for (std::size_t i = 0; i < job.shapes.size(); ++i) {
-                            parts.push_back({job.shapes[i], i < job.names.size() ? job.names[i] : "Cuerpo " + std::to_string(i + 1), 0});
+                            const std::string name = i < job.names.size() ? job.names[i] : "Cuerpo " + std::to_string(i + 1);
+                            const auto chosen = colors.find(name);
+                            // Sin color elegido (0), el 3MF pone el de la paleta de fábrica según el orden.
+                            parts.push_back({job.shapes[i], name, chosen != colors.end() ? chosen->second : 0});
                         }
                         geometry::writeThreeMf(out, parts, quality);
                         break;

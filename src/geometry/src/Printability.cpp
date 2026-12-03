@@ -134,16 +134,19 @@ std::vector<PrintIssue> checkPrintable(const std::vector<std::pair<std::string, 
     std::vector<PrintIssue> issues;
     const auto add = [&](Level level, std::string text) { issues.push_back({level, std::move(text)}); };
 
-    // Con el reparto por celdas, las paredes y los voladizos cuestan casi lo mismo por cara (ver la medida en
-    // docs/registro-de-cambios.md): el tope solo protege de formas absurdas.
-    constexpr int kMaxFacesForWalls = 100000;
+    // Topes de caras, medidos en este equipo (ver el registro de cambios): las paredes tardan 0,2 s con 20 000 caras; los
+    // voladizos, 0,25 s con 5 000. Más allá, un aviso dice que no se revisó.
+    constexpr int kMaxFacesForWalls = 20000;
+    constexpr int kMaxFacesForOverhang = 5000;
     Box all;
     for (const auto& [name, shape] : bodies) {
         if (shape.isNull() || shape.solidCount() == 0) {
             add(Level::Error, "«" + name + "» no tiene volumen: no se puede imprimir");
             continue;
         }
-        if (!shape.isValid()) {
+        // La validez se comprueba una sola vez (es lo más caro de la revisión: BRepCheck) y se reutiliza abajo.
+        const bool valid = shape.isValid();
+        if (!valid) {
             add(Level::Error, "«" + name + "» no es un sólido válido (el slicer puede fallar)");
         } else if (hasOpenEdges(shape)) {
             add(Level::Error, "«" + name + "» tiene aristas abiertas: no es hermético");
@@ -169,7 +172,9 @@ std::vector<PrintIssue> checkPrintable(const std::vector<std::pair<std::string, 
             }
         }
         // Voladizos: caras que miran hacia abajo más de 45° sin apoyarse en la cama; se avisa si pasan de 5 mm² (lo menor es ruido).
-        if (shape.faceCount() <= kMaxFacesForWalls && shape.isValid()) {
+        if (valid && shape.faceCount() > kMaxFacesForOverhang) {
+            add(Level::Info, "«" + name + "» tiene demasiadas caras para revisar sus voladizos");
+        } else if (valid) {
             const OverhangReport overhang = analyzeOverhang(shape, MeshQuality::low(), settings.overhangAngle);
             if (overhang.overhangArea > 5.0) {
                 std::ostringstream text;
