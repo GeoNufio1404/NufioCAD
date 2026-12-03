@@ -469,10 +469,11 @@ void MainWindow::beginBodyDrag(const std::string& key, const sketch::Vec3& grab)
             }
         }
         // «Dejar caer»: la base del grupo (su z mínima) queda en z = 0, también la altura de partida si estaba en el aire.
+        // Con la caja ajustada: la de bounds() lleva holgura y en piezas curvas o giradas dejaba la base un poco en el aire.
         if (dropToPlane_ && !shapes.empty()) {
-            double lowest = shapes.front().bounds().min.z;
+            double lowest = shapes.front().tightBounds().min.z;
             for (const geometry::Shape& shape : shapes) {
-                lowest = std::min(lowest, shape.bounds().min.z);
+                lowest = std::min(lowest, shape.tightBounds().min.z);
             }
             drag->dropZ = -lowest;
         }
