@@ -206,14 +206,17 @@ public:
     gp_Pnt gizmoOrigin;
     double gizmoBuiltSize = 0.0;
     // Arrastrar piezas (Fase 21)
-    bool bodyDragEnabled = false;
+    bool bodyDragEnabled = true;  // siempre activo, como en Fusion (sin herramienta abierta)
     std::function<bool(const std::string&)> bodyDragFilter;
-    bool bodyDragging = false;
+    bool bodyPressed = false;    // se pulsó sobre un cuerpo que se puede arrastrar y aún no se sabe si es clic o arrastre
+    bool bodyDragging = false;   // ya se movió lo bastante: es un arrastre
+    bool bodyRefused = false;    // se pulsó sobre un cuerpo que no se arrastra (fijo): se avisa una vez al moverse
     std::string dragKey;
     std::optional<gp_Pnt> lastPick;  // el punto 3D donde cayó el último clic que seleccionó algo
     gp_Pnt dragGrab;      // el punto del cuerpo que se agarró
     gp_Dir dragNormal;    // la dirección de la vista: el plano del arrastre pasa por «dragGrab» perpendicular a ella
     QPointF dragPress;
+    Vec2i dragPressPoint;  // el píxel del clic, para repetirlo si al final no fue un arrastre
     bool dragMoved = false;
     std::optional<gp_Pnt> dragPlanePoint(const Vec2i& pixel) const;
     int gizmoActive = -1;  // el eje que se está arrastrando

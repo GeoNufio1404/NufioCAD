@@ -141,8 +141,9 @@ void MainWindow::groupBodies(const std::vector<std::string>& keys)
 
 
 // --- Arrastrar piezas (A5 y A7) ------------------------------------------------------------------
-// Con el modo «Arrastrar piezas» encendido, agarrar un cuerpo y arrastrar lo mueve sobre el plano de la pantalla (con
-// Ctrl, pegado a la rejilla); al soltar queda guardado como una operación Mover. Si el cuerpo está colocado por una
+// Siempre activo, como en Fusion (A6): pulsar un cuerpo y mover más de unos píxeles lo arrastra sobre el plano de la
+// pantalla (con Ctrl, pegado a la rejilla); un clic sin mover selecciona; con un sketch o una herramienta abiertos no
+// se arrastra; al soltar queda guardado como una operación Mover. Si el cuerpo está colocado por una
 // unión, el arrastre solo deja moverse como la unión permite: una giratoria gira, una deslizante desliza (y los
 // límites de la unión mandan); al soltar queda guardado el nuevo ángulo o desplazamiento en la propia unión.
 
@@ -159,21 +160,35 @@ sketch::Vec3 crossOf(const sketch::Vec3& u, const sketch::Vec3& v)
 
 bool MainWindow::canDragBody(const std::string& key)
 {
-    if (sketch_ || tool_) {
-        return false;
-    }
+    // Sin avisos: se pregunta en cada pulsación, también en un simple clic de selección (el aviso sale en explainRefusedDrag
+    // solo cuando de verdad se intenta arrastrar).
+    return fixedMemberOf(key).empty() && !sketch_ && !tool_;
+}
+
+// El nombre del primer cuerpo fijo del componente de «key» (o de él mismo); vacío si ninguno lo está.
+std::string MainWindow::fixedMemberOf(const std::string& key) const
+{
     // Un componente se arrastra entero, y si alguno de sus cuerpos está fijo, no se mueve.
     const std::string component = document_.componentOf(key);
     for (const document::Body& body : document_.result().bodies) {
         const bool member = body.key == key || (!component.empty() && document_.componentOf(body.key) == component);
         if (member && document_.isFixed(body.key)) {
-            statusBar()->showMessage(QStringLiteral("«%1» está fijo: no se arrastra (clic derecho › Soltar en el navegador)")
-                                         .arg(QString::fromStdString(body.name)),
-                                     5000);
-            return false;
+            return body.name.empty() ? body.key : body.name;
         }
     }
-    return true;
+    return {};
+}
+
+void MainWindow::explainRefusedDrag(const std::string& key)
+{
+    if (sketch_ || tool_) {
+        return;  // con una herramienta abierta no se arrastra, y no hace falta decirlo en cada clic
+    }
+    if (const std::string fixed = fixedMemberOf(key); !fixed.empty()) {
+        statusBar()->showMessage(QStringLiteral("«%1» está fijo: no se arrastra (clic derecho › Soltar en el navegador)")
+                                     .arg(QString::fromStdString(fixed)),
+                                 5000);
+    }
 }
 
 void MainWindow::beginBodyDrag(const std::string& key, const sketch::Vec3& grab)
@@ -219,6 +234,8 @@ void MainWindow::beginBodyDrag(const std::string& key, const sketch::Vec3& grab)
         viewport_->setGhostMotion({}, {}, {});
     }
     bodyDrag_ = std::move(drag);
+    statusBar()->showMessage(QStringLiteral("Arrastrando: Ctrl pega a la rejilla; los fijos no se mueven; con una unión solo se mueve como ella permite"),
+                             4000);
 }
 
 void MainWindow::moveBodyDrag(const sketch::Vec3& delta, bool snap)
@@ -303,6 +320,8 @@ void MainWindow::endBodyDrag(bool moved)
 void MainWindow::connectBodyDrag()
 {
     viewport_->setBodyDragFilter([this](const std::string& key) { return canDragBody(key); });
+    connect(viewport_, &render::Viewport::bodyDragRefused, this,
+            [this](const QString& key) { explainRefusedDrag(key.toStdString()); });
     connect(viewport_, &render::Viewport::bodyDragStarted, this,
             [this](const QString& key, const sketch::Vec3& grab) { beginBodyDrag(key.toStdString(), grab); });
     connect(viewport_, &render::Viewport::bodyDragged, this,

@@ -176,7 +176,6 @@ private:
     void setBodiesFixed(const std::vector<std::string>& keys, bool fix);
     void groupBodies(const std::vector<std::string>& keys);
     QAction* duplicateAction_ = nullptr;
-    QAction* dragAction_ = nullptr;
     // Arrastrar piezas (A5, A7): lo que se agarró y cómo se mueve.
     struct BodyDragState {
         std::vector<std::string> group;           // los cuerpos que se mueven (el agarrado, primero)
@@ -192,6 +191,8 @@ private:
     std::unique_ptr<BodyDragState> bodyDrag_;
     void connectBodyDrag();
     bool canDragBody(const std::string& key);
+    void explainRefusedDrag(const std::string& key);
+    std::string fixedMemberOf(const std::string& key) const;
     void beginBodyDrag(const std::string& key, const sketch::Vec3& grab);
     void moveBodyDrag(const sketch::Vec3& delta, bool snap);
     void endBodyDrag(bool moved);

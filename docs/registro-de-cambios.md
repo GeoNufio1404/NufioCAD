@@ -10,6 +10,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK7: arrastrar piezas siempre activo, como en Fusion (A6)
+Rama `feature/pk7-arrastrar`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- **Arrastrar piezas ya no es un modo:** se quitan el botón «Arrastrar piezas», su entrada de menú y la tecla `G` (`MainWindowMenus.cpp`, `MainWindowView.cpp`, `MainWindow.hpp`). Pulsar un cuerpo y mover más de 3 píxeles lo arrastra (`Viewport::mousePressEvent/mouseMoveEvent/mouseReleaseEvent`); un clic sin mover sigue seleccionando (la pulsación se repite a OpenCASCADE al soltar); sobre el vacío, el botón derecho/central y con una herramienta o un sketch abiertos, todo sigue como antes (se orbita).
+- Un cuerpo fijo no se agarra (se orbita) y al mover avisa en la barra de estado (nueva señal `Viewport::bodyDragRefused`). El plano del arrastre sigue siendo el de la pantalla; `Ctrl` pega a la rejilla; con una unión solo se mueve como ella permite; cada arrastre es un paso de deshacer.
+- Paso de interfaz nuevo `InterfaceCheck_pk7.cpp`.
+
+---
+
 ## 2 dic. 2026 — PK5: color por filamento al exportar 3MF y revisión de impresión de piezas grandes
 - **Color por filamento (F3):** el diálogo de Exportar, con formato 3MF, enseña «Filamentos:» con una muestra de color por cada cuerpo marcado (la paleta de fábrica de 8 como valor inicial); un clic abre el selector de color y «De fábrica» vuelve a la paleta. El 3MF escribe el color elegido en el material de cada cuerpo (`displaycolor`); el que no se toca sale igual que antes. Archivos: `ExportDialog.cpp/.hpp` (`filamentColors()`, `rebuildFilaments()`), `MainWindow.hpp` (`ExportJob::colors`, un color opcional por cuerpo) y `MainWindowView.cpp`, `Exchange.cpp/.hpp` (`defaultFilamentColor()`, la paleta). Los ajustes de impresión de Bambu/Orca quedan fuera. «Sin elegir» es un `std::optional` vacío (`ThreeMfPart::rgb`): el negro puro se guarda como negro.
 - **Revisión de impresión (I1):** `Printability.cpp` no revisaba paredes ni voladizos con más de 1 500 caras. Las paredes comparaban todas las caras con todas (cuadrático); ahora cada cara solo se compara con las de normal opuesta, repartidas por celdas de normal y ordenadas por distancia (casi lineal). Los voladizos se medían mallando todo el cuerpo; ahora las caras planas se miden sobre el sólido (normal y área exactas) y solo las curvas se mallan, y el informe dice qué caras son (`OverhangReport::faces`): el aviso de voladizo lleva «ver en la vista». La validez (`isValid`) se calculaba dos veces por cuerpo: ahora una. Topes nuevos: paredes hasta 20 000 caras, voladizos hasta 5 000; más allá, un aviso dice que no se revisó. Archivos: `Printability.cpp`, `Exchange.cpp/.hpp` (`analyzeOverhang`).

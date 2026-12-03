@@ -273,9 +273,11 @@ public:
     std::vector<sketch::Annotation> sketchAnnotations(const sketch::Sketch& sketch);
     double sketchGridStep() const;
 
-    // Arrastrar piezas (Fase 21): con el modo encendido, agarrar un cuerpo con el botón izquierdo y arrastrar no
-    // orbita la vista sino que avisa con bodyDragged (cuánto se arrastró sobre el plano de la pantalla, en mm); sobre
-    // el vacío, la vista se orbita como siempre. El filtro dice si ese cuerpo se puede arrastrar (los fijos, no).
+    // Arrastrar piezas (Fase 21): siempre activo, como en Fusion. Pulsar un cuerpo con el botón izquierdo y mover más
+    // de unos píxeles no orbita la vista sino que avisa con bodyDragged (cuánto se arrastró sobre el plano de la
+    // pantalla, en mm); un clic sin mover sigue seleccionando, y sobre el vacío la vista se orbita como siempre. El
+    // filtro dice si ese cuerpo se puede arrastrar (con una herramienta abierta o fijo, no: entonces se orbita y, si
+    // el cuerpo no se arrastra, sale bodyDragRefused la primera vez que se mueve el ratón).
     void setBodyDragEnabled(bool on);
     bool bodyDragEnabled() const;
     void setBodyDragFilter(std::function<bool(const std::string& key)> filter);
@@ -286,6 +288,8 @@ signals:
     void bodyDragStarted(const QString& key, const nuf::sketch::Vec3& grab);
     void bodyDragged(const QString& key, const nuf::sketch::Vec3& delta, bool snap);
     void bodyDragFinished(const QString& key, bool moved);
+    // Se intentó arrastrar el cuerpo «key» pero el filtro no lo deja (por ejemplo, está fijo).
+    void bodyDragRefused(const QString& key);
     // Texto breve para la barra de estado ("Cara seleccionada", "2 aristas"…).
     // Se está preparando en segundo plano el dibujo de un cuerpo pesado (una rosca): mientras tanto se
     // sigue viendo lo anterior.
