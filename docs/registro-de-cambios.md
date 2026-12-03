@@ -10,6 +10,16 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — G1 (arreglo tras la prueba manual): editar con su panel una operación de un generador la deja en su grupo
+En `integracion/mejoras`. La prueba manual vio que al reabrir una Caja con tapa después de cambiar a mano el ancho no salía el aviso.
+Causa: `FeatureTool::make()` (`src/app/src/FeatureTools.cpp`) construye la operación nueva desde cero y no copiaba `origin` (la marca de
+generador), así que la operación editada salía del grupo y `ReplaceRecipe::handEdited` no la veía. Ahora copia `origin` del original
+(mismo tipo). La prueba del núcleo de G1 editaba con `clone()`, que sí la conserva: por eso no lo vio. Paso de interfaz nuevo
+`InterfaceCheck_g1.cpp` (edita con el panel de verdad; falla sin el arreglo y pasa con él). Guía: VPR.10.
+Para volver atrás: quitar las 4 líneas de `origin` en `FeatureTool::make()` y el paso (archivo y su línea en `src/app/CMakeLists.txt`).
+
+---
+
 ## 2 dic. 2026 — PK10: cierre de la hoja de ruta tras las mejoras pequeñas (solo documentación)
 Rama `feature/pk10-docs`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
 - `hoja-de-ruta.md`: las casillas de cotas sin valor y de expresiones con cm (categoría P) se cierran como «No se hace»; M1 asimétrico, M3, U1, V3 y V4 pasan a «X — Más adelante»; se marcan como hechas E9, A6, A7, T2/AU4, F4, U3 y la cancelación de exportar, y como hechas en parte (con «Hecho … Pendiente de …») G1, G4, G5, F2, F3, I1, U4, AU4 y AU5; se corrigen los textos viejos (flecha del cable y del tamaño del texto, tecla `G`, reproducir de la timeline).

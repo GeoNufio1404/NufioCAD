@@ -40,6 +40,7 @@ add_executable(nuf_app
     src/InterfaceCheckExtras.hpp
     src/InterfaceCheck_ejemplo.cpp
     src/InterfaceCheck_flechas.cpp
+    src/InterfaceCheck_g1.cpp
     src/InterfaceCheck_pk2.cpp
     src/InterfaceCheck_pk4.cpp
     src/InterfaceCheck_pk7.cpp

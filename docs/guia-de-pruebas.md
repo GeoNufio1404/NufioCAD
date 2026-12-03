@@ -177,6 +177,7 @@ Código: **VPR**.
 | VPR.7 | En ese cuadro, Cancelar | No cambia nada y el formulario sigue abierto para seguir editando |
 | VPR.8 | Repite y esta vez Aceptar | El diseño se rehace con las respuestas del formulario; Ctrl+Z devuelve lo editado a mano |
 | VPR.9 | Genera otra Lightbox sin tocarla; Reabrir › Aceptar | No sale el cuadro: se rehace directamente |
+| VPR.10 | Herramientas › **Caja con tapa**; doble clic en «Caja: cuerpo» del historial, cambia el ancho y acepta; clic derecho › Reabrir «Caja con tapa»…, cambia algo y Aceptar | Sale el cuadro nombrando «Caja: cuerpo» (antes, editar con el panel sacaba la operación del grupo y no salía nada) |
 
 ### 1.6 Errores de geometría en lenguaje claro
 
