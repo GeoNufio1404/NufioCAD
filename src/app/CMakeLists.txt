@@ -39,11 +39,8 @@ add_executable(nuf_app
     src/InterfaceCheck.hpp
     src/InterfaceCheckExtras.hpp
     src/InterfaceCheck_ejemplo.cpp
-<<<<<<< HEAD
     src/InterfaceCheck_pk2.cpp
-=======
     src/InterfaceCheck_pk4.cpp
->>>>>>> feature/pk4-recuperacion
     src/GeneratorTool.cpp
     src/GeneratorTool.hpp
     src/SettingsDialog.cpp
