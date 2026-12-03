@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -66,12 +67,12 @@ void writeObj(const std::filesystem::path& path, const std::vector<Shape>& shape
 void writeStep(const std::filesystem::path& path, const std::vector<Shape>& shapes);
 
 // 3MF (el formato que leen Bambu Studio, Orca Slicer y PrusaSlicer): un objeto por cuerpo, con su nombre y un material de
-// color («Filamento 1»…) para repartir cada cuerpo en un filamento. «rgb» = 0xRRGGBB; con 0 se toma uno de la paleta
+// color («Filamento 1»…) para repartir cada cuerpo en un filamento. «rgb» = 0xRRGGBB; sin valor (nullopt) se toma uno de la paleta
 // según el orden del cuerpo. Los vértices se sueldan (la malla es indexada) y el archivo es un ZIP sin comprimir.
 struct ThreeMfPart {
     Shape shape;
     std::string name;
-    std::uint32_t rgb = 0;
+    std::optional<std::uint32_t> rgb;  // el negro (0) es un color válido
 };
 void writeThreeMf(const std::filesystem::path& path, const std::vector<ThreeMfPart>& parts, const MeshQuality& quality);
 // El color (0xRRGGBB) de fábrica del filamento que ocupa el lugar «index» (desde 0): el que lleva un cuerpo sin color elegido.

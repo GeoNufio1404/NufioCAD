@@ -111,7 +111,7 @@ ExportDialog::ExportDialog(const std::vector<document::Body>& bodies, const std:
     form->addRow(QString(), onePerBody_);
     form->addRow(QString(), onePerComponent_);
     // Colores de filamento (3MF): un botón de color por cuerpo marcado. Sin elegir, sale la paleta de fábrica.
-    chosenColors_.assign(bodies_.size(), 0);
+    chosenColors_.assign(bodies_.size(), std::nullopt);
     filaments_ = new QWidget(this);
     new QVBoxLayout(filaments_);
     filaments_->layout()->setContentsMargins(0, 0, 0, 0);
@@ -296,9 +296,9 @@ std::vector<std::size_t> ExportDialog::selected() const
     return result;
 }
 
-std::vector<std::uint32_t> ExportDialog::filamentColors() const
+std::vector<std::optional<std::uint32_t>> ExportDialog::filamentColors() const
 {
-    std::vector<std::uint32_t> colors(bodies_.size(), 0);
+    std::vector<std::optional<std::uint32_t>> colors(bodies_.size());
     if (format() == Format::ThreeMf && mode_ == Mode::Export) {
         colors = chosenColors_;
     }
@@ -327,7 +327,7 @@ void ExportDialog::rebuildFilaments()
     std::size_t position = 0;
     for (const std::size_t body : selected()) {
         const std::size_t paletteIndex = onePerBody() ? 0 : position++;
-        const std::uint32_t shown = chosenColors_[body] != 0 ? chosenColors_[body] : geometry::defaultFilamentColor(paletteIndex);
+        const std::uint32_t shown = chosenColors_[body].value_or(geometry::defaultFilamentColor(paletteIndex));
         auto* row = new QWidget(filaments_);
         auto* line = new QHBoxLayout(row);
         line->setContentsMargins(0, 0, 0, 0);
@@ -343,21 +343,19 @@ void ExportDialog::rebuildFilaments()
         connect(swatch, &QPushButton::clicked, this, [this, body, shown, name] {
             const QColor picked = QColorDialog::getColor(QColor::fromRgb(shown), this, QStringLiteral("Color del filamento de «%1»").arg(name));
             if (picked.isValid()) {
-                // El 0 significa «sin elegir»: el negro puro se guarda como casi negro (no se distingue).
-                const std::uint32_t rgb = picked.rgb() & 0xFFFFFFU;
-                chosenColors_[body] = rgb == 0 ? 0x010101U : rgb;
+                chosenColors_[body] = picked.rgb() & 0xFFFFFFU;  // el negro (0) también es un color elegido
                 rebuildFilaments();
             }
         });
         auto* label = new QLabel(name, row);
         line->addWidget(swatch);
         line->addWidget(label, 1);
-        if (chosenColors_[body] != 0) {
+        if (chosenColors_[body].has_value()) {
             auto* reset = new QPushButton(QStringLiteral("De fábrica"), row);
             reset->setFlat(true);
             reset->setToolTip(QStringLiteral("Vuelve al color de la paleta de fábrica"));
             connect(reset, &QPushButton::clicked, this, [this, body] {
-                chosenColors_[body] = 0;
+                chosenColors_[body].reset();
                 rebuildFilaments();
             });
             line->addWidget(reset);

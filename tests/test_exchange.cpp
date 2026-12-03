@@ -261,7 +261,7 @@ TEST_CASE("Escribir un STEP de muestra", "[.][sample]")
 TEST_CASE("3MF: un ZIP con un objeto por cuerpo, nombres, materiales y volumen fiel", "[exchange][3mf]")
 {
     const auto path = tempFile("dos.3mf");
-    writeThreeMf(path, {{extrudedRectangle(10, 20, 30), "Caja <1>", 0}, {cylinder(5, 8), "Tapa", 0x112233}}, MeshQuality::medium());
+    writeThreeMf(path, {{extrudedRectangle(10, 20, 30), "Caja <1>", std::nullopt}, {cylinder(5, 8), "Tapa", 0x112233}}, MeshQuality::medium());
     const std::string bytes = readAll(path);
     std::filesystem::remove(path);
 
@@ -369,7 +369,7 @@ TEST_CASE("3MF: sin elegir color cada cuerpo lleva el de la paleta de siempre", 
     const Shape box = extrudedRectangle(10, 10, 10);
     std::vector<ThreeMfPart> parts;
     for (int i = 0; i < 9; ++i) {
-        parts.push_back({box, "Cuerpo " + std::to_string(i + 1), 0});
+        parts.push_back({box, "Cuerpo " + std::to_string(i + 1), std::nullopt});
     }
     const std::vector<std::string> expected = {"#E0592AFF", "#2F80EDFF", "#27AE60FF", "#F2C94CFF", "#9B51E0FF",
                                                "#EB5757FF", "#56CCF2FF", "#4F4F4FFF", "#E0592AFF"};
@@ -388,11 +388,19 @@ TEST_CASE("3MF: sin elegir color cada cuerpo lleva el de la paleta de siempre", 
 TEST_CASE("3MF: los colores elegidos van a su filamento y los demás conservan la paleta", "[exchange][3mf][filamento]")
 {
     const Shape box = extrudedRectangle(10, 10, 10);
-    const std::vector<ThreeMfPart> parts = {{box, "A", 0x102030}, {box, "B", 0}, {box, "C", 0xFEDCBA}};
+    const std::vector<ThreeMfPart> parts = {{box, "A", 0x102030}, {box, "B", std::nullopt}, {box, "C", 0xFEDCBA}};
     const std::string xml = threeMfXml(parts);
     CHECK(materialColors(xml) == std::vector<std::string>{"#102030FF", "#2F80EDFF", "#FEDCBAFF"});
     // Cada objeto apunta a su material por el índice.
     CHECK(xml.find("pindex=\"2\" name=\"C\"") != std::string::npos);
+}
+
+TEST_CASE("3MF: el negro puro es un color elegido y dos cuerpos con el mismo nombre llevan cada uno el suyo", "[exchange][3mf][filamento]")
+{
+    const Shape box = extrudedRectangle(10, 10, 10);
+    const std::vector<ThreeMfPart> parts = {{box, "Pieza", 0x000000}, {box, "Pieza", 0xFF0000}, {box, "Pieza", std::nullopt}};
+    // El negro sale negro (no la paleta); el rojo, rojo; el que no eligió, la paleta de su lugar (el tercero).
+    CHECK(materialColors(threeMfXml(parts)) == std::vector<std::string>{"#000000FF", "#FF0000FF", "#27AE60FF"});
 }
 
 TEST_CASE("Voladizos: el informe dice qué caras son", "[exchange][overhang]")

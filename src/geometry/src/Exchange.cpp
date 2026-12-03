@@ -557,7 +557,7 @@ void writeThreeMf(const std::filesystem::path& path, const std::vector<ThreeMfPa
              "<model unit=\"millimeter\" xml:lang=\"es-ES\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n"
              " <metadata name=\"Application\">NufioCAD</metadata>\n <resources>\n  <basematerials id=\"1\">\n";
     for (std::size_t i = 0; i < used.size(); ++i) {
-        const std::uint32_t rgb = used[i]->rgb != 0 ? used[i]->rgb : defaultFilamentColor(i);
+        const std::uint32_t rgb = used[i]->rgb.value_or(defaultFilamentColor(i));
         char color[16];
         std::snprintf(color, sizeof color, "#%06XFF", rgb & 0xFFFFFFU);
         model << "   <base name=\"Filamento " << i + 1 << "\" displaycolor=\"" << color << "\"/>\n";
