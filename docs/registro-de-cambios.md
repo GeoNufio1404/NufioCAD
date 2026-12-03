@@ -10,6 +10,12 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK7: arrastrar piezas siempre activo, como en Fusion (A6)
+Rama `feature/pk7-arrastrar`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- **Arrastrar piezas ya no es un modo:** se quitan el botón «Arrastrar piezas», su entrada de menú y la tecla `G` (`MainWindowMenus.cpp`, `MainWindowView.cpp`, `MainWindow.hpp`). Pulsar un cuerpo y mover más de 3 píxeles lo arrastra (`Viewport::mousePressEvent/mouseMoveEvent/mouseReleaseEvent`); un clic sin mover sigue seleccionando (la pulsación se repite a OpenCASCADE al soltar); sobre el vacío, el botón derecho/central y con una herramienta o un sketch abiertos, todo sigue como antes (se orbita).
+- Un cuerpo fijo no se agarra (se orbita) y al mover avisa en la barra de estado (nueva señal `Viewport::bodyDragRefused`). El plano del arrastre sigue siendo el de la pantalla; `Ctrl` pega a la rejilla; con una unión solo se mueve como ella permite; cada arrastre es un paso de deshacer.
+- Paso de interfaz nuevo `InterfaceCheck_pk7.cpp`.
+
 ## 2 dic. 2026 — PK1: flecha del redondeo en aristas curvas y pasos de prueba de las flechas de Extruir, Revolución, Agujero y Unión
 - **Redondeo / chaflán de una arista curva:** `EdgeTool::dimensionArrow` ya no devuelve nada si la arista es una circunferencia o un arco (el borde de la tapa de un cilindro): la flecha sale del punto medio de la curva, perpendicular a su tangente y hacia el centro de la pieza, igual que en una arista recta. Una curva que no es círculo ni arco (elipse, spline) sigue sin flecha. La detección del punto y la tangente está en la función `edgeSpot` (sin tocar la geometría). Archivos: `src/app/src/FeatureToolsProfile.cpp`; `FeatureTools.hpp` (solo `friend struct InterfaceCheckSteps`, que obliga a compilar con `/limpio`).
 - **Pruebas de interfaz:** `src/app/src/InterfaceCheck_flechas.cpp` (nuevo, listado en `src/app/CMakeLists.txt`): «Flechas de Extruir, Revolución, Agujero y Unión» (cada medida visible tiene flecha o arco, la flecha tiene largo y no queda un cuadro numérico sin registrar; Extruir y Revolución con «Dos lados», Agujero simple, abocardado, avellanado y sobre una cara, Unión en cinco tipos) y «Redondeo: flecha del radio en el borde curvo de un cilindro».

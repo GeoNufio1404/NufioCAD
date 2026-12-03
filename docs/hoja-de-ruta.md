@@ -259,7 +259,7 @@ Rama `feature/pendientes-a-ensamblar` (23 nov. 2026, sin fusionar hasta la prueb
 - [~] **Resaltar en la vista los dos elementos elegidos 🔶:** Alinear y Unión llaman a `Viewport::showToolPicks` (caras y aristas de cuerpos distintos, en la capa de arriba) con lo elegido, también cuando aún no hay operación que previsualizar. **Sin confirmar a ojo:** las capturas del arnés no mostraron píxeles del resaltado (tampoco con `showToolFaces`, que ya existía); falta verlo a mano (MUL.20).
 - [ ] Pasador y ranura con ranuras curvas (A6); arrastrar libre las uniones plana y esférica (A7).
 - [ ] Enlaces de movimiento con una expresión (no solo razón entre uniones); revisión de interferencias barriendo el movimiento continuo (A8).
-- [ ] Arrastrar piezas: siempre activo como en Fusion (hoy es un modo) y plano de arrastre elegible (suelo o un plano) (A5).
+- [~] Arrastrar piezas: **siempre activo como en Fusion (hecho en PK7, 2 dic. 2026; sin modo ni tecla `G`)**. **Pendiente de A6:** plano de arrastre elegible (suelo o un plano); hoy es siempre el de la pantalla; probar a mano ASM.10 y ASM.10b.
 - [ ] `Ctrl+C`/`Ctrl+V` con el portapapeles del sistema (pegar en otro diseño) (A1).
 - [ ] Ajuste del movimiento a otros cuerpos (U8, mover/girar).
 - [ ] Gizmo: tamaño constante sin rehacerlo al hacer zoom (`Graphic3d_TransformPers`; hoy desaparece mientras se hace zoom y tarda ~230 ms en volver); gizmo también en Patrón, Espejo y Unión (U8, 8a).

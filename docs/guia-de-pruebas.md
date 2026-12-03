@@ -826,7 +826,8 @@ Código: **GEN**.
 | ASM.7 | Fija la pieza que iba a moverse y repite el alineado | Se mueve la otra pieza; con las dos fijas, error claro |
 | ASM.8 | **Unión** entre una placa y un bloque: prueba los tipos Giratoria, Deslizante, Cilíndrica, Plana y Esférica y cambia sus valores | Cada tipo deja mover solo lo suyo; con «Límite de giro» (0° a 90°) pedir 180° se queda en el tope y avisa en naranja |
 | ASM.9 | En la herramienta de una unión giratoria o deslizante: **▶ Animar** | La pieza se mueve sola entre los límites; al parar, vuelve a su valor |
-| ASM.10 | Enciende **Arrastrar piezas** (`G`) y arrastra un cuerpo suelto (con `Ctrl`, a la rejilla) | Una sombra azul lo sigue; al soltar queda guardado como una operación **Mover**; sobre el vacío la vista se orbita como siempre; una pieza fija no se agarra |
+| ASM.10 | Sin activar nada, pulsa un cuerpo suelto y arrastra (con `Ctrl`, a la rejilla) | Una sombra azul lo sigue; al soltar queda guardado como una operación **Mover** (un paso de deshacer); sobre el vacío la vista se orbita como siempre; una pieza fija no se agarra y lo dice |
+| ASM.10b | Clic sin mover sobre un cuerpo; clic derecho; con una herramienta o un sketch abiertos, arrastrar un cuerpo | El clic selecciona como siempre; el menú contextual sale; con la herramienta abierta no se arrastra (se orbita). Ya no existe el botón ni la tecla `G` de Arrastrar |
 | ASM.11 | Con una unión giratoria puesta, arrastra la pieza que coloca | Solo gira sobre su eje (en vivo, respetando los límites); al soltar, el ángulo queda en la propia unión; Ctrl+Z lo deshace |
 | ASM.12 | Con dos uniones giratorias: **Enlace de movimiento**: marca las dos, razón 1 y −2, y gira la posición o pulsa ▶ Animar | Las dos giran a la vez, la segunda al revés y al doble |
 | ASM.13 | **Interferencias…** con dos cuerpos que se pisan | La lista da la pareja y el volumen común; al elegir la fila se ve en rojo en la vista |
