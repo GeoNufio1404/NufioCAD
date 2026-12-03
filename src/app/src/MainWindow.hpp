@@ -146,6 +146,8 @@ private:
         QString path;
         std::vector<geometry::Shape> shapes;
         std::vector<std::string> names;  // el nombre de cada cuerpo (el 3MF los guarda)
+        // El color de filamento elegido para cada cuerpo (3MF); vacío o sin valor = el de la paleta de fábrica.
+        std::vector<std::optional<std::uint32_t>> colors;
     };
     void startExport(std::vector<ExportJob> jobs, ExportDialog::Format format, geometry::MeshQuality quality);
     void connectReviewHighlight(ExportDialog& dialog, const std::vector<document::Body>& bodies);
