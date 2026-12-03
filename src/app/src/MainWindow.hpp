@@ -57,6 +57,7 @@ class BusySpinner;
 class FeatureTool;
 class StatusBanner;
 class InterfaceCheck;
+class DocumentLock;
 class Recovery;
 class Ribbon;
 class StartScreen;
@@ -321,6 +322,9 @@ private:
     QAction* reimportAction_ = nullptr;
     QMenu* recentMenu_ = nullptr;
     std::unique_ptr<Recovery> recovery_;
+    // PK4: bloqueo del documento abierto, para avisar si otra ventana lo abre (AU5).
+    std::unique_ptr<DocumentLock> docLock_;
+    bool readOnly_ = false;  // PK4: abierto en solo lectura (otra ventana lo tiene): sin ruta, Guardar pide otro nombre
     StartScreen* startScreen_ = nullptr;
     bool recentsOpen_ = false;  // el panel de recientes (Archivo › Recientes…) está a la vista
 

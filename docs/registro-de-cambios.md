@@ -10,6 +10,17 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Varias copias de recuperación y aviso de archivo ya abierto (2 dic. 2026, rama `feature/pk4-recuperacion`)
+
+- **F4:** `offerRecovery` ofrecía solo la copia huérfana más reciente. Ahora, al «Descartar», borra solo esa y ofrece la siguiente (el aviso dice cuántas más antiguas hay); «Restaurar» y «×» no tocan las demás. Archivos: `MainWindowFiles.cpp`.
+- **AU5:** nueva clase `DocumentLock` (`Recovery.hpp/.cpp`): un `QLockFile` por documento en `AppData/bloqueos/doc-<hash de la ruta>.lock` (nada junto al archivo del usuario). Al abrir un `.nuf` que otra ventana o instancia tiene abierto, `openPath` avisa y ofrece «Abrir en solo lectura» (el diseño queda sin ruta: «Guardar» pide otro nombre) o «Cancelar». El bloqueo se suelta al abrir otro, crear uno nuevo y al cerrar; «Guardar como» lo mueve al archivo nuevo. Un bloqueo de un proceso que murió se recupera solo (sin caducidad por edad). Si la carpeta de datos no se puede escribir, se abre normal. `MainWindow.hpp`: un miembro (`// PK4`).
+- **Guardar (vuelta 2):** `writeTo` comprueba el bloqueo del destino antes de escribir; si otra ventana lo tiene, avisa y no escribe. Una copia restaurada toma el bloqueo de su ruta de origen (si está ocupada, queda como solo lectura). El título muestra «(solo lectura)» (cambio mínimo en `MainWindow::updateTitle`, fuera de la lista de archivos del encargo).
+- **Límite:** la clave del bloqueo es la ruta canónica en minúsculas: no distingue enlaces duros ni la misma carpeta vista como unidad de red/UNC y como ruta local, ni protege entre equipos.
+- **Prueba:** pasos de interfaz en `InterfaceCheck_pk4.cpp`.
+- **Volver atrás:** revertir la fusión de `feature/pk4-recuperacion`.
+
+---
+
 ## 2 dic. 2026 — PK2: flechas del Par de engranajes, interlineado en % y clips con holgura y chaflán
 - **Flechas del Par (E9):** el juego tiene flecha (a lo largo de la línea de ejes, desde el eje de la rueda 2 sin juego) y los ángulos de presión y de hélice tienen arco, con el mismo dibujo que la herramienta Engranaje. Nueva interfaz en `Generators.hpp`: `Generator::arcs()` (`ArcSpec`: eje, dirección de salida, centro y radio del arco); `GeneratorTool::dimensionArc` lo dibuja. Archivos: `src/document/src/Generators.cpp` (`GearPair::arrows`, `GearPair::arcs`), `src/app/src/GeneratorTool.cpp/.hpp`; paso nuevo de la prueba de interfaz en `src/app/src/InterfaceCheck_pk2.cpp`.
 - **Interlineado en % (G5):** el Letrero pregunta «Interlineado (%)» (`interlinea_pct`, 50 – 300, 100 de fábrica; 100 % = 1,2 veces el tamaño del texto). Los diseños viejos traen `interlinea` en mm y siguen dando lo mismo (`lineSpacingMm`). Un diseño nuevo parte de 100 %: con el texto de 20 mm de fábrica son 24 mm de base a base, igual que antes (1,1 × 20 + 2); con otros tamaños la separación de fábrica cambia un poco (ahora es proporcional).

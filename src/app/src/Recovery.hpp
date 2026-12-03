@@ -46,6 +46,8 @@ public:
     // Copias de sesiones que ya no existen, la más reciente primero.
     static std::vector<Orphan> orphans();
     static void remove(const Orphan& orphan);
+    // Espera a que termine la escritura en curso (para pruebas, que necesitan la copia ya en disco).
+    void finishWritingForTest() { finishWriting(); }
 
 private:
     void finishWriting();
@@ -54,6 +56,31 @@ private:
     std::unique_ptr<QLockFile> lock_;
     std::thread writer_;
     std::atomic<bool> writing_{false};
+};
+
+// Bloqueo de un documento abierto (AU5): avisa a otra ventana o instancia de NufioCAD de que este archivo ya está en
+// uso. Vive en la carpeta de datos de la aplicación (nunca junto al archivo del usuario), un archivo por documento
+// con el PID de quien lo tiene. Si ese proceso muere sin soltarlo, el siguiente que lo pida lo recupera solo.
+class DocumentLock {
+public:
+    struct Result {
+        std::unique_ptr<DocumentLock> lock;  // el bloqueo tomado; nulo si no se pudo
+        bool busy = false;                   // true: otra ventana tiene el documento (nulo y «busy» = avisar)
+    };
+
+    // Intenta tomar el bloqueo de `path`. Si no se puede escribir la carpeta de datos o falla por otra razón, devuelve
+    // nulo y «busy» falso: el documento se abre normal, sin bloqueo.
+    static Result acquire(const std::filesystem::path& path);
+    // Ruta del archivo de bloqueo que le toca a un documento (para pruebas).
+    static QString lockFileFor(const std::filesystem::path& path);
+
+    bool isFor(const std::filesystem::path& path) const;
+
+private:
+    DocumentLock() = default;
+
+    QString key_;
+    std::unique_ptr<QLockFile> file_;
 };
 
 } // namespace nuf::app

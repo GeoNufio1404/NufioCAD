@@ -1198,6 +1198,21 @@ Fase 13, F6. Mismos archivos que antes, con menos memoria.
 | FLU.29 | Exporta a STL, OBJ y STEP una pieza con muchas curvas (un engranaje de 100 dientes helicoidal) en calidad **Alta**, mirando el uso de memoria en el Administrador de tareas | La exportación termina bien; los archivos abren en tu slicer, **cerrados, en mm y con el mismo aspecto que antes**; la memoria sube menos que antes |
 | FLU.30 | Abre Exportar, elige calidad Alta con varios cuerpos y mira «Unos N triángulos» | El número sale igual que antes (misma cuenta) y el diálogo no se queda sin responder |
 
+### 5.10 Recuperación con varias copias y archivo ya abierto (`REC`)
+
+| ID | Qué hacer | Qué debería pasar |
+|---|---|---|
+| REC.1 | Con dos ventanas abiertas con trabajo sin guardar y distintos nombres, mata los dos procesos y abre NufioCAD | El aviso ofrece la copia más reciente y dice «Hay 1 copia más antigua» |
+| REC.2 | Pulsa «Descartar» | Se borra solo esa copia y aparece el aviso de la otra; no se pierde ninguna |
+| REC.3 | Con dos copias, pulsa «Restaurar», cierra sin guardar y reabre | La restaurada se abrió; la otra sigue ofreciéndose en la siguiente ejecución |
+| REC.4 | Abre `x.nuf` en una ventana; abre otra instancia de NufioCAD y abre el mismo `x.nuf` | Avisa «“x.nuf” ya está abierto en otra ventana de NufioCAD» con «Abrir en solo lectura» y «Cancelar» |
+| REC.5 | En REC.4 elige «Abrir en solo lectura» y pulsa Guardar | Se abre el diseño; Guardar pide un nombre nuevo (no pisa `x.nuf`) |
+| REC.6 | Cierra la primera ventana y abre `x.nuf` desde la otra | Abre normal, sin aviso (el bloqueo se soltó) |
+| REC.7 | Abre `x.nuf`, mata el proceso desde el Administrador de tareas y abre `x.nuf` de nuevo | Abre normal, sin aviso (el bloqueo de un proceso muerto se recupera solo) |
+| REC.9 | Abre `x.nuf` en solo lectura (REC.5), mira el título; luego Guardar y elige el nombre `x.nuf` del archivo abierto en la otra ventana | El título dice «x (solo lectura)». Avisa «está abierto en otra ventana de NufioCAD: guarda con otro nombre o ciérralo allí» y no escribe |
+| REC.10 | Restaura una copia cuyo original está abierto en otra ventana | Queda sin ruta y con «(solo lectura)» en el título; Guardar pide nombre |
+| REC.8 | Abre `x.nuf` y, sin cerrarlo, usa Archivo › Nuevo; luego abre `x.nuf` en otra instancia | Abre normal: Nuevo soltó el bloqueo |
+
 ### 5.2 Letrero con fuentes decorativas
 
 1. Generadores → Letrero o llavero, texto «Nufio», fuente **Ravie** (o Jokerman, Curlz, etc.).
