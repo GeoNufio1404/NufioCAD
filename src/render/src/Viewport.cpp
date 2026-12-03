@@ -592,6 +592,8 @@ void Viewport::setBodyDragEnabled(bool on)
     impl_->bodyDragEnabled = on;
     if (!on) {
         impl_->bodyDragging = false;
+        impl_->bodyPressed = false;
+        impl_->bodyRefused = false;
     }
 }
 
@@ -608,7 +610,7 @@ Qt::MouseButtons Viewport::navigationButtons(Qt::MouseButtons buttons) const
         return buttons;
     }
     if (((impl_->sketchToolActive || impl_->sketchDragging) && isSketching()) || impl_->handleDragging ||
-        impl_->gizmoActive >= 0 || impl_->bodyDragging) {
+        impl_->gizmoActive >= 0 || impl_->bodyDragging || impl_->bodyPressed) {
         buttons &= ~Qt::MouseButtons(Qt::LeftButton);
     }
     return buttons;
@@ -725,6 +727,10 @@ void Viewport::mousePressEvent(QMouseEvent* event)
     const qreal ratio = devicePixelRatioF();
     const Vec2i point(int(event->position().x() * ratio), int(event->position().y() * ratio));
     const bool navigating = impl_->navMode != NavigationMode::Default;
+    if (event->button() == Qt::LeftButton) {
+        impl_->bodyPressed = false;
+        impl_->bodyRefused = false;
+    }
     if (event->button() == Qt::LeftButton && !navigating && !isSketching() && impl_->gizmoKind != GizmoKind::None) {
         // ¿Se agarra una flecha o un anillo?
         impl_->context->MoveTo(point.x(), point.y(), impl_->view, false);
@@ -743,17 +749,19 @@ void Viewport::mousePressEvent(QMouseEvent* event)
         impl_->context->MoveTo(point.x(), point.y(), impl_->view, false);
         if (impl_->context->HasDetected()) {
             if (const auto* body = impl_->bodyOf(impl_->context->DetectedInteractive())) {
+                impl_->dragKey = body->key;
+                impl_->dragPress = event->position();
+                impl_->dragPressPoint = point;
+                impl_->dragMoved = false;
                 if (!impl_->bodyDragFilter || impl_->bodyDragFilter(body->key)) {
                     double vx = 0, vy = 0, vz = 0;
                     impl_->view->Proj(vx, vy, vz);
                     impl_->dragNormal = gp_Dir(vx, vy, vz);
                     impl_->dragGrab = impl_->context->MainSelector()->PickedPoint(1);
-                    impl_->dragKey = body->key;
-                    impl_->dragPress = event->position();
-                    impl_->dragMoved = false;
-                    impl_->bodyDragging = true;
-                    emit bodyDragStarted(QString::fromStdString(body->key),
-                                         {impl_->dragGrab.X(), impl_->dragGrab.Y(), impl_->dragGrab.Z()});
+                    // Hasta que el ratón se mueva no se sabe si es un clic (selecciona) o un arrastre.
+                    impl_->bodyPressed = true;
+                } else {
+                    impl_->bodyRefused = true;
                 }
             }
         }
@@ -789,8 +797,19 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
 {
     const qreal ratio = devicePixelRatioF();
     const Vec2i point(int(event->position().x() * ratio), int(event->position().y() * ratio));
-    if (event->button() == Qt::LeftButton && impl_->bodyDragging) {
+    if (event->button() == Qt::LeftButton && (impl_->bodyPressed || impl_->bodyRefused) && !impl_->bodyDragging) {
+        // Un clic sin mover (o sobre un cuerpo que no se arrastra): selecciona como siempre. OpenCASCADE no vio la
+        // pulsación (se le quitó para que no orbite), así que se le repite entera aquí.
+        const bool replay = impl_->bodyPressed;
+        impl_->bodyPressed = false;
+        impl_->bodyRefused = false;
+        if (replay) {
+            impl_->UpdateMouseButtons(impl_->dragPressPoint, toOcctButtons(Qt::LeftButton),
+                                      toOcctModifiers(event->modifiers()), false);
+        }
+    } else if (event->button() == Qt::LeftButton && impl_->bodyDragging) {
         impl_->bodyDragging = false;
+        impl_->bodyPressed = false;
         emit bodyDragFinished(QString::fromStdString(impl_->dragKey), impl_->dragMoved);
     } else if (event->button() == Qt::LeftButton && impl_->gizmoActive >= 0) {
         flushGizmoDrag();  // lo último que se movió llega antes de soltar
@@ -894,9 +913,27 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
         }
         return;
     }
-    if (impl_->bodyDragging) {
-        if ((event->position() - impl_->dragPress).manhattanLength() > 3.0) {
+    if (impl_->bodyRefused && (event->buttons() & Qt::LeftButton) &&
+        (event->position() - impl_->dragPress).manhattanLength() > 3.0) {
+        impl_->bodyRefused = false;
+        emit bodyDragRefused(QString::fromStdString(impl_->dragKey));
+    }
+    if (impl_->bodyPressed || impl_->bodyDragging) {
+        if (!(event->buttons() & Qt::LeftButton)) {
+            // El botón se soltó fuera del visor y no llegó el aviso: se cierra lo que hubiera.
+            impl_->bodyPressed = false;
+            if (impl_->bodyDragging) {
+                impl_->bodyDragging = false;
+                emit bodyDragFinished(QString::fromStdString(impl_->dragKey), impl_->dragMoved);
+            }
+            return;
+        }
+        if (!impl_->dragMoved && (event->position() - impl_->dragPress).manhattanLength() > 3.0) {
             impl_->dragMoved = true;
+            impl_->bodyDragging = true;
+            impl_->bodyPressed = false;
+            emit bodyDragStarted(QString::fromStdString(impl_->dragKey),
+                                 {impl_->dragGrab.X(), impl_->dragGrab.Y(), impl_->dragGrab.Z()});
         }
         if (impl_->dragMoved) {
             if (const auto hit = impl_->dragPlanePoint(point)) {
