@@ -635,7 +635,7 @@ std::optional<gp_Pnt> Viewport::Impl::horizontalPoint(const Vec2i& pixel) const
 }
 
 // El desplazamiento total del arrastre según el modo; nada si no se puede medir con este píxel.
-std::optional<gp_Vec> Viewport::Impl::bodyDragDelta(const Vec2i& pixel, bool shift)
+std::optional<gp_Vec> Viewport::Impl::bodyDragDelta(const Vec2i& pixel, bool shift, bool alt)
 {
     if (dragMotion == Viewport::BodyDragMotion::Screen) {
         const auto hit = dragPlanePoint(pixel);
@@ -644,7 +644,11 @@ std::optional<gp_Vec> Viewport::Impl::bodyDragDelta(const Vec2i& pixel, bool shi
         }
         return gp_Vec(dragGrab, *hit);
     }
-    const bool vertical = dragMotion == Viewport::BodyDragMotion::GroundOrShiftVertical && shift;
+    const bool vertical = (dragMotion == Viewport::BodyDragMotion::GroundOrShiftVertical && (shift || alt)) ||
+                          (dragMotion == Viewport::BodyDragMotion::GroundOrAltVertical && alt);
+    if (alt && dragMotion != Viewport::BodyDragMotion::Ground) {
+        dragUsedAlt = true;
+    }
     if (!dragAnchored || vertical != dragVertical) {
         // Se ancla de nuevo en el punto de ahora, con lo ya arrastrado como base: sin saltos al cambiar de modo.
         const Vec2i anchor = dragAnchored ? pixel : dragPressPoint;  // el primero, desde donde se pulsó
@@ -835,6 +839,7 @@ void Viewport::mousePressEvent(QMouseEvent* event)
         if (impl_->context->HasDetected()) {
             if (const auto* body = impl_->bodyOf(impl_->context->DetectedInteractive())) {
                 impl_->dragKey = body->key;
+                impl_->dragUsedAlt = false;
                 impl_->dragPress = event->position();
                 impl_->dragPressPoint = point;
                 impl_->dragMoved = false;
@@ -1024,7 +1029,8 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
                                  {impl_->dragGrab.X(), impl_->dragGrab.Y(), impl_->dragGrab.Z()});
         }
         if (impl_->dragMoved) {
-            if (const auto delta = impl_->bodyDragDelta(point, bool(event->modifiers() & Qt::ShiftModifier))) {
+            if (const auto delta = impl_->bodyDragDelta(point, bool(event->modifiers() & Qt::ShiftModifier),
+                                                        bool(event->modifiers() & Qt::AltModifier))) {
                 emit bodyDragged(QString::fromStdString(impl_->dragKey), {delta->X(), delta->Y(), delta->Z()},
                                  bool(event->modifiers() & Qt::ControlModifier));
             }
@@ -1068,6 +1074,17 @@ void Viewport::keyPressEvent(QKeyEvent* event)
         return;
     }
     QOpenGLWidget::keyPressEvent(event);
+}
+
+void Viewport::keyReleaseEvent(QKeyEvent* event)
+{
+    // Soltar Alt tras subir o bajar una pieza con él no debe activar la barra de menús de Windows: el evento se queda aquí.
+    if (event->key() == Qt::Key_Alt && impl_->dragUsedAlt) {
+        impl_->dragUsedAlt = false;
+        event->accept();
+        return;
+    }
+    QOpenGLWidget::keyReleaseEvent(event);
 }
 
 void Viewport::resetNavigationInput()

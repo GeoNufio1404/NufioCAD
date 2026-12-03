@@ -380,7 +380,7 @@ void MainWindow::groupBodies(const std::vector<std::string>& keys)
 
 // --- Arrastrar piezas (A5 y A7) ------------------------------------------------------------------
 // Siempre activo, como en Fusion (A6): pulsar un cuerpo y mover más de unos píxeles lo arrastra solo en X e Y (con
-// «Dejar caer» su base queda en z = 0; sin él conserva la altura y Mayús mantenido lo mueve solo en Z); con Ctrl, pegado a la rejilla; un clic sin mover selecciona; con un sketch o una herramienta abiertos no
+// «Dejar caer» su base queda en z = 0; sin él conserva la altura; Alt o Mayús mantenidos lo mueven solo en Z, y con «Dejar caer» solo Alt); con Ctrl, pegado a la rejilla; un clic sin mover selecciona; con un sketch o una herramienta abiertos no
 // se arrastra; al soltar queda guardado como una operación Mover. Si el cuerpo está colocado por una
 // unión, el arrastre solo deja moverse como la unión permite: una giratoria gira, una deslizante desliza (y los
 // límites de la unión mandan); al soltar queda guardado el nuevo ángulo o desplazamiento en la propia unión.
@@ -478,7 +478,9 @@ void MainWindow::beginBodyDrag(const std::string& key, const sketch::Vec3& grab)
             drag->dropZ = -lowest;
         }
         drag->translation = {0.0, 0.0, drag->dropZ};
-        viewport_->setBodyDragMotion(dropToPlane_ ? render::Viewport::BodyDragMotion::Ground
+        // Alt (al pulsar o durante el arrastre) sube y baja en los dos casos; con «Dejar caer» encendido no se vuelve a
+        // dejar caer: la pieza queda a la altura elegida, medida desde su posición ya caída.
+        viewport_->setBodyDragMotion(dropToPlane_ ? render::Viewport::BodyDragMotion::GroundOrAltVertical
                                                   : render::Viewport::BodyDragMotion::GroundOrShiftVertical,
                                      drag->dropZ);
         viewport_->showGhost(shapes);
@@ -491,10 +493,10 @@ void MainWindow::beginBodyDrag(const std::string& key, const sketch::Vec3& grab)
     bodyDrag_ = std::move(drag);
     QString message = QStringLiteral("Arrastrando: Ctrl pega a la rejilla; los fijos no se mueven; con una unión solo se mueve como ella permite");
     if (dropping) {
-        message = landing ? QStringLiteral("La pieza baja al plano XY al arrastrarla (Dejar caer, en el menú Vista); Ctrl pega a la rejilla; para cambiar la altura apaga Dejar caer")
-                          : QStringLiteral("Arrastrando sobre el plano XY (Dejar caer); Ctrl pega a la rejilla; para cambiar la altura apaga Dejar caer en el menú Vista");
+        message = landing ? QStringLiteral("La pieza baja al plano XY al arrastrarla (Dejar caer, en el menú Vista); mantén Alt: solo altura; Ctrl pega a la rejilla")
+                          : QStringLiteral("Arrastrando sobre el plano XY (Dejar caer); mantén Alt: solo altura; Ctrl pega a la rejilla");
     } else if (!bodyDrag_->joint) {
-        message = QStringLiteral("Arrastrando en X e Y conservando la altura: mantén Mayús para subir o bajar; Ctrl pega a la rejilla");
+        message = QStringLiteral("Arrastrando en X e Y conservando la altura: mantén Alt (o Mayús): solo altura; Ctrl pega a la rejilla");
     }
     statusBar()->showMessage(message, 6000);
 }

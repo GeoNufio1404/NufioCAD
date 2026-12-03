@@ -228,7 +228,8 @@ public:
     gp_Pnt dragAnchorHit;               // X/Y: dónde cortó el rayo al anclar
     Vec2i dragAnchorPixel;              // Z: el píxel al anclar
     gp_Vec dragLast;                    // lo último emitido
-    std::optional<gp_Vec> bodyDragDelta(const Vec2i& pixel, bool shift);
+    std::optional<gp_Vec> bodyDragDelta(const Vec2i& pixel, bool shift, bool alt);
+    bool dragUsedAlt = false;           // un arrastre usó Alt: al soltarlo no debe abrirse el menú de Windows
     std::optional<gp_Pnt> groundPoint(const Vec2i& pixel) const;
     std::optional<gp_Pnt> horizontalPoint(const Vec2i& pixel) const;
     int gizmoActive = -1;  // el eje que se está arrastrando
