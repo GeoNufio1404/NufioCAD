@@ -981,9 +981,7 @@ void MainWindow::finishTool(bool accepted)
                         list += QStringLiteral(" y %1 más").arg(edited.size() - kShown);
                     }
                     QMessageBox box(QMessageBox::Warning, QStringLiteral("Rehacer «%1»").arg(QString::fromStdString(generator->generator().title())),
-                                    QStringLiteral("Rehacer «%1» descartará los cambios hechos a mano en: %2.
-
-¿Continuar?")
+                                    QStringLiteral("Rehacer «%1» descartará los cambios hechos a mano en: %2.\n\n¿Continuar?")
                                         .arg(QString::fromStdString(generator->generator().title()), list),
                                     QMessageBox::NoButton, this);
                     box.addButton(QStringLiteral("Aceptar"), QMessageBox::AcceptRole);
