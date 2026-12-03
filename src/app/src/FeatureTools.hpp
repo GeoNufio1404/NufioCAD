@@ -207,6 +207,7 @@ protected:
 
 private:
     friend class InterfaceCheck;  // la prueba de interfaz recorre los campos y sus flechas
+    friend struct InterfaceCheckSteps;  // los pasos extra (InterfaceCheck_*.cpp) también
     std::vector<std::pair<std::string, QDoubleSpinBox*>> fields_;
     std::vector<std::pair<std::string, QDoubleSpinBox*>> arrowBoxes_;  // los que tienen flecha
     std::string focusedKey_;                                           // la medida que se edita ahora

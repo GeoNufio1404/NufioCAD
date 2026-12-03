@@ -39,6 +39,7 @@ add_executable(nuf_app
     src/InterfaceCheck.hpp
     src/InterfaceCheckExtras.hpp
     src/InterfaceCheck_ejemplo.cpp
+    src/InterfaceCheck_flechas.cpp
     src/InterfaceCheck_pk2.cpp
     src/InterfaceCheck_pk4.cpp
     src/GeneratorTool.cpp
