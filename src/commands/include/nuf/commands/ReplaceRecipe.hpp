@@ -23,6 +23,13 @@ public:
     // Por qué no se puede aplicar (nada que rehacer, o algo de fuera depende de lo que cambia); vacío si se puede.
     static std::string problem(const document::Document& doc, document::FeatureId lead, const document::Recipe& recipe);
 
+    // Qué se perdería al rehacer lo que sacó el generador «lead»: los nombres de las operaciones del grupo (y de los
+    // parámetros de la receta, como «parámetro x») que el usuario cambió a mano desde que se generaron. Se compara cada
+    // operación con la que daría la receta con las respuestas guardadas (sin recalcular geometría): números, expresiones
+    // y, en los sketches, curvas y cotas. Vacío si nada se tocó (o si no se puede saber). No detecta cambios en opciones
+    // sin número (dirección, tipo de operación…).
+    static std::vector<std::string> handEdited(const document::Document& doc, document::FeatureId lead);
+
     void execute(document::Document& doc) override;
     void undo(document::Document& doc) override;
     std::string label() const override { return "Cambiar " + title_; }

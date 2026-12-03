@@ -10,6 +10,12 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — G1: avisar antes de perder lo editado a mano al reabrir un generador
+- Al aceptar un generador reabierto (clic derecho › «Reabrir «…»…»), si alguna operación del grupo (o un parámetro de la receta) se cambió a mano desde que se generó, sale un cuadro «Rehacer «…» descartará los cambios hechos a mano en: … ¿Continuar?» con Aceptar y Cancelar (hasta 5 nombres y «y N más»). Cancelar no cambia nada y el formulario sigue abierto; Aceptar rehace como antes (y se deshace igual). Sin cambios a mano no sale el cuadro.
+- Detección (`ReplaceRecipe::handEdited`): compara cada operación con la que daría la receta con las respuestas guardadas, sin recalcular geometría: números sin expresión, expresiones, dependencias y, en los sketches, curvas y cotas. No detecta cambios en opciones sin número (dirección, tipo de operación…). Archivos: `src/commands/src/ReplaceRecipe.cpp` y su `.hpp`, `src/app/src/MainWindow.cpp` (`finishTool`); pruebas en `tests/test_edge_ops.cpp` y `tests/test_generators_audit.cpp` (`[reopen]`). Para volver atrás: revertir el commit.
+
+---
+
 ## Varias copias de recuperación y aviso de archivo ya abierto (2 dic. 2026, rama `feature/pk4-recuperacion`)
 
 - **F4:** `offerRecovery` ofrecía solo la copia huérfana más reciente. Ahora, al «Descartar», borra solo esa y ofrece la siguiente (el aviso dice cuántas más antiguas hay); «Restaurar» y «×» no tocan las demás. Archivos: `MainWindowFiles.cpp`.

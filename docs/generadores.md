@@ -424,11 +424,15 @@ Un generador es una clase (`document::Generator`, en `src/document/src/Generator
 un componente. Se registra en `generators()` y aparece solo en la cinta y en el menú. Las pruebas están en
 `tests/test_edge_ops.cpp` (`[generator]`).
 
+## Reabrir un generador
+
+Al aceptar un generador reabierto, si el usuario había editado a mano alguna operación del grupo (o un parámetro de la receta), sale un cuadro con Aceptar y Cancelar que lista lo que se perdería (`ReplaceRecipe::handEdited`: compara con la receta de las respuestas guardadas; no detecta opciones sin número). Cancelar deja el formulario abierto.
+
 ## Pendiente
 
 Lo que queda de los generadores está en la hoja de ruta, «[Pendientes por categoría](hoja-de-ruta.md#pendientes-por-categoría)»
 (categorías G — Generadores y E — Engranajes). Lo más cercano: poner tu SVG sobre la cara central de la Lightbox (relieve o
-corte), avisar antes de perder lo editado a mano al reabrir un generador, y la Caja con tapa redonda con bisagra y clips.
+corte) y la Caja con tapa redonda con bisagra y clips.
 
 ## Tornillo sin fin y rueda
 

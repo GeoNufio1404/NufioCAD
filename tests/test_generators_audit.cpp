@@ -2,6 +2,8 @@
 // (un «No corta ningún cuerpo» es una pieza mal construida aunque el programa siga), y los cuerpos que salen tienen que
 // ser sólidos válidos. Las pruebas ocultas «[.audit]» y «[.audit3]» además miden tiempos y prueban medidas distintas.
 
+#include <nuf/commands/AddRecipe.hpp>
+#include <nuf/commands/ReplaceRecipe.hpp>
 #include <nuf/document/Document.hpp>
 #include <nuf/document/Features.hpp>
 #include <nuf/document/Generators.hpp>
@@ -202,6 +204,24 @@ TEST_CASE("Todos los generadores, con cada opción, salen sin errores ni adverte
             }
             INFO(c.label);
             CHECK(all == "");
+        }
+    }
+    document::setTextOutliner({});
+}
+
+TEST_CASE("Reabrir cualquier generador sin tocarlo no avisa de cambios a mano (sin falsos positivos)", "[generator][reopen]")
+{
+    document::setTextOutliner(squareLetters);
+    for (const document::Generator* generator : document::generators()) {
+        for (const Case& c : choiceCases(*generator)) {
+            document::Recipe recipe = c.generator->make(c.values, "");
+            recipe.origin = {c.generator->id(), "", document::encodeValues(c.values), 0};
+            document::Document doc;
+            commands::AddRecipe add(std::move(recipe), c.generator->title());
+            add.execute(doc);
+            const document::FeatureId lead = doc.feature(0).origin.lead;
+            INFO(c.label);
+            CHECK(commands::ReplaceRecipe::handEdited(doc, lead).empty());
         }
     }
     document::setTextOutliner({});
