@@ -13,8 +13,10 @@
 #include <array>
 #include <cmath>
 #include <locale>
+#include <map>
 #include <optional>
 #include <sstream>
+#include <utility>
 
 namespace nuf::geometry {
 
@@ -59,27 +61,66 @@ double thinnestWall(const Shape& shape, double below, std::vector<int>* wallFace
             faces.push_back({plane->normal, dot(plane->normal, plane->origin), shape.faceBounds(i), i});
         }
     }
-    double thinnest = 0.0;
+    // En vez de comparar todas las caras con todas (cuadrático: con 20 000 caras eran minutos), cada cara solo se compara con
+    // las que miran justo al lado contrario y quedan detrás a menos de «below»: las caras se reparten en celdas por la
+    // dirección de su normal y, dentro de cada celda, se ordenan por su distancia al origen (offset) para buscar ese tramo.
+    // Una celda mide 0,05 y «paralelas y opuestas» admite una diferencia de 0,0142 entre normales: basta mirar la celda
+    // opuesta y sus vecinas.
+    constexpr double kCell = 0.05;
+    using Cell = std::array<int, 3>;
+    const auto cellOf = [&](const sketch::Vec3& n, int dx, int dy, int dz) {
+        return Cell{int(std::floor(n.x / kCell)) + dx, int(std::floor(n.y / kCell)) + dy, int(std::floor(n.z / kCell)) + dz};
+    };
+    std::map<Cell, std::vector<std::size_t>> cells;
     for (std::size_t i = 0; i < faces.size(); ++i) {
-        for (std::size_t j = i + 1; j < faces.size(); ++j) {
-            if (dot(faces[i].normal, faces[j].normal) > -0.9999) {
-                continue;  // no son paralelas y opuestas
-            }
-            // Con nj = -ni, la cara j queda detrás de la i (lado del material) a offset_i + offset_j.
-            const double thickness = faces[i].offset + faces[j].offset;
-            if (thickness <= 1e-6 || thickness >= below) {
-                continue;
-            }
-            if (!overlap(faces[i].box, faces[j].box, thickness + 1e-3)) {
-                continue;
-            }
-            if (thinnest == 0.0 || thickness < thinnest) {
-                thinnest = thickness;
-                if (wallFaces != nullptr) {
-                    *wallFaces = {faces[i].index, faces[j].index};
+        cells[cellOf(faces[i].normal, 0, 0, 0)].push_back(i);
+    }
+    for (auto& [cell, members] : cells) {
+        std::ranges::sort(members, [&](std::size_t a, std::size_t b) { return faces[a].offset < faces[b].offset; });
+    }
+    // Entre varias paredes igual de finas gana la primera (la de menor par de posiciones), como cuando se recorrían todos los pares.
+    double thinnest = 0.0;
+    std::size_t bestFirst = 0, bestSecond = 0;
+    for (std::size_t i = 0; i < faces.size(); ++i) {
+        const sketch::Vec3 opposite{-faces[i].normal.x, -faces[i].normal.y, -faces[i].normal.z};
+        for (int dx = -1; dx <= 1; ++dx) {
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dz = -1; dz <= 1; ++dz) {
+                    const auto found = cells.find(cellOf(opposite, dx, dy, dz));
+                    if (found == cells.end()) {
+                        continue;
+                    }
+                    const std::vector<std::size_t>& members = found->second;
+                    // Con nj = -ni, la cara j queda detrás de la i (lado del material) a offset_i + offset_j: solo valen las
+                    // que tienen offset_j entre 1e-6 - offset_i y below - offset_i.
+                    const double lowest = 1e-6 - faces[i].offset;
+                    auto it = std::ranges::lower_bound(members, lowest, {}, [&](std::size_t j) { return faces[j].offset; });
+                    for (; it != members.end(); ++it) {
+                        const std::size_t j = *it;
+                        const double thickness = faces[i].offset + faces[j].offset;
+                        if (thickness >= below) {
+                            break;
+                        }
+                        if (j == i || thickness <= 1e-6 || dot(faces[i].normal, faces[j].normal) > -0.9999) {
+                            continue;  // no son paralelas y opuestas
+                        }
+                        if (!overlap(faces[i].box, faces[j].box, thickness + 1e-3)) {
+                            continue;
+                        }
+                        const std::size_t first = std::min(i, j), second = std::max(i, j);
+                        if (thinnest == 0.0 || thickness < thinnest
+                            || (thickness == thinnest && std::pair{first, second} < std::pair{bestFirst, bestSecond})) {
+                            thinnest = thickness;
+                            bestFirst = first;
+                            bestSecond = second;
+                        }
+                    }
                 }
             }
         }
+    }
+    if (thinnest > 0.0 && wallFaces != nullptr) {
+        *wallFaces = {faces[bestFirst].index, faces[bestSecond].index};
     }
     return thinnest;
 }
@@ -93,7 +134,9 @@ std::vector<PrintIssue> checkPrintable(const std::vector<std::pair<std::string, 
     std::vector<PrintIssue> issues;
     const auto add = [&](Level level, std::string text) { issues.push_back({level, std::move(text)}); };
 
-    constexpr int kMaxFacesForWalls = 1500;
+    // Con el reparto por celdas, las paredes y los voladizos cuestan casi lo mismo por cara (ver la medida en
+    // docs/registro-de-cambios.md): el tope solo protege de formas absurdas.
+    constexpr int kMaxFacesForWalls = 100000;
     Box all;
     for (const auto& [name, shape] : bodies) {
         if (shape.isNull() || shape.solidCount() == 0) {
@@ -136,6 +179,8 @@ std::vector<PrintIssue> checkPrintable(const std::vector<std::pair<std::string, 
                 text << "«" << name << "» tiene unos " << overhang.overhangArea / 100.0 << " cm² de voladizo (caras que miran hacia abajo más de " << settings.overhangAngle << "°): "
                      << "necesitará soportes o girar la pieza";
                 add(Level::Warning, text.str());
+                issues.back().body = name;
+                issues.back().faces = overhang.faces;
             }
         }
         const Box box = shape.bounds();
