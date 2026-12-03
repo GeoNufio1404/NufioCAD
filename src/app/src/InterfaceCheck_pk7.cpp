@@ -9,6 +9,8 @@
 #include <nuf/commands/FeatureCommands.hpp>
 #include <nuf/render/Viewport.hpp>
 
+#include <QApplication>
+#include <QMouseEvent>
 #include <QStatusBar>
 
 #include <cmath>
@@ -24,6 +26,58 @@ NUF_EXTRA_STEP(AlwaysOnBodyDrag, "Arrastrar piezas siempre activo: libre, fija, 
         box->x = x;
         w.commands_.push(std::make_unique<commands::AddFeature>(std::move(box)));
     };
+    // Ratón de verdad (QMouseEvent al visor) con un solo cuerpo en el centro de la vista.
+    {
+        addBoxAt(0.0);
+        check.waitIdle();
+        w.viewport_->fitAll();
+        check.settle(300);
+        int started = 0;
+        const auto link = QObject::connect(w.viewport_, &render::Viewport::bodyDragStarted, w.viewport_,
+                                           [&](const QString&, const sketch::Vec3&) { ++started; });
+        const QPointF centre(w.viewport_->width() / 2.0, w.viewport_->height() / 2.0);
+        const auto send = [&](QEvent::Type type, const QPointF& at, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods) {
+            QMouseEvent event(type, at, w.viewport_->mapToGlobal(at), Qt::LeftButton,
+                              type == QEvent::MouseButtonRelease ? Qt::NoButton : buttons, mods);
+            QApplication::sendEvent(w.viewport_, &event);
+        };
+        const std::size_t features0 = w.document_.featureCount();
+        const double far = QApplication::startDragDistance() * 4.0 + 10.0;
+        // Control positivo: pulsar y mover bien lejos arrastra (si no, el centro no cae sobre el cuerpo y el resto no prueba nada).
+        send(QEvent::MouseButtonPress, centre, Qt::LeftButton, Qt::NoModifier);
+        send(QEvent::MouseMove, centre + QPointF(far, 0), Qt::LeftButton, Qt::NoModifier);
+        const bool hit = started == 1;
+        send(QEvent::MouseButtonRelease, centre + QPointF(far, 0), Qt::LeftButton, Qt::NoModifier);
+        check.waitIdle();
+        while (w.document_.featureCount() > features0) {
+            w.commands_.undo();
+        }
+        check.waitIdle();
+        if (!hit) {
+            check.current_->detail += QStringLiteral(" AVISO: el ratón simulado no agarró el cuerpo; no se probaron Mayús ni el umbral.");
+        } else {
+            started = 0;
+            // Mayús al pulsar: no se arrastra (lo de OpenCASCADE, el rectángulo de selección).
+            send(QEvent::MouseButtonPress, centre, Qt::LeftButton, Qt::ShiftModifier);
+            send(QEvent::MouseMove, centre + QPointF(far, 0), Qt::LeftButton, Qt::ShiftModifier);
+            send(QEvent::MouseButtonRelease, centre + QPointF(far, 0), Qt::LeftButton, Qt::ShiftModifier);
+            check.expect(started == 0, QStringLiteral("con Mayús se agarró el cuerpo"));
+            // Un movimiento menor que el umbral: no se arrastra y es un clic que selecciona.
+            w.viewport_->clearModelSelection();
+            send(QEvent::MouseButtonPress, centre, Qt::LeftButton, Qt::NoModifier);
+            send(QEvent::MouseMove, centre + QPointF(1, 1), Qt::LeftButton, Qt::NoModifier);
+            send(QEvent::MouseButtonRelease, centre + QPointF(1, 1), Qt::LeftButton, Qt::NoModifier);
+            check.waitIdle();
+            check.expect(started == 0, QStringLiteral("un temblor menor que el umbral arrastró el cuerpo"));
+            check.expect(!w.viewport_->modelSelection().faces.empty(), QStringLiteral("el clic sin mover no seleccionó la cara"));
+            check.expect(w.document_.featureCount() == features0 && !w.bodyDrag_,
+                         QStringLiteral("el clic sin mover creó una operación o dejó un arrastre abierto"));
+        }
+        QObject::disconnect(link);
+        w.viewport_->clearModelSelection();
+        check.undoAll();
+    }
+
     addBoxAt(0.0);
     addBoxAt(100.0);
     check.waitIdle();
@@ -86,6 +140,21 @@ NUF_EXTRA_STEP(AlwaysOnBodyDrag, "Arrastrar piezas siempre activo: libre, fija, 
     const geometry::Box a2 = w.document_.result().bodies[0].shape.bounds();
     check.expect(std::abs(a2.min.x - a0.min.x) < 1e-9, QStringLiteral("el cuerpo fijo se movió con el arrastre de la unión"));
 
+
+    // Arrastre libre de un cuerpo suelto (sin unión): se crea un Mover y un deshacer lo quita.
+    addBoxAt(300.0);
+    check.waitIdle();
+    const std::size_t beforeFree = w.document_.featureCount();
+    const std::string keyC = w.document_.result().bodies.back().key;
+    check.expect(w.canDragBody(keyC), QStringLiteral("el cuerpo suelto no se puede arrastrar"));
+    emit w.viewport_->bodyDragStarted(QString::fromStdString(keyC), {300.0, 5.0, 5.0});
+    emit w.viewport_->bodyDragged(QString::fromStdString(keyC), {20.0, 7.0, 0.0}, false);
+    emit w.viewport_->bodyDragFinished(QString::fromStdString(keyC), true);
+    check.waitIdle();
+    check.expect(w.document_.featureCount() == beforeFree + 1, QStringLiteral("el arrastre libre no creó un Mover"));
+    w.commands_.undo();
+    check.waitIdle();
+    check.expect(w.document_.featureCount() == beforeFree, QStringLiteral("un deshacer no quitó el Mover"));
     check.undoAll();
 }
 

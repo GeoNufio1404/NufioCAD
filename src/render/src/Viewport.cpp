@@ -1,4 +1,5 @@
 #include <QColor>
+#include <QApplication>
 #include <QCursor>
 #include <QPainter>
 #include <QPen>
@@ -8,6 +9,7 @@
 #include <SelectMgr_ViewerSelector.hxx>
 #include <StdSelect_ViewerSelector3d.hxx>
 
+#include <cmath>
 #include <mutex>
 
 namespace nuf::render {
@@ -743,8 +745,9 @@ void Viewport::mousePressEvent(QMouseEvent* event)
             }
         }
     }
+    // Con Mayús pulsado manda OpenCASCADE (rectángulo de selección): ni arrastre ni aviso de fijo.
     if (event->button() == Qt::LeftButton && !navigating && !isSketching() && impl_->bodyDragEnabled &&
-        impl_->gizmoActive < 0 && impl_->mode == Impl::Mode::Model) {
+        !(event->modifiers() & Qt::ShiftModifier) && impl_->gizmoActive < 0 && impl_->mode == Impl::Mode::Model) {
         // ¿Se agarra un cuerpo para arrastrarlo (Fase 21)?
         impl_->context->MoveTo(point.x(), point.y(), impl_->view, false);
         if (impl_->context->HasDetected()) {
@@ -913,8 +916,11 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
         }
         return;
     }
-    if (impl_->bodyRefused && (event->buttons() & Qt::LeftButton) &&
-        (event->position() - impl_->dragPress).manhattanLength() > 3.0) {
+    const auto beyondDragDistance = [&] {
+        const QPointF d = event->position() - impl_->dragPress;
+        return std::hypot(d.x(), d.y()) > QApplication::startDragDistance();
+    };
+    if (impl_->bodyRefused && (event->buttons() & Qt::LeftButton) && beyondDragDistance()) {
         impl_->bodyRefused = false;
         emit bodyDragRefused(QString::fromStdString(impl_->dragKey));
     }
@@ -928,7 +934,7 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
             }
             return;
         }
-        if (!impl_->dragMoved && (event->position() - impl_->dragPress).manhattanLength() > 3.0) {
+        if (!impl_->dragMoved && beyondDragDistance()) {
             impl_->dragMoved = true;
             impl_->bodyDragging = true;
             impl_->bodyPressed = false;
