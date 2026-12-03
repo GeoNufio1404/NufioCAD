@@ -877,6 +877,15 @@ void Viewport::mousePressEvent(QMouseEvent* event)
             }
         }
     }
+    if (event->button() == Qt::RightButton && event->buttons() == Qt::RightButton) {
+        // Clic derecho solo: OpenCASCADE empezaría a desplazar la vista con el primer píxel que se mueva el ratón (el
+        // temblor de la mano), y la vista se corría al abrirse el menú radial. Se le avisa recién al pasar de unos píxeles.
+        impl_->rightDeferred = true;
+        impl_->rightPressPos = event->position();
+        impl_->rightPressPoint = point;
+        return;
+    }
+    impl_->rightDeferred = false;
     if (impl_->UpdateMouseButtons(point, toOcctButtons(navigationButtons(event->buttons())),
                                   toOcctModifiers(event->modifiers()), false)) {
         update();
@@ -945,6 +954,10 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
                 emit sketchBoxSelected(impl_->pressSketchPoint->x, impl_->pressSketchPoint->y, p->x, p->y);
             }
         }
+    }
+    if (event->button() == Qt::RightButton && impl_->rightDeferred) {
+        impl_->rightDeferred = false;  // un clic derecho sin mover: la vista no vio la pulsación y no se desplazó
+        return;
     }
     if (impl_->UpdateMouseButtons(point, toOcctButtons(navigationButtons(event->buttons())),
                                   toOcctModifiers(event->modifiers()), false)) {
@@ -1043,6 +1056,18 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
         }
         return;
     }
+    if (impl_->rightDeferred) {
+        if (!(event->buttons() & Qt::RightButton)) {
+            impl_->rightDeferred = false;
+        } else if ((event->position() - impl_->rightPressPos).manhattanLength() < 6.0) {
+            return;  // todavía puede ser un clic (menú radial): la vista no se mueve
+        } else {
+            // Ya es un arrastre: OpenCASCADE empieza a desplazar desde donde se pulsó.
+            impl_->rightDeferred = false;
+            impl_->UpdateMouseButtons(impl_->rightPressPoint, toOcctButtons(Qt::RightButton),
+                                      toOcctModifiers(event->modifiers()), false);
+        }
+    }
     if (impl_->UpdateMousePosition(point, toOcctButtons(navigationButtons(event->buttons())),
                                    toOcctModifiers(event->modifiers()), false)) {
         update();
@@ -1098,6 +1123,7 @@ void Viewport::focusOutEvent(QFocusEvent* event)
 {
     QOpenGLWidget::focusOutEvent(event);
     // Al perder el foco (se abre un menú, una ventana, otro panel) no llegarán las sueltas de lo que estuviera pulsado.
+    impl_->rightDeferred = false;
     resetNavigationInput();
 }
 
