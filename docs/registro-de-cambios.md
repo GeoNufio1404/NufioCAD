@@ -10,6 +10,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 3 dic. 2026 — PK11: clips de la Caja con tapa más resistentes y fáciles de quitar; auditoría de resistencia de los generadores
+Rama `feature/pk11-clips`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- **Clip de la Caja con tapa** (`BoxWithLid::make`, sección «3. Los clips»): el brazo pasa de una lengüeta plana de 1,2 mm a una **cuña** de 1,8 mm en la raíz y 1,0 en la punta (cuatro tramos), con el **rincón interno de la raíz redondeado** (radio 0,8, un relleno y un cilindro restado) y el gancho con la **cara de retención a 45°**; los desmontables llevan además una **pestaña en cuña** de 2 mm en la punta para soltarlos con el dedo o una uña. Pregunta nueva «Tipo de clips» (`clip_tipo`: desmontables de fábrica / fijos con cara recta y sin pestaña). El resalte de la caja sube 0,7 mm (hacia la tapa) para dejar sitio al gancho más grueso; «Largo de los clips» sube su mínimo de 5 a 6 mm (con el redondeo a menos largo tocaría el resalte). **Cambian a propósito** los volúmenes por omisión de la tapa con clips (`test_generators_audit.cpp`, `test_worm.cpp`: la tapa llega ahora a X = 54,85 por la pestaña).
+- **Auditoría** (tabla en `docs/generadores.md` y el informe PK11): cuatro avisos con palabras donde una medida dejaba una pared que se rompe: poste de tornillo con menos de 1,2 mm de pared, nudillo de bisagra con el pasador demasiado grueso, anilla del llavero con menos de 1,2 mm alrededor del agujero, y guía del bote deslizante que dejaba 0,4 mm de pared (ahora mínimo 0,8, como decía su ayuda).
+- Archivos: `src/document/src/Generators.cpp`, `tests/test_generators_audit.cpp` (pruebas `[pk11]`), `tests/test_worm.cpp` (valor actualizado), `docs/generadores.md`, `docs/guia-de-pruebas.md`, `docs/hoja-de-ruta.md`.
+
+---
+
 ## 2 dic. 2026 — PK12: Alt para subir y bajar al arrastrar, y el menú radial ya no se ve desfasado
 
 - **Alt al arrastrar:** mantener `Alt` al pulsar un cuerpo (o durante el arrastre) lo mueve solo en Z desde el primer movimiento, con «Dejar caer» apagado y encendido (encendido: la pieza parte ya caída al plano y queda a la altura que elijas; no se vuelve a dejar caer). `Mayús` durante el arrastre sigue igual con «Dejar caer» apagado. Soltar `Alt` tras el arrastre no abre el menú de Windows. Archivos: `Viewport.hpp/.cpp`, `ViewportImpl.hpp` (modo `GroundOrAltVertical`, `keyReleaseEvent`), `MainWindowAssembly.cpp` (modo y mensajes).
