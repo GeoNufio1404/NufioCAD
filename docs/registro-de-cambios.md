@@ -10,6 +10,13 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK10: cierre de la hoja de ruta tras las mejoras pequeñas (solo documentación)
+Rama `feature/pk10-docs`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- `hoja-de-ruta.md`: las casillas de cotas sin valor y de expresiones con cm (categoría P) se cierran como «No se hace»; M1 asimétrico, M3, U1, V3 y V4 pasan a «X — Más adelante»; se marcan como hechas E9, A6, A7, T2/AU4, F4, U3 y la cancelación de exportar, y como hechas en parte (con «Hecho … Pendiente de …») G1, G4, G5, F2, F3, I1, U4, AU4 y AU5; se corrigen los textos viejos (flecha del cable y del tamaño del texto, tecla `G`, reproducir de la timeline).
+- `registro-de-cambios.md`: separador `---` entre todas las entradas (faltaba en 13 sitios, p. ej. tras PK0). `guia-de-pruebas.md`: sin IDs repetidos; no se tocó.
+
+---
+
 ## 2 dic. 2026 — PK7b: copiar y pegar cuerpos entre diseños con el portapapeles del sistema (A7)
 Rama `feature/pk7b-portapapeles`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
 - `Ctrl+C` deja además en el portapapeles del sistema (tipo `application/x-nufiocad-cuerpos`) la **forma final** de cada cuerpo elegido (BREP ya reparado, el mismo que guarda un STEP importado) con su nombre y color; se prepara en segundo plano (`MainWindowAssembly.cpp`: `copyBodies`). `Ctrl+V` en el mismo diseño y ventana sigue duplicando con la historia (`duplicateBodies`); en otro diseño u otra ventana (o tras abrir otro archivo) pega los cuerpos como **importados**, en un solo paso de deshacer (`PasteBodies`, `pasteBodies`). Datos ajenos o rotos: mensaje en la barra de estado, el diseño no cambia.
@@ -77,6 +84,8 @@ Rama `feature/pk7-arrastrar`. Para volver atrás: no fusionarla, o `git revert -
 
 - **Qué:** `InterfaceCheckExtras.hpp` registra pasos extra (`NUF_EXTRA_STEP`) que `InterfaceCheck::run()` ejecuta antes del paso final; cada paquete añade el suyo en `InterfaceCheck_<paquete>.cpp` sin tocar `InterfaceCheck.cpp`. Una línea `friend` en `MainWindow.hpp`. El paso «Coste de dibujar la vista vacía» se movió a `InterfaceCheck_ejemplo.cpp` (mismo nombre, mismo orden). Cómo añadir uno: `docs/desarrollo.md`.
 - **Volver atrás:** revertir la fusión de `feature/pk0-andamio`.
+
+---
 
 ## Regiones con las mismas curvas se extruyen por separado (2 dic. 2026, rama `feature/regiones-distintas`)
 
@@ -192,6 +201,9 @@ Detalle y medidas en [`auditorias/auditoria-4-rendimiento-consistencia.md`](audi
 - Prueba de interfaz: dos caras vecinas dejan solo su arista común y quitar una vuelve a las de la otra; al barrer el cursor se marca una arista y se ve naranja en pantalla.
 - Nota de compilación: tras cambiar un `.hpp` de la interfaz hay que tocar (o recompilar) todos los `.cpp` que lo incluyen; con una compilación parcial la prueba se cayó por corrupción de memoria (tamaños distintos de `EdgeTool`).
 - **Volver atrás:** revertir la fusión de `feature/hotfix-seleccion-aristas`.
+
+---
+
 ## Timeline: barra de desplazamiento, selección múltiple e iconos nuevos (24 nov. 2026)
 
 - `ModelPanels.cpp/.hpp` (`TimelineWidget`): el ancho mínimo es el de todas las fichas, así que el área de desplazamiento saca su barra horizontal (antes las de la derecha se perdían); rueda del ratón de lado, desplazamiento automático al arrastrar cerca de un borde y al añadir operaciones.
@@ -225,6 +237,8 @@ Detalle y medidas en [`auditorias/auditoria-4-rendimiento-consistencia.md`](audi
 - `AddRecipe` y `ReplaceRecipe` nombran los cuerpos nuevos con ella en vez de `waitForCompute` (bloqueaba la interfaz hasta 53 s en Debug con el bote de rosca); deshacer antes de que llegue el resultado anula el nombrado.
 - Prueba de interfaz en Release: 59 pasos, 0 fallidos, parada máxima 133 ms (el bote de rosca acepta en 53 ms).
 - **Volver atrás:** revertir la fusión de `feature/aceptar-sin-esperar`.
+
+---
 
 ## Instalador NSIS: arreglo de la asociación de `.nuf` (24 nov. 2026)
 
@@ -457,12 +471,16 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - **Tren planetario** (generador): sol, planetas, corona fija, portasatélites, ejes, uniones y enlace de movimiento; las recetas pueden ahora llevar uniones y enlaces (`@axis:#k`, `kRecipeFeatureBase`) y cuerpos que salen fijos (`Recipe::fixedBodies`).
 - **Cómo volver atrás:** no fusionar `feature/fase-21-mover-piezas`.
 
+---
+
 ## Pendientes de fases ya hechas — tanda 1 (20 nov. 2026)
 
 - **O5:** el ángulo de voladizo de la revisión de impresión se elige en el diálogo (**Voladizo máximo**, `PrintSettings::overhangAngle`) y se acuerda.
 - **O6:** color propio por cuerpo (`BodyInfo::color`, `Body::color`): columna Color en «Cuerpos y componentes», se dibuja en la vista y se guarda en el archivo (los archivos anteriores abren sin color).
 - **Tanda 2 (20 nov. 2026):** O2 radio en el centro del redondeo variable (`filletVariable(…, middle)`); O3 agujero con un clic en una cara (`HoleFeature::onFace`, `Viewport::lastPickPoint`) y rosca sobre un agujero o cilindro existentes (`ThreadFeature::onCylinder`, `Shape::cylinderFace`, `threadOnCylinderTool`); O1 patrón y espejo de una operación (`sourceFeature`, `ModelState::operationTools`) y patrón a lo largo de una trayectoria (`PatternLayout::Path`, `pathPoints`); O4 dividir con una cara curva (`SplitFeature::byFace`, `splitBodyByFace`).
 - **Cómo volver atrás:** no fusionar `feature/pendientes-fases`.
+
+---
 
 ## Fase 19: distribución — 19 nov. 2026
 
@@ -473,6 +491,8 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - La versión del programa sale de `project(NufioCAD VERSION …)` (`NUF_VERSION`).
 - **Cómo volver atrás:** no fusionar `feature/fase-19-distribucion`.
 
+---
+
 ## Fase 18 (parte): ampliaciones de modelado — 19 nov. 2026
 
 - **Chaflán:** dos distancias o distancia y ángulo (`ChamferStyle`, `ChamferSpec`); un clic en una cara elige todas sus aristas (`Shape::faceEdges`).
@@ -481,6 +501,8 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - **Espejo de varios cuerpos** a la vez (`MirrorFeature::alsoBodies`).
 - **Segunda tanda (19 nov. 2026):** redondeo de radio variable (`filletVariable`), voladizos en la revisión de impresión (`analyzeOverhang`) y línea de la medida, **Dividir cuerpo** (`SplitFeature`, `splitBody`), escala al final del barrido, patrón de varios cuerpos, cámara guardada en el diseño, calidad de malla personalizada, actualizar una importación desde su archivo (`ImportFeature::sourcePath`) y aviso de las unidades del STEP.
 - **Cómo volver atrás:** no fusionar `feature/fase-18-modelado`.
+
+---
 
 ## Fase 17: generadores y salida — 19 nov. 2026
 
@@ -493,11 +515,15 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - **Tarjeta de inicio** sobre el lienzo vacío y **revisión de la malla** (`analyzeMesh`) en el diálogo de Exportar.
 - **Cómo volver atrás:** no fusionar `feature/fase-17-generadores`.
 
+---
+
 ## Espina de pescado en corona y cremallera, y nombres de cuerpos y componentes — 19 nov. 2026
 
 - **Corona y cremallera helicoidales y en espina de pescado:** la corona (tipo Interno) admite ángulo de hélice y espina de pescado (los lofts de las secciones giradas, con la tapa de aro y la pared exterior cosidas); la cremallera admite inclinación de los dientes y «V» (secciones corridas a lo largo de la barra). Con la corona y el piñón del mismo sentido, y con la cremallera con el mismo ángulo y signo que su rueda, engranan sin chocar (probado con la booleana). Los generadores Engranaje interno y Cremallera traen «Ángulo de hélice» y «Dientes helicoidales».
 - **Nombres según lo que se hizo:** los cuerpos nuevos ya no son «Cuerpo1»: «Caja 1», «Cilindro 1», «Extrusión 2», «Engranaje 1», «Corona 1»… (`newBodyName`, con un contador por clase). Los generadores agrupan en componentes numerados («Par de engranajes 1», «Par de engranajes 2», «Lightbox 1»…; `numberedComponent`), con los cuerpos con su nombre propio («Engranaje 1» y «Engranaje 2», «Caja» y «Tapa»); al rehacer un generador conserva su componente.
 - **Cómo volver atrás:** no fusionar `feature/espina-corona-nombres`.
+
+---
 
 ## Mejoras de las pruebas de la Fase 16 — 18 nov. 2026
 
@@ -506,12 +532,16 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - **Valores por defecto por tipo** en el Engranaje, con el botón «Valores por defecto de este tipo»: al cambiar de tipo se parte de los valores de fábrica de ese tipo.
 - **Clic derecho que bloqueaba la vista:** la pulsación sobre el menú radial subía a la vista (que empezaba a girar o desplazar) y la suelta se la quedaba el menú, así que la vista no veía nunca soltar el botón. Ahora el menú se queda con el clic entero, se cierra al pulsar fuera, no se abre si hay otro botón pulsado y la vista suelta los botones al perder el foco (`Viewport::resetNavigationInput`).
 
+---
+
 ## Fase 16, E4 a E6: tornillo sin fin, cónicos y selector de tipo — 18 nov. 2026
 
 - **Qué hace:** el **tornillo sin fin** (1 a 4 entradas) con su rueda helicoidal, los **engranajes cónicos** a 90° y el **surco central** de la espina de pescado; el panel del Engranaje elige el tipo y enseña solo sus campos. Dos generadores nuevos: «Tornillo sin fin y rueda» y «Engranajes cónicos».
 - **Cómo:** `twistedRod` (la rosca generalizada: una sección que gira al avanzar, por tramos) sirve a la rosca y al tornillo; `GearType::Worm` y `GearType::Bevel` en `GearSpec` (campos `wormDiameter`, `leftHanded`, `mateTeeth`, `heightScale`, `herringboneGroove`, que viajan en el archivo y se ligan a parámetros); el cónico reutiliza el loft del engranaje helicoidal con una homotecia respecto al vértice del cono.
 - **Pruebas:** `tests/test_worm.cpp` (tornillo, cónico y los dos generadores con la booleana: sin material compartido bien girados, choque mal girados) y el surco en `test_gear_tuning.cpp`.
 - **Cómo volver atrás:** no fusionar `feature/fase-16-familias`.
+
+---
 
 ## Fase 16, E1: engranaje de espina de pescado — 18 nov. 2026
 
@@ -744,6 +774,9 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 
 - **Pruebas:** 221 unitarias y 34 pasos de la prueba de interfaz, en verde en Windows (Debug). La prueba de interfaz **aún no cuenta los píxeles naranjas** de la guía (pendiente I8).
 - **Riesgos al volver atrás:** ninguno en archivos guardados: las restricciones creadas son las horizontal/vertical de siempre.
+
+---
+
 ## Pulido final: diálogos, sketch claro, avisos, referencia despierta y llamada de cotas — 12 nov. 2026
 
 - **Rama:** `feature/pulido-final` (sale de `develop`). Sin fusionar hasta la prueba manual (guía TEM.7–TEM.9, SKI y SKC nuevas).
@@ -878,6 +911,9 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - **Pruebas:** 241 unitarias (2060 aserciones) y 34 pasos de la prueba de interfaz, en verde en Windows (Debug). Nota: el compilador sale en español y ninja no rastrea las cabeceras; tras cambiar un `.hpp` o de rama hay que limpiar `nuf_sketch` y `nuf_tests` (con objetos viejos salían «Stack around the variable corrupted» y SIGSEGV falsos).
 - **Un solo paso en Deshacer:** corregir la figura recién creada no añade otro paso: Deshacer vuelve a antes de crearla.
 - **Pendiente:** la elipse y el arco de ranura no tienen campos que editar (no cambia nada); al redimensionar se pierden las uniones del segundo clic con puntos existentes (las del primero se conservan).
+
+---
+
 ## Tangente desde un arco e histéresis de la guía — 11 nov. 2026
 
 - **Rama:** `feature/inferencias-sketch-2` (sale de `develop`). **Sin fusionar** hasta la prueba manual (guía L.1–L.3).
