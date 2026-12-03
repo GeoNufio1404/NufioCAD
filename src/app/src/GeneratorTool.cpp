@@ -162,7 +162,7 @@ void GeneratorTool::createFields(QFormLayout* form)
         form->addRow(QString::fromStdString(f.label), container);
         rows_.push_back({f, widget, container});
         // Las preguntas que son una medida sobre una pieza señalan esa medida en la vista mientras se editan.
-        if (generator_.arrows().count(f.key) != 0 && f.kind != document::GeneratorField::Kind::Choice &&
+        if ((generator_.arrows().count(f.key) != 0 || generator_.arcs().count(f.key) != 0) && f.kind != document::GeneratorField::Kind::Choice &&
             f.kind != document::GeneratorField::Kind::Text && f.kind != document::GeneratorField::Kind::Font) {
             track(f.key.c_str(), static_cast<QDoubleSpinBox*>(widget));
         }
@@ -529,6 +529,28 @@ std::optional<FeatureTool::Arrow> GeneratorTool::dimensionArrow(const std::strin
         return arrowAlong({from.x - dir.x * value / 2.0, from.y - dir.y * value / 2.0, from.z - dir.z * value / 2.0}, dir, value);
     }
     return arrowAlong(from, dir, spec->second.fromMax ? -value : value);
+}
+
+std::optional<FeatureTool::Arc> GeneratorTool::dimensionArc(const std::string& key) const
+{
+    // Una pregunta que es un ángulo (presión, hélice): el arco sale de lo que dice el generador, en coordenadas del diseño.
+    const auto specs = generator_.arcs();
+    const auto spec = specs.find(key);
+    const auto row = std::ranges::find_if(rows_, [&](const Row& r) { return r.field.key == key; });
+    if (spec == specs.end() || row == rows_.end()) {
+        return std::nullopt;
+    }
+    const document::GeneratorValues answers = values();
+    const auto direction = [](char axis) {
+        return axis == 'x' ? sketch::Vec3{1.0, 0.0, 0.0} : axis == 'y' ? sketch::Vec3{0.0, 1.0, 0.0} : sketch::Vec3{0.0, 0.0, 1.0};
+    };
+    const std::array<double, 3> at = spec->second.center(answers);
+    const sketch::Vec3 center{at[0], at[1], at[2]};
+    const sketch::Vec3 start = direction(spec->second.startAxis);
+    const double radius = spec->second.radius(answers) * spec->second.startSign;
+    constexpr double kDegrees = 3.14159265358979323846 / 180.0;
+    return Arc{center, direction(spec->second.axis), {center.x + start.x * radius, center.y + start.y * radius, center.z + start.z * radius},
+               static_cast<QDoubleSpinBox*>(row->widget)->value() * kDegrees};
 }
 
 } // namespace nuf::app
