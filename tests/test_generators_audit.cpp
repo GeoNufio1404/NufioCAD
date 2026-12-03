@@ -476,3 +476,143 @@ TEST_CASE("Auditoría: medidas sin flecha", "[.audit4]")
         }
     }
 }
+
+// --- PK2: interlineado del letrero en %, clip con holgura y chaflán, flechas del par de engranajes ---
+
+namespace {
+
+// Lo que mide de alto el texto de un letrero «solo letras» de dos líneas (cuadrados de 20 mm de alto): 20 más lo que hay de una
+// línea base a la siguiente.
+double twoLineHeight(const document::GeneratorValues& values)
+{
+    const document::Generator* generator = document::findGenerator("letrero");
+    document::Document doc;
+    document::applyRecipe(doc, generator->make(values, ""));
+    REQUIRE(doc.result().bodies.size() == 1);
+    const geometry::Box box = doc.result().bodies[0].shape.bounds();
+    return box.max.y - box.min.y;
+}
+
+} // namespace
+
+TEST_CASE("El interlineado del letrero es un porcentaje del tamaño del texto, y los diseños viejos (en mm) no cambian", "[generator][pk2]")
+{
+    document::setTextOutliner(squareLetters);
+    const document::Generator* generator = document::findGenerator("letrero");
+    REQUIRE(generator != nullptr);
+    document::GeneratorValues values = generator->defaults();
+    values["modo"] = 2.0;  // solo letras
+    values["altura_texto"] = 20.0;
+    values.texts["texto"] = "OO\nO";
+    // La pregunta nueva existe, es una cantidad (%) y vale 100 de fábrica.
+    const auto fields = generator->fields();
+    const auto field = std::ranges::find(fields, std::string("interlinea_pct"), &document::GeneratorField::key);
+    REQUIRE(field != fields.end());
+    CHECK(field->value == 100.0);
+    CHECK(std::ranges::none_of(fields, [](const document::GeneratorField& f) { return f.key == "interlinea"; }));
+    // 100 % = una línea normal (1,2 veces el tamaño): de base a base 24 mm → 20 + 24 de alto.
+    CHECK(twoLineHeight(values) == Catch::Approx(44.0).margin(1e-6));
+    values["interlinea_pct"] = 150.0;  // 36 mm de base a base
+    CHECK(twoLineHeight(values) == Catch::Approx(56.0).margin(1e-6));
+    values["interlinea_pct"] = 50.0;  // 12 mm
+    CHECK(twoLineHeight(values) == Catch::Approx(32.0).margin(1e-6));
+    // Un diseño viejo guardó el espacio extra en mm (20·1,1 + mm): sigue dando lo mismo.
+    document::GeneratorValues old = values;
+    old.erase("interlinea_pct");
+    old["interlinea"] = 10.0;
+    CHECK(twoLineHeight(old) == Catch::Approx(20.0 + 22.0 + 10.0).margin(1e-6));
+    old["interlinea"] = 2.0;
+    CHECK(twoLineHeight(old) == Catch::Approx(44.0).margin(1e-6));
+    old.erase("interlinea");  // anterior aún: 2 mm
+    CHECK(twoLineHeight(old) == Catch::Approx(44.0).margin(1e-6));
+    document::setTextOutliner({});
+}
+
+TEST_CASE("Los clips de la caja con tapa tienen holgura propia y un chaflán de entrada", "[generator][box][pk2]")
+{
+    const document::Generator* generator = document::findGenerator("caja-con-tapa");
+    REQUIRE(generator != nullptr);
+    const auto build = [&](const document::GeneratorValues& values) {
+        auto doc = std::make_unique<document::Document>();
+        document::applyRecipe(*doc, generator->make(values, ""));
+        for (std::size_t i = 0; i < doc->featureCount(); ++i) {
+            INFO(doc->feature(i).name());
+            REQUIRE(doc->status(doc->feature(i).id()).health != document::Health::Error);
+        }
+        REQUIRE(doc->result().bodies.size() == 2);
+        for (const document::Body& body : doc->result().bodies) {
+            REQUIRE(body.shape.isValid());
+            REQUIRE(body.shape.solidCount() == 1);
+        }
+        return doc;
+    };
+    // Con la bisagra la tapa queda cerrada sobre la caja: el gancho cuelga junto a la pared (a X = 50 de la pared de 100 de ancho)
+    // y su cara de abajo está a Z = 40,2 − 8 = 32,2.
+    document::GeneratorValues values = generator->defaults();
+    values["clips"] = 1.0;
+    values["bisagra"] = 1.0;
+    const auto fields = generator->fields();
+    const auto find = [&](const char* key) { return std::ranges::find(fields, std::string(key), &document::GeneratorField::key); };
+    REQUIRE(find("clip_holgura") != fields.end());
+    REQUIRE(find("clip_chaflan") != fields.end());
+    CHECK(find("clip_holgura")->value == 0.2);
+    // Cuánto material de la tapa hay en una losa fina pegada a la pared, a la altura del gancho.
+    const auto lidInSlab = [&](const document::Document& doc, double x0, double x1, double z0, double z1) {
+        sketch::Plane plane = sketch::Plane::xy();
+        plane.origin = {(x0 + x1) / 2.0, 0.0, z0};
+        const geometry::Shape slab = geometry::box("sonda", plane, x1 - x0, 4.0, z1 - z0, true, 0.0);
+        return std::abs(geometry::boolean(geometry::BooleanOp::Common, doc.result().bodies[1].shape, slab).volume());
+    };
+    const auto base = build(values);
+    const double volume0 = base->result().bodies[1].shape.volume();
+    // De fábrica (0,2): hay hueco justo hasta 50,2 y material pasado.
+    CHECK(lidInSlab(*base, 50.0, 50.18, 32.4, 33.5) == Catch::Approx(0.0).margin(1e-6));
+    CHECK(lidInSlab(*base, 50.22, 50.4, 32.4, 33.5) > 0.1);
+    // Un diseño anterior (sin las preguntas nuevas) sigue saliendo igual.
+    document::GeneratorValues old = values;
+    old.erase("clip_holgura");
+    old.erase("clip_chaflan");
+    CHECK(build(old)->result().bodies[1].shape.volume() == Catch::Approx(volume0).epsilon(1e-9));
+    // Con 0,5 de holgura: el aire llega hasta 50,5 y el gancho es 0,3 más delgado en cada uno de los dos clips (10 de ancho, 1,5 de alto).
+    values["clip_holgura"] = 0.5;
+    const auto wide = build(values);
+    CHECK(lidInSlab(*wide, 50.0, 50.48, 32.4, 33.5) == Catch::Approx(0.0).margin(1e-6));
+    CHECK(lidInSlab(*wide, 50.52, 50.7, 32.4, 33.5) > 0.1);
+    CHECK(volume0 - wide->result().bodies[1].shape.volume() == Catch::Approx(2.0 * 10.0 * 1.5 * 0.3).epsilon(0.02));
+    // Chaflán de entrada de 0,6 en el gancho (arista de abajo del lado de la pared): quita ~ ½·0,6² por cada milímetro de ancho.
+    values["clip_holgura"] = 0.2;
+    values["clip_chaflan"] = 0.6;
+    const auto chamfered = build(values);
+    CHECK(volume0 - chamfered->result().bodies[1].shape.volume() == Catch::Approx(2.0 * 10.0 * 0.5 * 0.6 * 0.6).epsilon(0.05));
+    CHECK(lidInSlab(*base, 50.2, 50.35, 32.2, 32.3) > 0.05);  // la losa mide 0,15 × 4 × 0,1 = 0,06 mm³
+    CHECK(lidInSlab(*chamfered, 50.2, 50.35, 32.2, 32.3) == Catch::Approx(0.0).margin(1e-6));
+    // La caja no cambia con ninguna de las dos.
+    CHECK(chamfered->result().bodies[0].shape.volume() == Catch::Approx(base->result().bodies[0].shape.volume()).epsilon(1e-9));
+    // Y también con la tapa aparte (sin bisagra): sólido válido.
+    values["bisagra"] = 0.0;
+    build(values);
+}
+
+TEST_CASE("El par de engranajes señala con flechas el juego y los ángulos de presión y de hélice", "[generator][gear][pk2]")
+{
+    const document::Generator* generator = document::findGenerator("par-engranajes");
+    REQUIRE(generator != nullptr);
+    const auto arrows = generator->arrows();
+    REQUIRE(arrows.count("juego") == 1);
+    const auto arcs = generator->arcs();
+    REQUIRE(arcs.count("presion") == 1);
+    REQUIRE(arcs.count("helice") == 1);
+    const document::GeneratorValues values = generator->defaults();
+    // La flecha del juego empieza donde acabaría la distancia entre ejes sin juego (módulo 2, 12 y 24 dientes → 36), a lo largo de X.
+    const auto& gap = arrows.at("juego");
+    CHECK(gap.axis == 'x');
+    CHECK(gap.body == document::Generator::kWorld);
+    CHECK(gap.at(values)[0] == Catch::Approx(36.0));
+    // Los arcos nacen en el punto primitivo de la rueda 1 (radio 12): el de presión gira alrededor de Z, el de hélice alrededor de X.
+    const auto& pressure = arcs.at("presion");
+    CHECK(pressure.axis == 'z');
+    CHECK(pressure.center(values)[0] == Catch::Approx(12.0));
+    const auto& helix = arcs.at("helice");
+    CHECK(helix.axis == 'x');
+    CHECK(helix.center(values)[0] == Catch::Approx(12.0));
+}

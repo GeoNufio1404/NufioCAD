@@ -10,6 +10,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK2: flechas del Par de engranajes, interlineado en % y clips con holgura y chaflán
+- **Flechas del Par (E9):** el juego tiene flecha (a lo largo de la línea de ejes, desde el eje de la rueda 2 sin juego) y los ángulos de presión y de hélice tienen arco, con el mismo dibujo que la herramienta Engranaje. Nueva interfaz en `Generators.hpp`: `Generator::arcs()` (`ArcSpec`: eje, dirección de salida, centro y radio del arco); `GeneratorTool::dimensionArc` lo dibuja. Archivos: `src/document/src/Generators.cpp` (`GearPair::arrows`, `GearPair::arcs`), `src/app/src/GeneratorTool.cpp/.hpp`; paso nuevo de la prueba de interfaz en `src/app/src/InterfaceCheck_pk2.cpp`.
+- **Interlineado en % (G5):** el Letrero pregunta «Interlineado (%)» (`interlinea_pct`, 50 – 300, 100 de fábrica; 100 % = 1,2 veces el tamaño del texto). Los diseños viejos traen `interlinea` en mm y siguen dando lo mismo (`lineSpacingMm`). Un diseño nuevo parte de 100 %: con el texto de 20 mm de fábrica son 24 mm de base a base, igual que antes (1,1 × 20 + 2); con otros tamaños la separación de fábrica cambia un poco (ahora es proporcional).
+- **Clips con holgura y chaflán (G4):** la Caja con tapa pregunta «Holgura de los clips» (`clip_holgura`, 0,2 de fábrica = lo que había) y «Chaflán de entrada del gancho» (`clip_chaflan`, 0 de fábrica: sin cambio); el chaflán se hace con tres escalones. Los diseños anteriores se leen con 0,2 y sin chaflán.
+- Pruebas (`tests/test_generators_audit.cpp`, etiqueta `[pk2]`). Para volver atrás: revertir el commit; los diseños guardados con las claves nuevas las ignoran los generadores anteriores.
+
+---
+
 ## 2 dic. 2026 — PK6: errores del kernel en español y vista previa opaca
 - **Errores (U3):** el mensaje de un fallo del kernel ahora es «No se pudo …. Causa probable: …. Qué probar: ….» y el texto técnico de OpenCASCADE (en inglés) pasa a un texto secundario al final, «Detalle técnico: …». El consejo depende de la causa (vector de longitud cero, valor negativo, ángulo fuera de rango, perfil abierto…) y solo cuando no hay uno propio se usa el fijo de la operación. Archivo: `src/geometry/src/Modeling.cpp` (`kernelFailureMessage`, nueva, y `kernelFailure`); prueba en `tests/test_modeling.cpp`. Para volver atrás: revertir el commit.
 - **Vista previa opaca (U4):** casilla en Archivo › Configuración, «Vista previa opaca de los generadores y herramientas»; se guarda en `view/opaquePreview` y se recuerda al reabrir. Archivos: `src/app/src/SettingsDialog.cpp`, `src/render/src/ViewportBodies.cpp`. Pendiente: los segundos transcurridos en «Calculando…» (el distintivo está en `MainWindow.cpp`, fuera de esta entrega).

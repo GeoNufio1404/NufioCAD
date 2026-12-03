@@ -277,6 +277,11 @@ transmisión, la distancia entre ejes y los diámetros primitivos mientras cambi
 | Agujero de la rueda 1 / 2 | `agujero_1`, `agujero_2` | 5 mm | 0 – 100 | 0 = macizo |
 | Juego entre dientes | `juego` | 0,15 mm | 0 – 2 | Aire para que giren sin atascarse al imprimir |
 
+Mientras se edita, el **juego** se señala con una flecha en el eje de la rueda 2 (a lo largo de la línea de ejes: es lo que se suma a la
+distancia entre ejes) y los ángulos con un arco en el punto primitivo de la rueda 1: el de **presión** gira alrededor del eje de la rueda
+(entre la tangente a la circunferencia primitiva y la línea de acción) y el de **hélice** alrededor de la tangente (entre el eje de la rueda y
+el diente), como en la herramienta Engranaje.
+
 Con los valores por defecto: ruedas de Ø24 y Ø48 mm, distancia entre ejes de 36,15 mm (36 + 0,15 de juego) y giro de la
 rueda 2 de 7,5°. La rueda 1 queda en el origen y la 2 en X = distancia entre ejes.
 
@@ -435,7 +440,7 @@ Un piñón (eje Z) y una corona (eje X) con los ejes a 90° y el vértice de los
 
 ## Letrero con varias líneas
 
-El texto del letrero es un cuadro de varias líneas (Intro empieza otra). Las líneas van una debajo de otra; la distancia de una línea base a la siguiente es el **tamaño del texto × 1,1 + «Espacio entre líneas»**. La **alineación** (centrado, a la izquierda, a la derecha) alinea las líneas entre sí; el conjunto queda centrado en la placa.
+El texto del letrero es un cuadro de varias líneas (Intro empieza otra). Las líneas van una debajo de otra; la distancia de una línea base a la siguiente es el **«Interlineado (%)»** del tamaño del texto (100 % = una línea normal, 1,2 veces el tamaño; de 50 a 300). Los diseños guardados antes de este ajuste guardaron un «Espacio entre líneas» en mm (tamaño × 1,1 + ese espacio): se siguen leyendo así y dan exactamente la misma separación, sin cambiar nada al abrirlos. La **alineación** (centrado, a la izquierda, a la derecha) alinea las líneas entre sí; el conjunto queda centrado en la placa.
 
 ## Lightbox: canal para tira LED
 
@@ -447,4 +452,4 @@ Con «Canal para tira LED», un muro bajo (un anillo de «Grosor del muro del ca
 
 ## Caja con tapa: redonda, bisagra, ranuras en las paredes y clips
 
-Todo es opcional. **Forma redonda:** un cilindro hueco con tapa redonda y los postes sobre la circunferencia (divisiones, bisagra, clips y ranuras de pared solo existen en la rectangular). **Bisagra:** tres nudillos a lo largo del borde de atrás (dos de la caja y uno de la tapa, con 0,4 mm de aire entre ellos) y un agujero para un pasador de filamento (el diámetro del pasador más 0,3 mm); la tapa sale **cerrada** sobre la caja, a 0,2 mm, y se imprime ahí mismo. **Ranuras de ventilación en las paredes:** N ranuras de 2 mm una sobre otra, a media altura, en las paredes largas, en las cortas o en las cuatro. **Clips:** en cada lado corto, un resalte de 1 mm en la caja y una lengüeta de la tapa con un gancho que queda justo bajo el resalte al cerrar (ancho y largo de la lengüeta ajustables); funciona con el cierre por labio o por tornillos.
+Todo es opcional. **Forma redonda:** un cilindro hueco con tapa redonda y los postes sobre la circunferencia (divisiones, bisagra, clips y ranuras de pared solo existen en la rectangular). **Bisagra:** tres nudillos a lo largo del borde de atrás (dos de la caja y uno de la tapa, con 0,4 mm de aire entre ellos) y un agujero para un pasador de filamento (el diámetro del pasador más 0,3 mm); la tapa sale **cerrada** sobre la caja, a 0,2 mm, y se imprime ahí mismo. **Ranuras de ventilación en las paredes:** N ranuras de 2 mm una sobre otra, a media altura, en las paredes largas, en las cortas o en las cuatro. **Clips:** en cada lado corto, un resalte de 1 mm en la caja y una lengüeta de la tapa con un gancho que queda justo bajo el resalte al cerrar (ancho y largo de la lengüeta ajustables); funciona con el cierre por labio o por tornillos. **Holgura de los clips** (0 – 0,6 mm, 0,2 de fábrica): el aire entre el gancho y la pared de la caja; el gancho conserva su cara de fuera y pierde material por dentro, así que más holgura encaja más fácil pero agarra menos. **Chaflán de entrada del gancho** (0 – 1 mm, 0 de fábrica): una rampa en la punta del gancho, del lado de la pared, para que pase sobre el resalte al cerrar; el kernel de la herramienta solo hace cajas, así que la rampa es una escalera de tres escalones (la sección es exactamente la del chaflán a 45° en su punto medio). Con 0 el gancho es el bloque de siempre.

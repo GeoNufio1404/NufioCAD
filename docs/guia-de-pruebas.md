@@ -964,6 +964,8 @@ Código: **CAJ**.
 | CAJ.4 | Imprime la tapa con labio sobre la caja | Entra a presión sin forzar con holgura 0,2 (subir a 0,3 si queda dura) |
 | CAJ.5 | Prueba un tornillo M3 en un poste y en la tapa | Se enrosca en el poste (Ø2,5) y pasa libre por la tapa (Ø3,4) |
 | CAJ.6 | Aceptar con cada cierre y mira el Navegador | Solo hay dos cuerpos, «Caja» y «Tapa»; la tapa (placa, labio y agujeros) es uno solo. No cambia nada respecto a antes (la Caja con tapa ya era así) |
+| CAJ.PK2.1 | Caja con tapa › **Clips: 2 clips en los lados** y, en «Holgura de los clips», prueba 0,2 y luego 0,5 (con la bisagra, la tapa sale cerrada) | Con 0,5 el gancho queda más delgado por dentro y más separado de la pared; al enfocar el cuadro sale una flecha con la holgura, a la altura del gancho |
+| CAJ.PK2.2 | Con los clips, pon «Chaflán de entrada del gancho» en 0,6 (y luego 0) | El gancho gana una rampa de tres escalones en la punta, del lado de la pared (la que toca el resalte al cerrar); con 0 vuelve a ser un bloque; la flecha sale en la punta del gancho. Imprime la tapa y cierra: encaja sin forzar |
 
 ### 4.2b Bote con tapa y redondeo del fondo (`BOT`)
 
@@ -997,6 +999,8 @@ Código: **LET**.
 | LET.8 | Por defecto («En relieve (un solo cuerpo)») acepta | Navegador: un solo cuerpo «Placa» en el componente; el texto está unido a la placa, sin juntas visibles |
 | LET.9 | Igual con «Tipo» Llavero | Placa, texto y anilla (con su agujero) son un solo cuerpo; mover o girar lo lleva todo junto |
 | LET.10 | Reabre el letrero (doble clic en una operación) y cambia el grosor, el relieve o el modo | Se rehace en su sitio; Ctrl+Z lo deshace de una vez; un diseño guardado antes sigue abriendo con su modo |
+| LET.PK2.1 | Letrero con dos líneas: mira «Interlineado (%)» (100 de fábrica) y pon 150 y luego 60 | Las líneas se separan o se juntan en proporción al tamaño del texto (100 % = línea normal, 1,2 veces el tamaño); la flecha mide de una línea base a la siguiente |
+| LET.PK2.2 | Abre un diseño de letrero guardado antes de este cambio (con espacio entre líneas en mm) | Las líneas están igual de separadas que antes (no se mueve nada al abrirlo) |
 
 ### 4.4 Par de engranajes
 
@@ -1053,11 +1057,13 @@ Código: **PAR**.
 | GEN.31 | Sketch › **Importar DXF o SVG…** y elige un SVG con un logotipo hecho de trazados (con curvas) | El dibujo aparece en el primer cuadrante, con el tamaño en mm del archivo y el eje Y hacia arriba; las curvas son splines; el mensaje dice cuántas entidades y qué se omitió (texto, imágenes) |
 | GEN.32 | Con ese dibujo cerrado: Extruir | Sale el sólido con la forma del logotipo; un SVG con esquinas redondeadas o círculos sale con arcos y círculos reales |
 | GEN.33 | Crea una caja y un cilindro; Exportar › formato **3MF** y ábrelo en Bambu Studio u Orca Slicer | Salen dos objetos con sus nombres y un filamento de color cada uno, sin avisos de malla abierta; se puede asignar otro filamento a cada cuerpo |
-| GEN.34 | Herramientas › **Letrero o llavero**: escribe dos líneas (Intro) y cambia la alineación | El texto sale en dos líneas, centrado, a la izquierda o a la derecha según elijas; «Espacio entre líneas» las separa más; la vista previa se actualiza al escribir |
+| GEN.34 | Herramientas › **Letrero o llavero**: escribe dos líneas (Intro) y cambia la alineación | El texto sale en dos líneas, centrado, a la izquierda o a la derecha según elijas; «Interlineado (%)» las separa más; la vista previa se actualiza al escribir |
 | GEN.35 | Herramientas › **Lightbox** con «Canal para tira LED» y una tira de 10 mm | Aparece un muro bajo dentro de la caja, a 10 mm de las paredes, que deja un canal para la tira; con una tira demasiado ancha el formulario avisa |
 | GEN.36 | Herramientas › **Caja con tapa**: 2 divisiones, patas, 5 ranuras de ventilación y «Cierre: Tornillos» con M4 | Dos paredes parten la caja; cuatro patas salen por debajo; la tapa lleva 5 ranuras; los postes y agujeros son los de M4 (poste 10, roscar 3,3, tapa 4,5) |
 | GEN.37 | Abre el programa con un diseño nuevo y vacío | Sale la tarjeta **«Empieza un diseño»** sobre el lienzo con los comandos a un clic; desaparece al abrir una herramienta y vuelve si se cancela; «×» la cierra; con «No mostrar más» no vuelve a salir |
 | GEN.38 | Exportar un engranaje con calidad **Baja** y luego **Alta** | La revisión de abajo avisa con calidad baja de que la malla se aparta del volumen del sólido (más del 2 %) y con alta ya no |
+| PAR.PK2.1 | Par de engranajes: enfoca «Juego entre dientes» | Sale una flecha en el eje de la rueda 2, a lo largo de la línea de ejes, que mide el juego (0,15 mm) |
+| PAR.PK2.2 | Enfoca «Ángulo de presión» y luego «Ángulo de hélice» | Sale un arco: el de presión en el punto primitivo de la rueda 1 (entre la tangente y la línea de acción), el de hélice entre el eje de la rueda y el diente; los dos crecen al subir el valor |
 
 ### 4.5 Todos los generadores: reabrir, recordar y restablecer
 

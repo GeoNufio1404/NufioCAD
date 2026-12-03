@@ -476,7 +476,11 @@ public:
                 length("bisagra_pasador", "Pasador (filamento)", 1.75, 1.0, 6.0, "El agujero queda 0,3 mm más ancho", "bisagra", 1),
                 clips,
                 length("clip_ancho", "Ancho de los clips", 10.0, 4.0, 60.0, {}, "clips", 1),
-                length("clip_largo", "Largo de los clips", 8.0, 5.0, 30.0, "Lo que baja la lengüeta por fuera de la caja", "clips", 1)}, {{"forma", "Medidas de la caja"}, {"tapa", "Tapa y cierre"}, {"divisiones", "Interior y ventilación"}, {"patas", "Patas"}, {"ranuras_pared", "Ranuras en las paredes"}, {"bisagra", "Bisagra"}, {"clips", "Clips"}});
+                length("clip_largo", "Largo de los clips", 8.0, 5.0, 30.0, "Lo que baja la lengüeta por fuera de la caja", "clips", 1),
+                length("clip_holgura", "Holgura de los clips", 0.2, 0.0, 0.6,
+                       "Aire entre el gancho y la pared de la caja: más holgura encaja más fácil pero agarra menos (0,2 va bien en la mayoría de las impresoras)", "clips", 1),
+                length("clip_chaflan", "Chaflán de entrada del gancho", 0.0, 0.0, 1.0,
+                       "Rampa en la punta del gancho (la que toca el resalte al cerrar) para que la tapa encaje sin forzar; se hace en tres escalones (0 = sin chaflán)", "clips", 1)}, {{"forma", "Medidas de la caja"}, {"tapa", "Tapa y cierre"}, {"divisiones", "Interior y ventilación"}, {"patas", "Patas"}, {"ranuras_pared", "Ranuras en las paredes"}, {"bisagra", "Bisagra"}, {"clips", "Clips"}});
     }
 
     std::map<std::string, ArrowSpec> arrows() const override
@@ -546,7 +550,17 @@ public:
              }, {}, true)},
             {"clip_largo", worldArrow('z', [lidX, lidZ, hinged, width](const GeneratorValues& v) {
                  return Point{lidX(v) + width(v) / 2.0 + 2.6, 0.0, hinged(v) ? lidZ(v) : v.at("tapa")};
-             }, [hinged](const GeneratorValues& v) { return hinged(v) ? -answer(v, "clip_largo") : answer(v, "clip_largo"); })}};
+             }, [hinged](const GeneratorValues& v) { return hinged(v) ? -answer(v, "clip_largo") : answer(v, "clip_largo"); })},
+            // El aire entre el gancho y la pared, a media altura del gancho (que mide 1,5 de alto en la punta de la lengüeta).
+            {"clip_holgura", worldArrow('x', [lidX, lidZ, hinged, width](const GeneratorValues& v) {
+                 const double reach = answer(v, "clip_largo");
+                 return Point{lidX(v) + width(v) / 2.0, 0.0, hinged(v) ? lidZ(v) - reach + 0.75 : v.at("tapa") + reach - 0.75};
+             })},
+            // El chaflán, desde la cara de la punta del gancho (la de abajo con la tapa cerrada; la de arriba con la tapa aparte).
+            {"clip_chaflan", worldArrow('z', [lidX, lidZ, hinged, width](const GeneratorValues& v) {
+                 const double reach = answer(v, "clip_largo");
+                 return Point{lidX(v) + width(v) / 2.0 + answer(v, "clip_holgura", 0.2), 0.0, hinged(v) ? lidZ(v) - reach : v.at("tapa") + reach};
+             }, [hinged](const GeneratorValues& v) { return hinged(v) ? answer(v, "clip_chaflan") : -answer(v, "clip_chaflan"); })}};
     }
 
     Recipe make(const GeneratorValues& values, const std::string& suffix) const override
@@ -839,9 +853,13 @@ public:
         // lo abraza. Medidas (mm): resalte de 1 de saliente y 1,5 de alto; la lengüeta a 1,4 de la pared y 1,2 de gruesa; el
         // gancho entra 1,2 hacia la pared y sube 1,5. Con la tapa cerrada el gancho queda justo bajo el resalte.
         if (clips) {
-            const std::string cw = p("clip_ancho"), cl = p("clip_largo");
+            const std::string cw = p("clip_ancho"), cl = p("clip_largo"), gap = p("clip_holgura"), chamfer = p("clip_chaflan");
             param(cw, v("clip_ancho"));
             param(cl, v("clip_largo"));
+            // Los diseños anteriores no traen estas dos: 0,2 de holgura (lo que había) y sin chaflán.
+            const double chamferSize = answer(values, "clip_chaflan");
+            param(gap, answer(values, "clip_holgura", 0.2));
+            param(chamfer, chamferSize);
             for (int side = 0; side < 2; ++side) {
                 const std::string sg = side == 0 ? "" : "-";
                 const std::string tag = side == 0 ? "a" : "b";
@@ -866,7 +884,27 @@ public:
                 }
                 recipe.features.push_back(addBox("Tapa: puente del clip " + tag, Operation::Join, "2.5", cw, bridgeZ, tapa, bridgeX, ""));
                 recipe.features.push_back(addBox("Tapa: lengüeta del clip " + tag, Operation::Join, "1.2", cw, tabZ, tabH, tabX, ""));
-                recipe.features.push_back(addBox("Tapa: gancho del clip " + tag, Operation::Join, "1.4", cw, hookZ, "1.5", hookX, ""));
+                // El gancho va desde «holgura» de la pared hasta 1,6 (la cara de fuera no se mueve: la holgura le quita material por dentro).
+                const auto hookAt = [&](const std::string& inner) {
+                    return lidXs + (side == 0 ? " + " : " - ") + "(" + ancho + "/2 + (" + inner + " + 1.6)/2)";
+                };
+                if (chamferSize <= 0.0) {
+                    recipe.features.push_back(addBox("Tapa: gancho del clip " + tag, Operation::Join, "1.6 - " + gap, cw, hookZ, "1.5", hookAt(gap), ""));
+                } else {
+                    // Con chaflán de entrada: la rampa (a 45°) de la arista de la punta, del lado de la pared, hecha en tres escalones.
+                    // La punta es la cara de abajo (tapa cerrada sobre la caja) o la de arriba (tapa aparte, que se da vuelta al cerrar).
+                    constexpr int kSteps = 3;
+                    const std::string tip = "(" + hookZ + ")";
+                    for (int step = 0; step < kSteps; ++step) {
+                        const std::string inner = "(" + gap + " + " + chamfer + " - " + std::to_string((step + 0.5) / kSteps) + "*" + chamfer + ")";
+                        const std::string z = hinge ? tip + " + " + std::to_string(step) + "*" + chamfer + "/" + std::to_string(kSteps)
+                                                    : tip + " + 1.5 - " + std::to_string(step + 1) + "*" + chamfer + "/" + std::to_string(kSteps);
+                        recipe.features.push_back(addBox("Tapa: gancho del clip " + tag + ", escalón " + std::to_string(step + 1), Operation::Join,
+                                                         "1.6 - " + inner, cw, z, chamfer + "/" + std::to_string(kSteps), hookAt(inner), ""));
+                    }
+                    recipe.features.push_back(addBox("Tapa: gancho del clip " + tag, Operation::Join, "1.6 - " + gap, cw,
+                                                     hinge ? tip + " + " + chamfer : tip, "1.5 - " + chamfer, hookAt(gap), ""));
+                }
             }
         }
 
@@ -883,6 +921,18 @@ public:
 // --- Letrero y llavero con texto -----------------------------------------------------------
 // Una placa con el texto en relieve (cuerpo aparte, para otro color) o grabado, con o sin anilla para llavero. Las
 // letras salen del contorno de la fuente elegida y quedan en un sketch editable.
+
+// La distancia de una línea base a la siguiente en un letrero (mm). Con «interlinea_pct»: ese porcentaje de una línea normal (1,2
+// veces el tamaño del texto). Los diseños anteriores guardaron «interlinea», el espacio extra en mm sobre 1,1 veces el tamaño (y
+// los anteriores a eso, nada: 2 mm); siguen dando exactamente lo mismo.
+double lineSpacingMm(const GeneratorValues& v)
+{
+    const double height = v.at("altura_texto");
+    if (const auto it = v.find("interlinea_pct"); it != v.end()) {
+        return height * 1.2 * it->second / 100.0;
+    }
+    return height * 1.1 + answer(v, "interlinea", 2.0);
+}
 
 class Sign final : public Generator {
 public:
@@ -938,12 +988,22 @@ public:
                                                        "En relieve (un solo cuerpo)"});
         mode.value = 3.0;
         mode.hint = "«Otro cuerpo» deja el texto aparte para imprimirlo en otro color";
+        // El interlineado es un porcentaje del tamaño del texto (una cantidad, sin «mm»): 100 % = una línea normal, 1,2 veces el
+        // tamaño. Los diseños anteriores guardaron «interlinea» en mm (extra sobre 1,1 veces el tamaño): se leen en make().
+        GeneratorField lineSpacing;
+        lineSpacing.key = "interlinea_pct";
+        lineSpacing.label = "Interlineado (%)";
+        lineSpacing.kind = K::Count;
+        lineSpacing.value = 100.0;
+        lineSpacing.min = 50.0;
+        lineSpacing.max = 300.0;
+        lineSpacing.hint = "Distancia de una línea a la siguiente, en % del tamaño del texto: 100 % es una línea normal (solo con varias líneas)";
         return grouped({choice("tipo", "Tipo", {"Letrero", "Llavero"}),
                 text,
                 font,
                 length("altura_texto", "Tamaño del texto", 20.0, 3.0, 300.0, "Tamaño de la fuente; las letras mayúsculas miden ~70 %"),
                 choice("alineacion", "Alineación", {"Centrado", "A la izquierda", "A la derecha"}),
-                length("interlinea", "Espacio entre líneas", 2.0, 0.0, 100.0, "Se suma a la altura del texto (solo con varias líneas)"),
+                lineSpacing,
                 mode,
                 length("margen", "Margen de la placa", 5.0, 1.0, 100.0, "Entre el texto y el borde"),
                 length("grosor", "Grosor de la placa", 3.0, 0.8, 50.0),
@@ -979,12 +1039,12 @@ public:
         const auto bottom = [](const GeneratorValues& v) { return int(v.at("modo")) == 2 ? 0.0 : v.at("margen"); };
         ArrowSpec textHeight{0, 'y', false};
         textHeight.at = [bottom](const GeneratorValues& v) { return std::array<double, 3>{kCenter, bottom(v), v.at("grosor")}; };
+        // El interlineado se mide de una línea base a la siguiente: desde la de abajo hacia arriba (otra línea arriba).
         ArrowSpec spacing{0, 'y', false};
-        spacing.at = [bottom](const GeneratorValues& v) {
-            return std::array<double, 3>{kCenter, bottom(v) + v.at("altura_texto"), v.at("grosor")};
-        };
+        spacing.at = [bottom](const GeneratorValues& v) { return std::array<double, 3>{kCenter, bottom(v), v.at("grosor")}; };
+        spacing.length = [](const GeneratorValues& v) { return lineSpacingMm(v); };
         return {{"grosor", {0, 'z', false}}, {"relieve", relief}, {"margen", margin}, {"esquina", corner},
-                {"anilla", ring}, {"agujero", hole}, {"altura_texto", textHeight}, {"interlinea", spacing}};
+                {"anilla", ring}, {"agujero", hole}, {"altura_texto", textHeight}, {"interlinea_pct", spacing}};
     }
 
     Recipe make(const GeneratorValues& values, const std::string& suffix) const override
@@ -998,10 +1058,9 @@ public:
 
         // El contorno de las letras, línea por línea: la primera arriba y las demás debajo, a la distancia de una línea base a la
         // siguiente (altura del texto por 1,1 más el espacio extra), alineadas a la izquierda, al centro o a la derecha.
-        // Los diseños anteriores no traen alineación ni espacio: se leen como centrado y 2 mm.
+        // Los diseños anteriores no traen alineación ni interlineado: se leen como centrado y 2 mm de espacio extra.
         const int align = values.count("alineacion") != 0 ? int(values.at("alineacion")) : 0;
-        const double extraSpace = values.count("interlinea") != 0 ? values.at("interlinea") : 2.0;
-        const double pitch = v("altura_texto") * 1.1 + extraSpace;
+        const double pitch = lineSpacingMm(values);
         std::vector<std::string> lines;
         {
             std::string current;
@@ -1358,7 +1417,35 @@ public:
             {"modulo", centeredOn(0, pitch("dientes_1"))}, {"dientes_1", centeredOn(0, pitch("dientes_1"))},
             {"dientes_2", centeredOn(1, pitch("dientes_2"))}};
         addTuningArrows(all, [](const GeneratorValues& v) { return v.at("modulo") * v.at("dientes_1") / 2.0; });
+        // El juego se suma a la distancia entre ejes: la flecha sale del eje de la rueda 2 sin juego (módulo·(z1 + z2)/2) y
+        // mide el juego, a lo largo de la línea de ejes y a media altura de la rueda.
+        all["juego"] = worldArrow('x', [](const GeneratorValues& v) {
+            return std::array<double, 3>{v.at("modulo") * (v.at("dientes_1") + v.at("dientes_2")) / 2.0, 0.0, v.at("ancho_rueda") / 2.0};
+        });
         return all;
+    }
+
+    // Los ángulos, en el punto primitivo de la rueda 1 (la que está en el origen): el de presión, entre la tangente a la
+    // circunferencia primitiva y la línea de acción; el de hélice, entre el eje de la rueda y la dirección del diente (como en la
+    // herramienta Engranaje).
+    std::map<std::string, ArcSpec> arcs() const override
+    {
+        const auto pitchPoint = [](const GeneratorValues& v) {
+            return std::array<double, 3>{v.at("modulo") * v.at("dientes_1") / 2.0, 0.0, 0.0};
+        };
+        const auto size = [](const GeneratorValues& v) { return std::max(3.0 * v.at("modulo"), 3.0); };
+        ArcSpec pressure;
+        pressure.axis = 'z';
+        pressure.startAxis = 'y';
+        pressure.center = pitchPoint;
+        // El de presión es el más pequeño de las flechas: medio radio primitivo, proporcional a la rueda.
+        pressure.radius = [size](const GeneratorValues& v) { return std::max(0.5 * v.at("modulo") * v.at("dientes_1") / 2.0, size(v)); };
+        ArcSpec helix;
+        helix.axis = 'x';
+        helix.startAxis = 'z';
+        helix.center = pitchPoint;
+        helix.radius = [size](const GeneratorValues& v) { return 1.5 * size(v); };
+        return {{"presion", pressure}, {"helice", helix}};
     }
 
     Recipe make(const GeneratorValues& values, const std::string& suffix) const override
