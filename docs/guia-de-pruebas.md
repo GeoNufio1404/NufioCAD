@@ -676,6 +676,8 @@ Código: **FLE**.
 | FLE.14 | **Generadores** (Caja con tapa, Lightbox, Letrero, Par de engranajes): haz clic en radio de esquinas, grosor del labio, diámetro de postes y agujeros (cierre con tornillos), margen, anilla y agujero de la anilla (llavero), módulo, dientes y agujeros del par | Cada medida tiene su flecha sobre la pieza: los postes y los agujeros en la esquina de arriba a la derecha, los agujeros del par en el centro de la rueda, el módulo y los dientes como Ø primitivo |
 | FLE.15 | **Redondeo / Chaflán** (tamaño), **Vaciado** (espesor), **Agujero** (diámetro, profundidad, cabeza), **Engranaje** (módulo y dientes = diámetro primitivo, ancho, agujero), **Rosca** (paso) y **Posición X / Y** de Caja, Cilindro, Rosca y Engranaje | Cada medida tiene su flecha: el tamaño del redondeo desde la arista hacia dentro (solo aristas rectas), el espesor desde la cara abierta, el agujero en el primero de los círculos del sketch, X e Y desde el origen del plano |
 | FLE.16 | Acepta o cancela la herramienta | No queda ninguna flecha en la vista |
+| FLE.17 | Crea un **Cilindro**, abre **Redondeo**, elige el borde de la tapa superior (una circunferencia) y haz clic en «Radio» | Sale la flecha turquesa del radio desde un punto del borde (su punto medio) y hacia dentro de la pieza; antes, en una arista curva, no salía ninguna |
+| FLE.18 | En el mismo Redondeo con el borde circular, cambia el radio y pasa a **Chaflán** con el mismo borde | La flecha sigue al valor (más larga con un radio mayor) y no sale en aristas que no son rectas ni circulares (por ejemplo, el borde de una elipse) |
 
 ### 3.4 Mover y girar arrastrando (estilo Orca)
 

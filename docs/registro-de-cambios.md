@@ -10,6 +10,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK1: flecha del redondeo en aristas curvas y pasos de prueba de las flechas de Extruir, Revolución, Agujero y Unión
+- **Redondeo / chaflán de una arista curva:** `EdgeTool::dimensionArrow` ya no devuelve nada si la arista es una circunferencia o un arco (el borde de la tapa de un cilindro): la flecha sale del punto medio de la curva, perpendicular a su tangente y hacia el centro de la pieza, igual que en una arista recta. Una curva que no es círculo ni arco (elipse, spline) sigue sin flecha. La detección del punto y la tangente está en la función `edgeSpot` (sin tocar la geometría). Archivos: `src/app/src/FeatureToolsProfile.cpp`; `FeatureTools.hpp` (solo `friend struct InterfaceCheckSteps`, que obliga a compilar con `/limpio`).
+- **Pruebas de interfaz:** `src/app/src/InterfaceCheck_flechas.cpp` (nuevo, listado en `src/app/CMakeLists.txt`): «Flechas de Extruir, Revolución, Agujero y Unión» (cada medida visible tiene flecha o arco, la flecha tiene largo y no queda un cuadro numérico sin registrar; Extruir y Revolución con «Dos lados», Agujero simple, abocardado, avellanado y sobre una cara, Unión en cinco tipos) y «Redondeo: flecha del radio en el borde curvo de un cilindro».
+- **Hueco conocido:** la inclinación X/Y de la unión esférica (`tiltX`, `tiltY`) se registra como medida pero no tiene flecha ni arco (`FeatureToolsMore.cpp`, fuera de este encargo); el paso la exime a propósito.
+- **Volver atrás:** revertir la fusión de `feature/pk1-flechas`.
+
+---
+
 ## 2 dic. 2026 — G1: avisar antes de perder lo editado a mano al reabrir un generador
 - Al aceptar un generador reabierto (clic derecho › «Reabrir «…»…»), si alguna operación del grupo (o un parámetro de la receta) se cambió a mano desde que se generó, sale un cuadro «Rehacer «…» descartará los cambios hechos a mano en: … ¿Continuar?» con Aceptar y Cancelar (hasta 5 nombres y «y N más»). Cancelar no cambia nada y el formulario sigue abierto; Aceptar rehace como antes (y se deshace igual). Sin cambios a mano no sale el cuadro.
 - Detección (`ReplaceRecipe::handEdited`): compara cada operación con la que daría la receta con las respuestas guardadas, sin recalcular geometría: números sin expresión, expresiones, dependencias y, en los sketches, curvas y cotas. No detecta cambios en opciones sin número (dirección, tipo de operación…). Archivos: `src/commands/src/ReplaceRecipe.cpp` y su `.hpp`, `src/app/src/MainWindow.cpp` (`finishTool`); pruebas en `tests/test_edge_ops.cpp` y `tests/test_generators_audit.cpp` (`[reopen]`). Para volver atrás: revertir el commit.
