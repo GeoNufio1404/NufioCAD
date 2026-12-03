@@ -191,7 +191,9 @@ private:
         std::unique_ptr<document::Feature> original;  // la unión antes de arrastrar
         std::unique_ptr<document::Feature> edited;    // la unión con el valor de ahora
         double startValue = 0.0;                  // el ángulo o el deslizamiento de antes
+        double dropZ = 0.0;                       // «Dejar caer»: lo que baja o sube para que la base quede en z = 0
     };
+    bool dropToPlane_ = true;  // «Dejar caer al plano XY» (en Vista; se recuerda en QSettings)
     std::unique_ptr<BodyDragState> bodyDrag_;
     void connectBodyDrag();
     bool canDragBody(const std::string& key);

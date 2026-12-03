@@ -10,6 +10,13 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK7c: arrastrar piezas con «Dejar caer al plano XY» y altura con Mayús (A6)
+Rama `feature/pk7c-dejar-caer`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- Al arrastrar un cuerpo suelto ya no se mueve sobre el plano de la pantalla (se hundía bajo el plano XY): se mueve **solo en X e Y**, cortando el rayo del ratón con el plano horizontal del punto agarrado (con la vista casi de canto, < 10°, se proyecta el movimiento de pantalla sobre X/Y). Opción **Vista › Dejar caer al plano XY al arrastrar** (encendida por omisión, se recuerda en QSettings `assembly/dropToPlane`): la base (z mínima) queda en z = 0, también si la pieza estaba en el aire (la barra de estado lo dice); la bajada va en el mismo Mover (un solo paso de deshacer). Apagada: conserva la altura y, con **Mayús mantenido durante el arrastre**, solo sube o baja (se vuelve a anclar al cambiar, sin saltos); con Dejar caer encendido Mayús no cambia la altura (la barra de estado dice que apagues la opción). Mayús al pulsar sigue siendo el rectángulo de selección; las uniones, los fijos y el clic sin mover no cambian.
+- Archivos: `Viewport.hpp/.cpp`, `ViewportImpl.hpp` (`setBodyDragMotion`, `Impl::bodyDragDelta`), `MainWindowAssembly.cpp` (`beginBodyDrag`, `moveBodyDrag`), `MainWindowMenus.cpp`, `MainWindow.hpp`, paso `DropToPlaneDrag` en `InterfaceCheck_pk7.cpp`.
+
+---
+
 ## 2 dic. 2026 — PK10: cierre de la hoja de ruta tras las mejoras pequeñas (solo documentación)
 Rama `feature/pk10-docs`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
 - `hoja-de-ruta.md`: las casillas de cotas sin valor y de expresiones con cm (categoría P) se cierran como «No se hace»; M1 asimétrico, M3, U1, V3 y V4 pasan a «X — Más adelante»; se marcan como hechas E9, A6, A7, T2/AU4, F4, U3 y la cancelación de exportar, y como hechas en parte (con «Hecho … Pendiente de …») G1, G4, G5, F2, F3, I1, U4, AU4 y AU5; se corrigen los textos viejos (flecha del cable y del tamaño del texto, tecla `G`, reproducir de la timeline).

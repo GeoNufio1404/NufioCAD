@@ -922,6 +922,17 @@ void MainWindow::createMenus()
     floating->setToolTip(QStringLiteral("El panel de cada herramienta flota sobre el lienzo (arriba a la derecha) en vez de ir acoplado"));
     connect(floating, &QAction::toggled, this,
             [](bool on) { QSettings().setValue(QStringLiteral("view/floatingCommands"), on); });
+    auto* dropAction = view->addAction(QStringLiteral("&Dejar caer al plano XY al arrastrar"));
+    dropAction->setCheckable(true);
+    dropToPlane_ = QSettings().value(QStringLiteral("assembly/dropToPlane"), true).toBool();
+    dropAction->setChecked(dropToPlane_);
+    dropAction->setToolTip(QStringLiteral("Al arrastrar una pieza solo se mueve en X e Y y su base queda en el plano XY. "
+                                          "Apagado: conserva su altura y, con Mayús mantenido durante el arrastre, solo sube o baja"));
+    connect(dropAction, &QAction::toggled, this, [this](bool on) {
+        dropToPlane_ = on;
+        QSettings().setValue(QStringLiteral("assembly/dropToPlane"), on);
+    });
+    view->addSeparator();
     QMenu* panels = view->addMenu(QStringLiteral("&Paneles"));
     panels->addAction(navigatorDock_->toggleViewAction());
     panels->addAction(propertiesDock_->toggleViewAction());

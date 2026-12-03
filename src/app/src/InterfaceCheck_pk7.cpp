@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace nuf::app {
 
@@ -170,6 +171,121 @@ NUF_EXTRA_STEP(AlwaysOnBodyDrag, "Arrastrar piezas siempre activo: libre, fija, 
     w.commands_.undo();
     check.waitIdle();
     check.expect(w.document_.featureCount() == beforeFree, QStringLiteral("un deshacer no quitó el Mover"));
+    check.undoAll();
+}
+
+// «Dejar caer al plano XY» y altura con Mayús (PK7c), con QMouseEvent reales al visor: una caja elevada.
+NUF_EXTRA_STEP(DropToPlaneDrag, "Arrastrar: Dejar caer al plano XY, altura conservada y Mayús durante el arrastre")
+{
+    MainWindow& w = check.window_;
+    const bool before = w.dropToPlane_;
+    const auto box = [&] { return w.document_.result().bodies.front().shape.bounds(); };
+    {
+        auto b = std::make_unique<document::BoxFeature>();
+        b->base.origin = document::OriginPlane::XY;
+        w.commands_.push(std::make_unique<commands::AddFeature>(std::move(b)));
+        check.waitIdle();
+        auto up = std::make_unique<document::MoveFeature>();
+        up->body = w.document_.result().bodies.front().key;
+        up->translation = {0.0, 0.0, 30.0};
+        w.commands_.push(std::make_unique<commands::AddFeature>(std::move(up)));
+        check.waitIdle();
+    }
+    const geometry::Box start = box();
+    check.expect(std::abs(start.min.z - 30.0) < 1e-3, QStringLiteral("la caja de partida no quedó elevada a 30 mm"));
+    w.viewport_->fitAll();
+    check.settle(300);
+    const std::size_t features0 = w.document_.featureCount();
+    const auto send = [&](QEvent::Type type, const QPointF& at, Qt::KeyboardModifiers mods) {
+        QMouseEvent event(type, at, w.viewport_->mapToGlobal(at), Qt::LeftButton,
+                          type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::MouseButtons(Qt::LeftButton), mods);
+        QApplication::sendEvent(w.viewport_, &event);
+    };
+    const QPointF middle(w.viewport_->width() / 2.0, w.viewport_->height() / 2.0);
+    const double far = QApplication::startDragDistance() * 4.0 + 10.0;
+    const double step = std::min(w.viewport_->width(), w.viewport_->height()) / 12.0;
+    // El punto donde el ratón agarra la caja: se prueba alrededor del centro (puede caer sobre ejes o planos de origen).
+    std::optional<QPointF> grabAt;
+    for (const QPointF offset : {QPointF(0, 0), QPointF(step, 0), QPointF(-step, 0), QPointF(0, step), QPointF(0, -step),
+                                 QPointF(step, step), QPointF(-step, -step), QPointF(step, -step), QPointF(-step, step)}) {
+        bool started = false;
+        const auto link = QObject::connect(w.viewport_, &render::Viewport::bodyDragStarted, w.viewport_,
+                                           [&](const QString&, const sketch::Vec3&) { started = true; });
+        send(QEvent::MouseButtonPress, middle + offset, Qt::NoModifier);
+        send(QEvent::MouseMove, middle + offset + QPointF(far, 0), Qt::NoModifier);
+        send(QEvent::MouseButtonRelease, middle + offset + QPointF(far, 0), Qt::NoModifier);
+        QObject::disconnect(link);
+        check.waitIdle();
+        while (w.document_.featureCount() > features0) {
+            w.commands_.undo();
+        }
+        check.waitIdle();
+        if (started) {
+            grabAt = middle + offset;
+            break;
+        }
+    }
+    check.expect(grabAt.has_value(), QStringLiteral("el ratón simulado no agarró la caja elevada"));
+    if (grabAt) {
+        const QPointF at = *grabAt;
+        // 1) Dejar caer encendido: x/y cambian y la base queda en z = 0, todo en un solo paso de deshacer.
+        w.dropToPlane_ = true;
+        send(QEvent::MouseButtonPress, at, Qt::NoModifier);
+        send(QEvent::MouseMove, at + QPointF(far, 0), Qt::NoModifier);
+        send(QEvent::MouseMove, at + QPointF(far, far / 2), Qt::NoModifier);
+        send(QEvent::MouseButtonRelease, at + QPointF(far, far / 2), Qt::NoModifier);
+        check.waitIdle();
+        const geometry::Box dropped = box();
+        check.expect(std::abs(dropped.min.z) < 1e-3, QStringLiteral("con Dejar caer la base no quedó en z = 0 (z = %1)").arg(dropped.min.z));
+        check.expect(std::abs(dropped.min.x - start.min.x) + std::abs(dropped.min.y - start.min.y) > 1e-3,
+                     QStringLiteral("con Dejar caer la caja no se movió en X/Y"));
+        check.expect(w.document_.featureCount() == features0 + 1, QStringLiteral("el arrastre no fue una sola operación"));
+        w.commands_.undo();
+        check.waitIdle();
+        check.expect(std::abs(box().min.z - 30.0) < 1e-3, QStringLiteral("un deshacer no devolvió la caja a su altura"));
+
+        // 2) Apagado: x/y cambian y la altura se conserva.
+        w.dropToPlane_ = false;
+        send(QEvent::MouseButtonPress, at, Qt::NoModifier);
+        send(QEvent::MouseMove, at + QPointF(far, 0), Qt::NoModifier);
+        send(QEvent::MouseMove, at + QPointF(far, far / 2), Qt::NoModifier);
+        send(QEvent::MouseButtonRelease, at + QPointF(far, far / 2), Qt::NoModifier);
+        check.waitIdle();
+        const geometry::Box kept = box();
+        check.expect(std::abs(kept.min.z - 30.0) < 1e-3, QStringLiteral("apagado Dejar caer la altura cambió (z = %1)").arg(kept.min.z));
+        check.expect(std::abs(kept.min.x - start.min.x) + std::abs(kept.min.y - start.min.y) > 1e-3,
+                     QStringLiteral("apagado Dejar caer la caja no se movió en X/Y"));
+        w.commands_.undo();
+        check.waitIdle();
+
+        // 3) Apagado y Mayús durante el arrastre: de ahí en adelante solo cambia z (x/y quedan donde estaban).
+        send(QEvent::MouseButtonPress, at, Qt::NoModifier);
+        send(QEvent::MouseMove, at + QPointF(far, 0), Qt::NoModifier);
+        const sketch::Vec3 flat = w.bodyDrag_ ? w.bodyDrag_->translation : sketch::Vec3{};
+        check.expect(w.bodyDrag_ != nullptr, QStringLiteral("no empezó el arrastre con Dejar caer apagado"));
+        send(QEvent::MouseMove, at + QPointF(far, far), Qt::ShiftModifier);
+        send(QEvent::MouseMove, at + QPointF(far, 2 * far), Qt::ShiftModifier);
+        const sketch::Vec3 lifted = w.bodyDrag_ ? w.bodyDrag_->translation : sketch::Vec3{};
+        send(QEvent::MouseButtonRelease, at + QPointF(far, 2 * far), Qt::ShiftModifier);
+        check.waitIdle();
+        check.expect(std::abs(lifted.x - flat.x) < 1e-6 && std::abs(lifted.y - flat.y) < 1e-6,
+                     QStringLiteral("con Mayús cambió X/Y (de %1,%2 a %3,%4)").arg(flat.x).arg(flat.y).arg(lifted.x).arg(lifted.y));
+        check.expect(std::abs(lifted.z) > 1e-3, QStringLiteral("con Mayús no cambió la altura"));
+        check.expect(std::abs(box().min.z - 30.0 - lifted.z) < 1e-3, QStringLiteral("la altura final no es la del arrastre"));
+        w.commands_.undo();
+        check.waitIdle();
+
+        // 4) Encendido, Mayús no cambia la altura: la base sigue en z = 0.
+        w.dropToPlane_ = true;
+        send(QEvent::MouseButtonPress, at, Qt::NoModifier);
+        send(QEvent::MouseMove, at + QPointF(far, 0), Qt::NoModifier);
+        send(QEvent::MouseMove, at + QPointF(far, far), Qt::ShiftModifier);
+        send(QEvent::MouseButtonRelease, at + QPointF(far, far), Qt::ShiftModifier);
+        check.waitIdle();
+        check.expect(std::abs(box().min.z) < 1e-3, QStringLiteral("con Dejar caer, Mayús cambió la altura"));
+    }
+    w.dropToPlane_ = before;
+    w.viewport_->clearModelSelection();
     check.undoAll();
 }
 

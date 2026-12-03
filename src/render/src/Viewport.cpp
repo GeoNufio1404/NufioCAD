@@ -601,6 +601,82 @@ void Viewport::setBodyDragEnabled(bool on)
 
 bool Viewport::bodyDragEnabled() const { return impl_->bodyDragEnabled; }
 
+void Viewport::setBodyDragMotion(BodyDragMotion motion, double groundOffsetZ)
+{
+    impl_->dragMotion = motion;
+    impl_->dragGroundOffsetZ = groundOffsetZ;
+    impl_->dragAnchored = false;
+    impl_->dragBase = gp_Vec(0, 0, 0);
+    impl_->dragLast = gp_Vec(0, 0, 0);
+    impl_->dragVertical = false;
+}
+
+// Dónde corta el rayo del ratón el plano horizontal del punto agarrado; nada si la vista está casi de canto (< ~10°).
+std::optional<gp_Pnt> Viewport::Impl::groundPoint(const Vec2i& pixel) const
+{
+    double x = 0, y = 0, z = 0, dx = 0, dy = 0, dz = 0;
+    view->ConvertWithProj(pixel.x(), pixel.y(), x, y, z, dx, dy, dz);
+    const gp_Vec ray(dx, dy, dz);
+    if (ray.Magnitude() < 1e-12 || std::abs(ray.Z() / ray.Magnitude()) < 0.17364817766693033 /* sen 10° */) {
+        return std::nullopt;
+    }
+    const double t = (dragGrab.Z() + dragGroundOffsetZ + dragBase.Z() - z) / ray.Z();
+    return gp_Pnt(x, y, z).Translated(ray * t);
+}
+
+// El punto de X/Y que sigue al ratón: el del plano horizontal o, con la vista casi de canto, el del plano de la pantalla
+// (el movimiento de pantalla proyectado sobre X/Y).
+std::optional<gp_Pnt> Viewport::Impl::horizontalPoint(const Vec2i& pixel) const
+{
+    if (const auto hit = groundPoint(pixel)) {
+        return hit;
+    }
+    return dragPlanePoint(pixel);
+}
+
+// El desplazamiento total del arrastre según el modo; nada si no se puede medir con este píxel.
+std::optional<gp_Vec> Viewport::Impl::bodyDragDelta(const Vec2i& pixel, bool shift)
+{
+    if (dragMotion == Viewport::BodyDragMotion::Screen) {
+        const auto hit = dragPlanePoint(pixel);
+        if (!hit) {
+            return std::nullopt;
+        }
+        return gp_Vec(dragGrab, *hit);
+    }
+    const bool vertical = dragMotion == Viewport::BodyDragMotion::GroundOrShiftVertical && shift;
+    if (!dragAnchored || vertical != dragVertical) {
+        // Se ancla de nuevo en el punto de ahora, con lo ya arrastrado como base: sin saltos al cambiar de modo.
+        const Vec2i anchor = dragAnchored ? pixel : dragPressPoint;  // el primero, desde donde se pulsó
+        dragBase = dragLast;
+        dragVertical = vertical;
+        dragAnchored = true;
+        dragAnchorPixel = anchor;
+        dragAnchorHit = horizontalPoint(anchor).value_or(gp_Pnt(dragGrab.X() + dragBase.X(), dragGrab.Y() + dragBase.Y(), dragGrab.Z()));
+    }
+    gp_Vec delta = dragBase;
+    if (vertical) {
+        // Cuántos píxeles ocupa un milímetro del eje Z en pantalla, y se proyecta el movimiento del ratón sobre él.
+        int p0x = 0, p0y = 0, p1x = 0, p1y = 0;
+        const double z0 = dragGrab.Z() + dragBase.Z();
+        view->Convert(dragGrab.X() + dragBase.X(), dragGrab.Y() + dragBase.Y(), z0, p0x, p0y);
+        view->Convert(dragGrab.X() + dragBase.X(), dragGrab.Y() + dragBase.Y(), z0 + 100.0, p1x, p1y);
+        const double sx = (p1x - p0x) / 100.0;
+        const double sy = (p1y - p0y) / 100.0;
+        const double len2 = sx * sx + sy * sy;
+        if (len2 > 1e-6) {
+            const double mx = pixel.x() - dragAnchorPixel.x();
+            const double my = pixel.y() - dragAnchorPixel.y();
+            delta.SetZ(dragBase.Z() + (mx * sx + my * sy) / len2);
+        }
+    } else if (const auto hit = horizontalPoint(pixel)) {
+        delta.SetX(dragBase.X() + hit->X() - dragAnchorHit.X());
+        delta.SetY(dragBase.Y() + hit->Y() - dragAnchorHit.Y());
+    }
+    dragLast = delta;
+    return delta;
+}
+
 void Viewport::setBodyDragFilter(std::function<bool(const std::string& key)> filter)
 {
     impl_->bodyDragFilter = std::move(filter);
@@ -942,9 +1018,8 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
                                  {impl_->dragGrab.X(), impl_->dragGrab.Y(), impl_->dragGrab.Z()});
         }
         if (impl_->dragMoved) {
-            if (const auto hit = impl_->dragPlanePoint(point)) {
-                emit bodyDragged(QString::fromStdString(impl_->dragKey),
-                                 {hit->X() - impl_->dragGrab.X(), hit->Y() - impl_->dragGrab.Y(), hit->Z() - impl_->dragGrab.Z()},
+            if (const auto delta = impl_->bodyDragDelta(point, bool(event->modifiers() & Qt::ShiftModifier))) {
+                emit bodyDragged(QString::fromStdString(impl_->dragKey), {delta->X(), delta->Y(), delta->Z()},
                                  bool(event->modifiers() & Qt::ControlModifier));
             }
         }

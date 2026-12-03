@@ -281,6 +281,15 @@ public:
     void setBodyDragEnabled(bool on);
     bool bodyDragEnabled() const;
     void setBodyDragFilter(std::function<bool(const std::string& key)> filter);
+    // Cómo se mide el arrastre (se fija al empezar, en la respuesta a bodyDragStarted):
+    //   Screen: sobre el plano de la pantalla (lo que necesitan las uniones).
+    //   Ground: solo en X e Y, cortando el rayo del ratón con el plano horizontal del punto agarrado (con la vista casi
+    //           de canto se proyecta el movimiento de pantalla sobre X/Y); el delta sale con z = 0.
+    //   GroundOrShiftVertical: igual, pero mientras se mantiene Mayús solo en Z (según el eje Z en pantalla). Al cambiar
+    //           de uno a otro se vuelve a anclar el punto de referencia, sin saltos.
+    // «groundOffsetZ»: cuánto se desplaza en Z el punto agarrado antes de medir (el plano horizontal pasa por grab.z + offset).
+    enum class BodyDragMotion { Screen, Ground, GroundOrShiftVertical };
+    void setBodyDragMotion(BodyDragMotion motion, double groundOffsetZ = 0.0);
 
 signals:
     // Se agarró el cuerpo «key» en el punto «grab» (en mm), se arrastró «delta» desde allí y se soltó. La dirección de

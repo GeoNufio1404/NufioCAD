@@ -379,8 +379,8 @@ void MainWindow::groupBodies(const std::vector<std::string>& keys)
 
 
 // --- Arrastrar piezas (A5 y A7) ------------------------------------------------------------------
-// Siempre activo, como en Fusion (A6): pulsar un cuerpo y mover más de unos píxeles lo arrastra sobre el plano de la
-// pantalla (con Ctrl, pegado a la rejilla); un clic sin mover selecciona; con un sketch o una herramienta abiertos no
+// Siempre activo, como en Fusion (A6): pulsar un cuerpo y mover más de unos píxeles lo arrastra solo en X e Y (con
+// «Dejar caer» su base queda en z = 0; sin él conserva la altura y Mayús mantenido lo mueve solo en Z); con Ctrl, pegado a la rejilla; un clic sin mover selecciona; con un sketch o una herramienta abiertos no
 // se arrastra; al soltar queda guardado como una operación Mover. Si el cuerpo está colocado por una
 // unión, el arrastre solo deja moverse como la unión permite: una giratoria gira, una deslizante desliza (y los
 // límites de la unión mandan); al soltar queda guardado el nuevo ángulo o desplazamiento en la propia unión.
@@ -468,12 +468,34 @@ void MainWindow::beginBodyDrag(const std::string& key, const sketch::Vec3& grab)
                 }
             }
         }
+        // «Dejar caer»: la base del grupo (su z mínima) queda en z = 0, también la altura de partida si estaba en el aire.
+        if (dropToPlane_ && !shapes.empty()) {
+            double lowest = shapes.front().bounds().min.z;
+            for (const geometry::Shape& shape : shapes) {
+                lowest = std::min(lowest, shape.bounds().min.z);
+            }
+            drag->dropZ = -lowest;
+        }
+        drag->translation = {0.0, 0.0, drag->dropZ};
+        viewport_->setBodyDragMotion(dropToPlane_ ? render::Viewport::BodyDragMotion::Ground
+                                                  : render::Viewport::BodyDragMotion::GroundOrShiftVertical,
+                                     drag->dropZ);
         viewport_->showGhost(shapes);
-        viewport_->setGhostMotion({}, {}, {});
+        viewport_->setGhostMotion({}, {}, drag->translation);
+    } else {
+        viewport_->setBodyDragMotion(render::Viewport::BodyDragMotion::Screen);
     }
+    const bool landing = !drag->joint && std::abs(drag->dropZ) > 1e-6;
+    const bool dropping = !drag->joint && dropToPlane_;
     bodyDrag_ = std::move(drag);
-    statusBar()->showMessage(QStringLiteral("Arrastrando: Ctrl pega a la rejilla; los fijos no se mueven; con una unión solo se mueve como ella permite"),
-                             4000);
+    QString message = QStringLiteral("Arrastrando: Ctrl pega a la rejilla; los fijos no se mueven; con una unión solo se mueve como ella permite");
+    if (dropping) {
+        message = landing ? QStringLiteral("La pieza baja al plano XY al arrastrarla (Dejar caer, en el menú Vista); Ctrl pega a la rejilla; para cambiar la altura apaga Dejar caer")
+                          : QStringLiteral("Arrastrando sobre el plano XY (Dejar caer); Ctrl pega a la rejilla; para cambiar la altura apaga Dejar caer en el menú Vista");
+    } else if (!bodyDrag_->joint) {
+        message = QStringLiteral("Arrastrando en X e Y conservando la altura: mantén Mayús para subir o bajar; Ctrl pega a la rejilla");
+    }
+    statusBar()->showMessage(message, 6000);
 }
 
 void MainWindow::moveBodyDrag(const sketch::Vec3& delta, bool snap)
@@ -488,6 +510,7 @@ void MainWindow::moveBodyDrag(const sketch::Vec3& delta, bool snap)
             const double step = std::max(viewport_->sketchGridStep(), 0.1);
             t = {std::round(t.x / step) * step, std::round(t.y / step) * step, std::round(t.z / step) * step};
         }
+        t.z += drag.dropZ;  // la bajada al plano va en el mismo Mover (no se redondea: la base debe quedar en z = 0)
         drag.translation = t;
         viewport_->setGhostMotion({}, {}, t);
         return;
