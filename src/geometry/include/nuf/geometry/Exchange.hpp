@@ -54,6 +54,8 @@ MeshReport analyzeMesh(const Shape& shape, const MeshQuality& quality);
 struct OverhangReport {
     double overhangArea = 0.0;  // mm²
     double totalArea = 0.0;     // mm²
+    // Índices (en la forma) de las caras con algún triángulo en voladizo, en orden y sin repetir.
+    std::vector<int> faces;
 };
 OverhangReport analyzeOverhang(const Shape& shape, const MeshQuality& quality, double maxAngleDegrees);
 
@@ -72,6 +74,9 @@ struct ThreeMfPart {
     std::uint32_t rgb = 0;
 };
 void writeThreeMf(const std::filesystem::path& path, const std::vector<ThreeMfPart>& parts, const MeshQuality& quality);
+// El color (0xRRGGBB) de fábrica del filamento que ocupa el lugar «index» (desde 0): el que lleva un cuerpo sin color elegido.
+// La paleta es de 8 y da la vuelta. El diálogo de exportar lo ofrece como valor inicial de cada botón de color.
+std::uint32_t defaultFilamentColor(std::size_t index);
 
 // Un STEP leído y reparado, listo para guardarse: solo los sólidos, en BREP
 // binario (así abrir el diseño no vuelve a analizar el STEP).

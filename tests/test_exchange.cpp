@@ -1,14 +1,18 @@
 #include <nuf/geometry/Cancel.hpp>
 #include <nuf/geometry/Exchange.hpp>
 #include <nuf/geometry/Modeling.hpp>
+#include <nuf/geometry/Printability.hpp>
 #include <nuf/sketch/Profiles.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -334,6 +338,154 @@ TEST_CASE("3MF: un ZIP con un objeto por cuerpo, nombres, materiales y volumen f
     REQUIRE_THAT(volumes[0], WithinRel(10.0 * 20.0 * 30.0, 1e-6));
     REQUIRE_THAT(volumes[1], WithinRel(3.14159265358979 * 25.0 * 8.0, 0.01));
     REQUIRE_THROWS_AS(writeThreeMf(tempFile("nada.3mf"), {}, MeshQuality::medium()), GeometryError);
+}
+
+namespace {
+
+// El XML del 3MF que se escribe con esas piezas.
+std::string threeMfXml(const std::vector<ThreeMfPart>& parts)
+{
+    const auto path = tempFile("colores.3mf");
+    writeThreeMf(path, parts, MeshQuality::low());
+    const std::string bytes = readAll(path);
+    std::filesystem::remove(path);
+    return bytes.substr(bytes.find("<?xml", bytes.find("3D/3dmodel.model")));
+}
+
+// Los colores de los materiales, en el orden en que salen.
+std::vector<std::string> materialColors(const std::string& xml)
+{
+    std::vector<std::string> colors;
+    for (std::size_t at = xml.find("displaycolor=\""); at != std::string::npos; at = xml.find("displaycolor=\"", at + 1)) {
+        colors.push_back(xml.substr(at + 14, 9));
+    }
+    return colors;
+}
+
+} // namespace
+
+TEST_CASE("3MF: sin elegir color cada cuerpo lleva el de la paleta de siempre", "[exchange][3mf][filamento]")
+{
+    const Shape box = extrudedRectangle(10, 10, 10);
+    std::vector<ThreeMfPart> parts;
+    for (int i = 0; i < 9; ++i) {
+        parts.push_back({box, "Cuerpo " + std::to_string(i + 1), 0});
+    }
+    const std::vector<std::string> expected = {"#E0592AFF", "#2F80EDFF", "#27AE60FF", "#F2C94CFF", "#9B51E0FF",
+                                               "#EB5757FF", "#56CCF2FF", "#4F4F4FFF", "#E0592AFF"};
+    CHECK(materialColors(threeMfXml(parts)) == expected);
+    // El diálogo ofrece esos mismos colores como valor inicial de cada botón.
+    CHECK(defaultFilamentColor(0) == 0xE0592AU);
+    CHECK(defaultFilamentColor(7) == 0x4F4F4FU);
+    CHECK(defaultFilamentColor(8) == 0xE0592AU);
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        char color[16];
+        std::snprintf(color, sizeof color, "#%06XFF", defaultFilamentColor(i));
+        CHECK(materialColors(threeMfXml(parts))[i] == color);
+    }
+}
+
+TEST_CASE("3MF: los colores elegidos van a su filamento y los demás conservan la paleta", "[exchange][3mf][filamento]")
+{
+    const Shape box = extrudedRectangle(10, 10, 10);
+    const std::vector<ThreeMfPart> parts = {{box, "A", 0x102030}, {box, "B", 0}, {box, "C", 0xFEDCBA}};
+    const std::string xml = threeMfXml(parts);
+    CHECK(materialColors(xml) == std::vector<std::string>{"#102030FF", "#2F80EDFF", "#FEDCBAFF"});
+    // Cada objeto apunta a su material por el índice.
+    CHECK(xml.find("pindex=\"2\" name=\"C\"") != std::string::npos);
+}
+
+TEST_CASE("Voladizos: el informe dice qué caras son", "[exchange][overhang]")
+{
+    const Shape base = extrudedRectangle(10, 10, 10);
+    const Shape lifted = placeBody("w", extrudedRectangle(30, 10, 10), sketch::Plane::xy(),
+                                   sketch::Plane::fromPointAndNormal({0, 0, 10}, {0, 0, 1}));
+    const Shape both = boolean(BooleanOp::Fuse, base, lifted);
+    const OverhangReport step = analyzeOverhang(both, MeshQuality::low(), 45.0);
+    REQUIRE_FALSE(step.faces.empty());
+    for (const int face : step.faces) {
+        const auto plane = both.facePlane(face);
+        REQUIRE(plane.has_value());
+        CHECK(plane->normal.z < -0.99);  // el techo de la placa: mira hacia abajo
+    }
+    CHECK(analyzeOverhang(extrudedRectangle(10, 20, 30), MeshQuality::low(), 45.0).faces.empty());
+
+    // Y la revisión para imprimir lo pasa al aviso, con el nombre del cuerpo.
+    const auto issues = checkPrintable({{"Placa", both}}, {});
+    const PrintIssue* overhang = nullptr;
+    for (const PrintIssue& issue : issues) {
+        if (issue.text.find("voladizo") != std::string::npos) {
+            overhang = &issue;
+        }
+    }
+    REQUIRE(overhang != nullptr);
+    CHECK(overhang->body == "Placa");
+    CHECK(overhang->faces == step.faces);
+}
+
+namespace {
+
+// Una placa de 5 mm con perSide × perSide agujeros cuadrados de 1 mm separados por tabiques de «web» mm: 4 caras por agujero.
+Shape perforatedPlate(int perSide, double web)
+{
+    const double pitch = 1.0 + web;
+    const double size = perSide * pitch + web;
+    sketch::Sketch s;
+    const auto square = [&](double x, double y, double side) {
+        s.addLine({x, y}, {x + side, y});
+        s.addLine({x + side, y}, {x + side, y + side});
+        s.addLine({x + side, y + side}, {x, y + side});
+        s.addLine({x, y + side}, {x, y});
+    };
+    square(0, 0, size);
+    for (int i = 0; i < perSide; ++i) {
+        for (int j = 0; j < perSide; ++j) {
+            square(web + i * pitch, web + j * pitch, 1.0);
+        }
+    }
+    std::vector<sketch::Profile> profiles = sketch::findProfiles(s);
+    std::erase_if(profiles, [&](const sketch::Profile& p) { return p.holes.empty(); });  // la placa, no los agujeros sueltos
+    SketchRegion region{&s, sketch::Plane::xy(), profiles};
+    ExtrudeSpec spec;
+    spec.side1.distance = 5.0;
+    return extrude("f1", region, spec);
+}
+
+bool hasWallIssue(const std::vector<PrintIssue>& issues)
+{
+    return std::ranges::any_of(issues, [](const PrintIssue& i) { return i.text.find("Pared de") != std::string::npos; });
+}
+
+} // namespace
+
+TEST_CASE("La revisión de paredes también mira las mallas de miles de caras", "[exchange][print]")
+{
+    // Tabiques de 0,3 mm (más finos que la boquilla de 0,4) en una placa de unas 1600 caras: antes se saltaba la revisión.
+    const Shape big = perforatedPlate(20, 0.3);
+    REQUIRE(big.faceCount() > 1500);
+    const auto issues = checkPrintable({{"Placa", big}}, {});
+    CHECK(hasWallIssue(issues));
+    for (const PrintIssue& issue : issues) {
+        CHECK(issue.text.find("demasiadas caras") == std::string::npos);
+    }
+    // Con tabiques de 1 mm no hay nada que avisar.
+    CHECK_FALSE(hasWallIssue(checkPrintable({{"Placa", perforatedPlate(20, 1.0)}}, {})));
+}
+
+// Medida del coste de la revisión de impresión según las caras: nuf_tests "[.medida-impresion]"
+TEST_CASE("Medida: coste de la revisión para imprimir", "[.][medida-impresion]")
+{
+    std::vector<int> sizes = {20, 35, 70};  // 1606, 4906 y 19606 caras
+    if (const char* only = std::getenv("NUF_MEDIDA_LADO")) {
+        sizes = {std::atoi(only)};
+    }
+    for (const int side : sizes) {
+        const Shape shape = perforatedPlate(side, 0.3);
+        const auto start = std::chrono::steady_clock::now();
+        const auto issues = checkPrintable({{"Placa", shape}}, {});
+        const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        std::printf("MEDIDA caras=%d aviso_paredes=%d tiempo=%.1f ms\n", shape.faceCount(), int(hasWallIssue(issues)), ms);
+    }
 }
 
 TEST_CASE("Revisión de la malla: una caja y un cilindro salen cerrados, bien orientados y fieles", "[exchange][mesh]")

@@ -477,6 +477,11 @@ constexpr std::uint32_t kPalette[] = {0xE0592A, 0x2F80ED, 0x27AE60, 0xF2C94C, 0x
 
 } // namespace
 
+std::uint32_t defaultFilamentColor(std::size_t)
+{
+    return 0;  // WIP: cuerpo del esqueleto, se implementa tras la prueba
+}
+
 void writeThreeMf(const std::filesystem::path& path, const std::vector<ThreeMfPart>& parts, const MeshQuality& quality)
 {
     std::vector<const ThreeMfPart*> used;

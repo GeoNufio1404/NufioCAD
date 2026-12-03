@@ -8,6 +8,7 @@
 
 #include <QDialog>
 
+#include <cstdint>
 #include <map>
 #include <utility>
 #include <vector>
@@ -48,6 +49,9 @@ public:
     geometry::PrintSettings printSettings() const;
     // Posiciones (en `bodies`) de los cuerpos marcados.
     std::vector<std::size_t> selected() const;
+    // El color de filamento elegido para cada cuerpo (0xRRGGBB, uno por cada elemento de `bodies`), solo en 3MF. Un 0 es «no
+    // se eligió»: el 3MF le pone el de la paleta de fábrica según su orden, como siempre.
+    std::vector<std::uint32_t> filamentColors() const;
 
     // Extensión sin punto: «stl», «obj» o «step».
     static QString extension(Format format);
@@ -67,8 +71,12 @@ private:
     void showReview(const std::vector<geometry::PrintIssue>& issues, const std::string& failure);
 
     void savePrinterSettings() const;
+    // Una fila (muestra de color + nombre) por cada cuerpo marcado; solo se ve en 3MF al exportar.
+    void rebuildFilaments();
 
     const std::vector<document::Body>& bodies_;
+    QWidget* filaments_ = nullptr;
+    std::vector<std::uint32_t> chosenColors_;  // por cuerpo; 0 = sin elegir
     QComboBox* format_ = nullptr;
     QComboBox* quality_ = nullptr;
     QDoubleSpinBox* customLinear_ = nullptr;   // calidad personalizada: desviación lineal (mm)
