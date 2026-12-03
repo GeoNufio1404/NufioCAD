@@ -11,7 +11,9 @@
 #include <QFile>
 #include <QFrame>
 #include <QPushButton>
+#include <QApplication>
 #include <QTemporaryDir>
+#include <QTimer>
 
 namespace nuf::app {
 
@@ -68,6 +70,8 @@ NUF_EXTRA_STEP(RecoveryTwoCopies, "Recuperación: dos copias huérfanas, una tra
         second.finishWritingForTest();
     }
     check.expect(ours().size() == 2, QStringLiteral("no hay dos copias huérfanas"));
+    // La más reciente va primero.
+    check.expect(!ours().empty() && ours().front().original == kOriginB, QStringLiteral("la copia más reciente no va primero"));
 
     const std::size_t before = Recovery::orphans().size();
     check.window_.offerRecovery();
@@ -116,6 +120,34 @@ NUF_EXTRA_STEP(DocumentAlreadyOpen, "Documento ya abierto en otra ventana: bloqu
     check.expect(third.lock != nullptr && !third.busy, QStringLiteral("al soltarlo no quedó libre"));
     third.lock.reset();
     check.expect(!QFile::exists(DocumentLock::lockFileFor(doc)), QStringLiteral("quedó el archivo de bloqueo"));
+}
+
+// Guardar sobre un archivo que otra ventana tiene abierto: no se escribe, se avisa y el bloqueo propio no se pierde.
+NUF_EXTRA_STEP(SaveOverLockedFile, "Guardar sobre un archivo abierto en otra ventana: no escribe")
+{
+    QTemporaryDir dir;
+    check.expect(dir.isValid(), QStringLiteral("no hay carpeta temporal"));
+    const QString text = dir.path() + QStringLiteral("/ocupado.nuf");
+    const std::filesystem::path target = std::filesystem::path(text.toStdU16String());
+    DocumentLock::Result other = DocumentLock::acquire(target);  // «la otra ventana»
+    check.expect(other.lock != nullptr, QStringLiteral("no se tomó el bloqueo de la otra ventana"));
+    const std::filesystem::path pathBefore = check.window_.path_;
+    // El aviso es modal: un temporizador lo cierra para que la prueba siga.
+    bool warned = false;
+    QTimer closer;
+    QObject::connect(&closer, &QTimer::timeout, [&] {
+        if (QWidget* box = QApplication::activeModalWidget()) {
+            warned = true;
+            box->close();
+        }
+    });
+    closer.start(30);
+    const bool saved = check.window_.writeTo(target);
+    closer.stop();
+    check.expect(!saved, QStringLiteral("guardó sobre un archivo abierto en otra ventana"));
+    check.expect(warned, QStringLiteral("no se avisó"));
+    check.expect(!QFile::exists(text), QStringLiteral("se escribió el archivo ocupado"));
+    check.expect(check.window_.path_ == pathBefore, QStringLiteral("cambió la ruta del diseño"));
 }
 
 } // namespace nuf::app

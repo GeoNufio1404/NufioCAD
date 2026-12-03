@@ -14,6 +14,8 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 - **F4:** `offerRecovery` ofrecía solo la copia huérfana más reciente. Ahora, al «Descartar», borra solo esa y ofrece la siguiente (el aviso dice cuántas más antiguas hay); «Restaurar» y «×» no tocan las demás. Archivos: `MainWindowFiles.cpp`.
 - **AU5:** nueva clase `DocumentLock` (`Recovery.hpp/.cpp`): un `QLockFile` por documento en `AppData/bloqueos/doc-<hash de la ruta>.lock` (nada junto al archivo del usuario). Al abrir un `.nuf` que otra ventana o instancia tiene abierto, `openPath` avisa y ofrece «Abrir en solo lectura» (el diseño queda sin ruta: «Guardar» pide otro nombre) o «Cancelar». El bloqueo se suelta al abrir otro, crear uno nuevo y al cerrar; «Guardar como» lo mueve al archivo nuevo. Un bloqueo de un proceso que murió se recupera solo (sin caducidad por edad). Si la carpeta de datos no se puede escribir, se abre normal. `MainWindow.hpp`: un miembro (`// PK4`).
+- **Guardar (vuelta 2):** `writeTo` comprueba el bloqueo del destino antes de escribir; si otra ventana lo tiene, avisa y no escribe. Una copia restaurada toma el bloqueo de su ruta de origen (si está ocupada, queda como solo lectura). El título muestra «(solo lectura)» (cambio mínimo en `MainWindow::updateTitle`, fuera de la lista de archivos del encargo).
+- **Límite:** la clave del bloqueo es la ruta canónica en minúsculas: no distingue enlaces duros ni la misma carpeta vista como unidad de red/UNC y como ruta local, ni protege entre equipos.
 - **Prueba:** pasos de interfaz en `InterfaceCheck_pk4.cpp`.
 - **Volver atrás:** revertir la fusión de `feature/pk4-recuperacion`.
 
