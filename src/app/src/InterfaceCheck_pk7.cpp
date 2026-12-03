@@ -1,6 +1,7 @@
 // Paso extra de la prueba de interfaz del paquete PK7 (ver InterfaceCheckExtras.hpp): arrastrar piezas siempre activo (A6).
-// Los eventos del ratón no se simulan: se llama a lo mismo que el visor (el filtro canDragBody y las señales
-// bodyDragStarted / bodyDragged / bodyDragFinished / bodyDragRefused), en el orden en que el visor las manda.
+// La primera parte manda eventos de ratón reales al visor (control positivo, Mayús, temblor menor que el umbral); el resto
+// llama a lo mismo que el visor (el filtro canDragBody y las señales bodyDragStarted / bodyDragged / bodyDragFinished /
+// bodyDragRefused), en el orden en que el visor las manda.
 
 #include "InterfaceCheck.hpp"
 #include "InterfaceCheckExtras.hpp"
@@ -13,6 +14,7 @@
 #include <QMouseEvent>
 #include <QStatusBar>
 
+#include <algorithm>
 #include <cmath>
 
 namespace nuf::app {
@@ -35,7 +37,7 @@ NUF_EXTRA_STEP(AlwaysOnBodyDrag, "Arrastrar piezas siempre activo: libre, fija, 
         int started = 0;
         const auto link = QObject::connect(w.viewport_, &render::Viewport::bodyDragStarted, w.viewport_,
                                            [&](const QString&, const sketch::Vec3&) { ++started; });
-        const QPointF centre(w.viewport_->width() / 2.0, w.viewport_->height() / 2.0);
+        QPointF centre(w.viewport_->width() / 2.0, w.viewport_->height() / 2.0);
         const auto send = [&](QEvent::Type type, const QPointF& at, Qt::MouseButtons buttons, Qt::KeyboardModifiers mods) {
             QMouseEvent event(type, at, w.viewport_->mapToGlobal(at), Qt::LeftButton,
                               type == QEvent::MouseButtonRelease ? Qt::NoButton : buttons, mods);
@@ -43,19 +45,32 @@ NUF_EXTRA_STEP(AlwaysOnBodyDrag, "Arrastrar piezas siempre activo: libre, fija, 
         };
         const std::size_t features0 = w.document_.featureCount();
         const double far = QApplication::startDragDistance() * 4.0 + 10.0;
-        // Control positivo: pulsar y mover bien lejos arrastra (si no, el centro no cae sobre el cuerpo y el resto no prueba nada).
-        send(QEvent::MouseButtonPress, centre, Qt::LeftButton, Qt::NoModifier);
-        send(QEvent::MouseMove, centre + QPointF(far, 0), Qt::LeftButton, Qt::NoModifier);
-        const bool hit = started == 1;
-        send(QEvent::MouseButtonRelease, centre + QPointF(far, 0), Qt::LeftButton, Qt::NoModifier);
-        check.waitIdle();
-        while (w.document_.featureCount() > features0) {
-            w.commands_.undo();
+        // Control positivo: pulsar y mover bien lejos arrastra. El centro de la vista puede caer sobre los ejes o planos de
+        // origen, así que se prueban unos puntos alrededor hasta que uno agarre el cuerpo; si ninguno lo agarra, el paso falla
+        // (sin control positivo, lo de Mayús y el umbral no probaría nada).
+        const QPointF middle = centre;
+        const double step = std::min(w.viewport_->width(), w.viewport_->height()) / 12.0;
+        bool hit = false;
+        for (const QPointF offset : {QPointF(0, 0), QPointF(step, 0), QPointF(-step, 0), QPointF(0, step), QPointF(0, -step),
+                                     QPointF(step, step), QPointF(-step, -step), QPointF(step, -step), QPointF(-step, step)}) {
+            started = 0;
+            const QPointF at = middle + offset;
+            send(QEvent::MouseButtonPress, at, Qt::LeftButton, Qt::NoModifier);
+            send(QEvent::MouseMove, at + QPointF(far, 0), Qt::LeftButton, Qt::NoModifier);
+            hit = started == 1;
+            send(QEvent::MouseButtonRelease, at + QPointF(far, 0), Qt::LeftButton, Qt::NoModifier);
+            check.waitIdle();
+            while (w.document_.featureCount() > features0) {
+                w.commands_.undo();
+            }
+            check.waitIdle();
+            if (hit) {
+                centre = at;
+                break;
+            }
         }
-        check.waitIdle();
-        if (!hit) {
-            check.current_->detail += QStringLiteral(" AVISO: el ratón simulado no agarró el cuerpo; no se probaron Mayús ni el umbral.");
-        } else {
+        check.expect(hit, QStringLiteral("el ratón simulado no agarró el cuerpo en ningún punto cerca del centro de la vista"));
+        if (hit) {
             started = 0;
             // Mayús al pulsar: no se arrastra (lo de OpenCASCADE, el rectángulo de selección).
             send(QEvent::MouseButtonPress, centre, Qt::LeftButton, Qt::ShiftModifier);
