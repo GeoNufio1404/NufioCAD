@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFrame>
 #include <QPushButton>
 #include <QTemporaryDir>
 
@@ -70,7 +71,7 @@ NUF_EXTRA_STEP(RecoveryTwoCopies, "Recuperación: dos copias huérfanas, una tra
 
     const std::size_t before = Recovery::orphans().size();
     check.window_.offerRecovery();
-    QWidget* bar = check.window_.recoveryBar_;
+    QFrame* bar = check.window_.recoveryBar_;
     check.expect(bar != nullptr, QStringLiteral("no se ofreció la copia"));
     if (bar != nullptr && before >= 2) {
         QPushButton* discard = buttonOf(bar, QStringLiteral("Descartar"));
