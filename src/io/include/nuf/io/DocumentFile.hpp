@@ -5,6 +5,7 @@
 // historial.
 
 #include <nuf/document/Document.hpp>
+#include <nuf/geometry/Shape.hpp>
 #include <nuf/io/NufFile.hpp>
 
 #include <filesystem>
@@ -13,6 +14,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace nuf::io {
 
@@ -70,5 +72,29 @@ void loadDocument(const std::filesystem::path& path, document::Document& documen
 
 // El contenido del archivo como JSON legible (para depurar).
 std::string dumpDocument(const std::filesystem::path& path);
+
+// --- Portapapeles de cuerpos (A7): copiar cuerpos de un diseño y pegarlos en otro --------------------------------
+// Lo que viaja por el portapapeles del sistema es la forma final de cada cuerpo (BREP ya reparado, como el de un STEP
+// importado) con su nombre y color: al pegar, el cuerpo entra como importado, sin la historia paramétrica.
+struct BodyClipboardEntry {
+    std::string name;
+    std::string color;  // «#rrggbb» o vacío
+    std::string brep;   // sólidos en BREP binario (el mismo formato que guarda una importación)
+    int solids = 0;     // cuántos sólidos trae (no viaja en los datos: se cuenta al leerlos o al prepararlos)
+};
+struct BodyClipboard {
+    std::string origin;  // quién copió (documento y ventana): para distinguir un pegado en el mismo diseño
+    std::vector<BodyClipboardEntry> bodies;
+};
+
+// Prepara un cuerpo para copiarlo (pasa por un STEP temporal para obtener el BREP reparado). Lanza std::exception
+// (GeometryError) si el cuerpo no se puede convertir. Es lento en cuerpos grandes: va en un hilo aparte.
+BodyClipboardEntry makeClipboardEntry(const geometry::Shape& shape, const std::string& name, const std::string& color);
+std::string encodeBodyClipboard(const std::string& origin, const std::vector<BodyClipboardEntry>& bodies);
+// Solo el origen (barato). Lanza NufError si los datos no son de NufioCAD o están cortados.
+std::string bodyClipboardOrigin(const std::string& bytes);
+// Lee y valida todo (incluido que cada BREP se pueda abrir). Lanza NufError con un mensaje claro si hay algo roto o
+// ajeno, o si no trae ningún cuerpo; nunca deja datos a medias.
+BodyClipboard decodeBodyClipboard(const std::string& bytes);
 
 } // namespace nuf::io

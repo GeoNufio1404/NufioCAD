@@ -1,6 +1,7 @@
 #include <nuf/io/DocumentFile.hpp>
 
 #include <nuf/document/Features.hpp>
+#include <nuf/geometry/Exchange.hpp>
 
 #include <nlohmann/json.hpp>
 
@@ -8,7 +9,9 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
+#include <string_view>
 #include <thread>
 
 #ifdef _WIN32
@@ -1487,6 +1490,141 @@ std::string dumpDocument(const std::filesystem::path& path)
     } catch (const std::exception& e) {
         throw NufError(std::string("El archivo está dañado: ") + e.what());
     }
+}
+
+// ---------------------------------------------------------------------------
+// Portapapeles de cuerpos (A7)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+constexpr std::string_view kClipboardMagic = "NUFCUERPOS1\n";
+constexpr std::uint32_t kClipboardMaxBodies = 10000;
+
+void putU32(std::string& out, std::uint32_t value)
+{
+    for (int i = 0; i < 4; ++i) {
+        out.push_back(static_cast<char>((value >> (8 * i)) & 0xFFu));
+    }
+}
+
+void putString(std::string& out, const std::string& text)
+{
+    putU32(out, static_cast<std::uint32_t>(text.size()));
+    out += text;
+}
+
+// Lector que nunca se sale de los datos: cualquier longitud que no cabe es «datos cortados».
+class ClipboardReader {
+public:
+    explicit ClipboardReader(const std::string& bytes)
+        : bytes_(bytes)
+    {
+        if (bytes_.size() < kClipboardMagic.size() || bytes_.compare(0, kClipboardMagic.size(), kClipboardMagic) != 0) {
+            throw NufError("El portapapeles no trae cuerpos de NufioCAD");
+        }
+        pos_ = kClipboardMagic.size();
+    }
+    std::uint32_t u32()
+    {
+        if (bytes_.size() - pos_ < 4) {
+            throw truncated();
+        }
+        std::uint32_t value = 0;
+        for (int i = 0; i < 4; ++i) {
+            value |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes_[pos_ + i])) << (8 * i);
+        }
+        pos_ += 4;
+        return value;
+    }
+    std::string str()
+    {
+        const std::uint32_t size = u32();
+        if (size > bytes_.size() - pos_) {
+            throw truncated();
+        }
+        std::string text = bytes_.substr(pos_, size);
+        pos_ += size;
+        return text;
+    }
+
+private:
+    static NufError truncated() { return NufError("Los cuerpos copiados están incompletos o dañados"); }
+    const std::string& bytes_;
+    std::size_t pos_ = 0;
+};
+
+} // namespace
+
+BodyClipboardEntry makeClipboardEntry(const geometry::Shape& shape, const std::string& name, const std::string& color)
+{
+    // Un STEP temporal con nombre único (proceso, hora y contador) para que dos copias a la vez no se pisen.
+    static std::atomic<unsigned> counter{0};
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                       ("nufiocad_copia_" + std::to_string(stamp) + "_" + std::to_string(counter.fetch_add(1)) + ".step");
+    struct Remover {
+        std::filesystem::path file;
+        ~Remover()
+        {
+            std::error_code ignored;
+            std::filesystem::remove(file, ignored);
+        }
+    } remover{path};
+    geometry::writeStep(path, {shape});
+    BodyClipboardEntry entry;
+    entry.name = name;
+    entry.color = color;
+    geometry::StepImport imported = geometry::readStep(path);
+    entry.brep = std::move(imported.brep);
+    entry.solids = imported.solids;
+    return entry;
+}
+
+std::string encodeBodyClipboard(const std::string& origin, const std::vector<BodyClipboardEntry>& bodies)
+{
+    std::string out(kClipboardMagic);
+    putString(out, origin);
+    putU32(out, static_cast<std::uint32_t>(bodies.size()));
+    for (const BodyClipboardEntry& body : bodies) {
+        putString(out, body.name);
+        putString(out, body.color);
+        putString(out, body.brep);
+    }
+    return out;
+}
+
+std::string bodyClipboardOrigin(const std::string& bytes)
+{
+    ClipboardReader reader(bytes);
+    return reader.str();
+}
+
+BodyClipboard decodeBodyClipboard(const std::string& bytes)
+{
+    ClipboardReader reader(bytes);
+    BodyClipboard result;
+    result.origin = reader.str();
+    const std::uint32_t count = reader.u32();
+    if (count == 0) {
+        throw NufError("Los cuerpos copiados están vacíos");
+    }
+    if (count > kClipboardMaxBodies) {
+        throw NufError("Los cuerpos copiados están incompletos o dañados");
+    }
+    for (std::uint32_t i = 0; i < count; ++i) {
+        BodyClipboardEntry entry;
+        entry.name = reader.str();
+        entry.color = reader.str();
+        entry.brep = reader.str();
+        try {
+            entry.solids = static_cast<int>(geometry::shapesFromBrep(entry.brep, "p").size());
+        } catch (const std::exception&) {
+            throw NufError("Los cuerpos copiados están dañados: no se pueden leer");
+        }
+        result.bodies.push_back(std::move(entry));
+    }
+    return result;
 }
 
 } // namespace nuf::io
