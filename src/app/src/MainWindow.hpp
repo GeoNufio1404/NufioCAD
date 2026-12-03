@@ -173,6 +173,10 @@ private:
     void connectAssembly();
     std::vector<std::string> selectedBodyKeys() const;
     void duplicateBodies(const std::vector<std::string>& keys);
+    // A7: Ctrl+C / Ctrl+V de cuerpos por el portapapeles del sistema (entre diseños y ventanas).
+    void copyBodies();
+    void pasteBodies();
+    QString bodyClipboardOrigin() const;
     void setBodiesFixed(const std::vector<std::string>& keys, bool fix);
     void groupBodies(const std::vector<std::string>& keys);
     QAction* duplicateAction_ = nullptr;

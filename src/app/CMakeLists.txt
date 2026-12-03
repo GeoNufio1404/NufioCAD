@@ -43,6 +43,7 @@ add_executable(nuf_app
     src/InterfaceCheck_pk2.cpp
     src/InterfaceCheck_pk4.cpp
     src/InterfaceCheck_pk7.cpp
+    src/InterfaceCheck_pk7b.cpp
     src/GeneratorTool.cpp
     src/GeneratorTool.hpp
     src/SettingsDialog.cpp

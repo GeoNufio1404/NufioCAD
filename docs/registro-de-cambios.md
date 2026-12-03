@@ -10,6 +10,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK7b: copiar y pegar cuerpos entre diseños con el portapapeles del sistema (A7)
+Rama `feature/pk7b-portapapeles`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- `Ctrl+C` deja además en el portapapeles del sistema (tipo `application/x-nufiocad-cuerpos`) la **forma final** de cada cuerpo elegido (BREP ya reparado, el mismo que guarda un STEP importado) con su nombre y color; se prepara en segundo plano (`MainWindowAssembly.cpp`: `copyBodies`). `Ctrl+V` en el mismo diseño y ventana sigue duplicando con la historia (`duplicateBodies`); en otro diseño u otra ventana (o tras abrir otro archivo) pega los cuerpos como **importados**, en un solo paso de deshacer (`PasteBodies`, `pasteBodies`). Datos ajenos o rotos: mensaje en la barra de estado, el diseño no cambia.
+- Formato y validación en `io::makeClipboardEntry`, `encodeBodyClipboard`, `bodyClipboardOrigin` y `decodeBodyClipboard` (`DocumentFile.hpp/.cpp`); los datos se leen con límites (nunca se sale de la memoria) y cada BREP se abre para validarlo.
+- Pruebas nuevas en `tests/test_document_file.cpp` (`[portapapeles]`) y paso de interfaz nuevo `InterfaceCheck_pk7b.cpp`.
+
+---
+
 ## 2 dic. 2026 — PK7: arrastrar piezas siempre activo, como en Fusion (A6)
 Rama `feature/pk7-arrastrar`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
 - **Arrastrar piezas ya no es un modo:** se quitan el botón «Arrastrar piezas», su entrada de menú y la tecla `G` (`MainWindowMenus.cpp`, `MainWindowView.cpp`, `MainWindow.hpp`). Pulsar un cuerpo y mover más de 3 píxeles lo arrastra (`Viewport::mousePressEvent/mouseMoveEvent/mouseReleaseEvent`); un clic sin mover sigue seleccionando (la pulsación se repite a OpenCASCADE al soltar); sobre el vacío, el botón derecho/central y con una herramienta o un sketch abiertos, todo sigue como antes (se orbita).
