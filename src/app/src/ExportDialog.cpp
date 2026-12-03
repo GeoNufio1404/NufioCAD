@@ -110,12 +110,13 @@ ExportDialog::ExportDialog(const std::vector<document::Body>& bodies, const std:
     form->addRow(QStringLiteral("Cuerpos:"), list_);
     form->addRow(QString(), onePerBody_);
     form->addRow(QString(), onePerComponent_);
-    // Colores de filamento (3MF): un botón de color por cuerpo marcado. Sin elegir, sale la paleta de fábrica.
+    // Colores de cada cuerpo en el 3MF (los slicers los toman como filamentos): un botón de color por cuerpo marcado. Sin elegir,
+    // sale la paleta de fábrica. Los textos dicen «color», no «filamento»: Exportar no habla de impresión (hay quien solo modela).
     chosenColors_.assign(bodies_.size(), std::nullopt);
     filaments_ = new QWidget(this);
     new QVBoxLayout(filaments_);
     filaments_->layout()->setContentsMargins(0, 0, 0, 0);
-    form->addRow(QStringLiteral("Filamentos:"), filaments_);
+    form->addRow(QStringLiteral("Colores:"), filaments_);
 
     // La impresora del usuario: con sus medidas se calcula la revisión.
     QSettings settings;
@@ -338,10 +339,10 @@ void ExportDialog::rebuildFilaments()
                                              "QPushButton:hover { border: 2px solid palette(highlight); }")
                                   .arg(shown, 6, 16, QLatin1Char('0')));
         const QString name = QString::fromStdString(bodies_[body].name);
-        swatch->setToolTip(QStringLiteral("Color del filamento de «%1». Clic para cambiarlo; si no lo cambias, sale el de fábrica.").arg(name));
-        swatch->setAccessibleName(QStringLiteral("Color del filamento de %1").arg(name));
+        swatch->setToolTip(QStringLiteral("Color de «%1» en el 3MF. Clic para cambiarlo; si no lo cambias, sale el de fábrica.").arg(name));
+        swatch->setAccessibleName(QStringLiteral("Color de %1").arg(name));
         connect(swatch, &QPushButton::clicked, this, [this, body, shown, name] {
-            const QColor picked = QColorDialog::getColor(QColor::fromRgb(shown), this, QStringLiteral("Color del filamento de «%1»").arg(name));
+            const QColor picked = QColorDialog::getColor(QColor::fromRgb(shown), this, QStringLiteral("Color de «%1»").arg(name));
             if (picked.isValid()) {
                 chosenColors_[body] = picked.rgb() & 0xFFFFFFU;  // el negro (0) también es un color elegido
                 rebuildFilaments();

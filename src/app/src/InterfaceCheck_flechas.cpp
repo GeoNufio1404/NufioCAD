@@ -8,6 +8,7 @@
 #include "MainWindow.hpp"
 #include "SketchSession.hpp"
 
+#include <nuf/document/Features.hpp>
 #include <nuf/render/Viewport.hpp>
 
 #include <QAction>
@@ -180,7 +181,9 @@ NUF_EXTRA_STEP(MeasureArrowsProfileTools, "Flechas de Extruir, Revolución, Aguj
         missing << QStringLiteral("Revolución: no abrió");
     }
 
-    // Agujero sobre el círculo del sketch: diámetro y profundidad; abocardado suma la cabeza; avellanado, el cono.
+    // Agujero sobre el círculo del sketch: diámetro y profundidad; abocardado suma la cabeza; avellanado, el cono. El botón solo
+    // se enciende con algún cuerpo en el diseño (el agujero corta un sólido), así que antes se crea una caja.
+    check.expect(check.openChangeAccept(window.boxAction_, 3) == 1, QStringLiteral("no se creó la caja para el agujero"));
     openTool(QStringLiteral("Agujero"), window.holeAction_);
     if (window.tool_ != nullptr) {
         QStringList seen = review(QStringLiteral("Agujero"));
@@ -291,12 +294,15 @@ NUF_EXTRA_STEP(FilletArrowCurvedEdge, "Redondeo: flecha del radio en el borde cu
             const double alongAxis = p.x * a.x + p.y * a.y + p.z * a.z;
             const sketch::Vec3 radial{p.x - a.x * alongAxis, p.y - a.y * alongAxis, p.z - a.z * alongAxis};
             const double radius = std::sqrt(radial.x * radial.x + radial.y * radial.y + radial.z * radial.z);
-            // El radio de la tapa: la mitad del ancho de la caja en un eje perpendicular al del cilindro.
+            // El radio de la tapa: el diámetro del cilindro que se creó (la caja de OpenCASCADE se agranda con la tolerancia en
+            // las superficies curvas, así que no sirve para medirlo).
             const geometry::Box box = shape.bounds();
-            const double spans[3] = {box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z};
-            const double axial[3] = {std::abs(a.x), std::abs(a.y), std::abs(a.z)};
-            const int axisIndex = int(std::max_element(axial, axial + 3) - axial);
-            const double expected = spans[(axisIndex + 1) % 3] / 2.0;
+            double expected = -1.0;
+            for (std::size_t i = 0; i < window.document_.featureCount(); ++i) {
+                if (const auto* cylinder = dynamic_cast<const document::CylinderFeature*>(&window.document_.feature(i))) {
+                    expected = cylinder->diameter / 2.0;
+                }
+            }
             check.expect(std::abs(alongAxis) < 1e-6 && std::abs(radius - expected) < 1e-6 * std::max(1.0, expected),
                          QStringLiteral("la flecha no sale de la arista: a %1 del plano de la tapa y a %2 del eje (radio %3)")
                              .arg(alongAxis).arg(radius).arg(expected));
