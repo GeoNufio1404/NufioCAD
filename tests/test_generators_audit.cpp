@@ -636,3 +636,158 @@ TEST_CASE("El par de engranajes señala con flechas el juego y los ángulos de p
     CHECK(helix.axis == 'x');
     CHECK(helix.center(values)[0] == Catch::Approx(12.0));
 }
+
+// --- PK11: clips de la caja con tapa mÃ¡s resistentes y fÃ¡ciles de quitar; auditorÃ­a de resistencia ---
+
+namespace {
+
+// El tipo de clip, la tapa cerrada (con bisagra) o aparte. Mide con losas finas dÃ³nde hay material de la tapa. Las coordenadas
+// van pegadas a la pared de la derecha (X = 50) y a la raÃ­z del brazo: Â«xÂ» hacia fuera de la pared y Â«sÂ» a lo largo del brazo desde
+// la cara de la tapa (la tapa cerrada tiene el brazo colgando: Z = 40,2 âˆ’ s).
+struct ClipProbe {
+    std::unique_ptr<document::Document> doc;
+    double wall = 50.0;
+    double root = 40.2;
+
+    // Material de la tapa (en mmÂ³) en la losa x0..x1 (desde la pared) Ã— s0..s1 (desde la raÃ­z), con 4 mm de fondo en el centro del clip.
+    double lid(double x0, double x1, double s0, double s1) const
+    {
+        sketch::Plane plane = sketch::Plane::xy();
+        plane.origin = {wall + (x0 + x1) / 2.0, 0.0, root - s1};
+        const geometry::Shape slab = geometry::box("sonda", plane, x1 - x0, 4.0, s1 - s0, true, 0.0);
+        return std::abs(geometry::boolean(geometry::BooleanOp::Common, doc->result().bodies[1].shape, slab).volume());
+    }
+};
+
+ClipProbe buildClip(const document::GeneratorValues& values)
+{
+    const document::Generator* generator = document::findGenerator("caja-con-tapa");
+    ClipProbe probe;
+    probe.doc = std::make_unique<document::Document>();
+    document::applyRecipe(*probe.doc, generator->make(values, ""));
+    for (std::size_t i = 0; i < probe.doc->featureCount(); ++i) {
+        INFO(probe.doc->feature(i).name());
+        REQUIRE(probe.doc->status(probe.doc->feature(i).id()).health == document::Health::Ok);
+    }
+    REQUIRE(probe.doc->result().bodies.size() == 2);
+    for (const document::Body& body : probe.doc->result().bodies) {
+        REQUIRE(body.shape.isValid());
+        REQUIRE(body.shape.solidCount() == 1);
+    }
+    return probe;
+}
+
+} // namespace
+
+TEST_CASE("Los clips de la caja con tapa: raÃ­z redondeada, brazo en cuÃ±a, gancho en rampa y pestaÃ±a para quitarlos", "[generator][box][pk11]")
+{
+    const document::Generator* generator = document::findGenerator("caja-con-tapa");
+    REQUIRE(generator != nullptr);
+    const auto fields = generator->fields();
+    const auto find = [&](const char* key) { return std::ranges::find(fields, std::string(key), &document::GeneratorField::key); };
+    // La pregunta nueva: clips desmontables (con cuÃ±a) por omisiÃ³n, o fijos.
+    REQUIRE(find("clip_tipo") != fields.end());
+    CHECK(find("clip_tipo")->value == 0.0);
+    CHECK(find("clip_tipo")->choices.size() == 2);
+    CHECK(find("clip_largo")->min >= 6.0);
+
+    document::GeneratorValues values = generator->defaults();
+    values["clips"] = 1.0;
+    values["bisagra"] = 1.0;
+    const ClipProbe removable = buildClip(values);
+
+    // Con la tapa cerrada la caja y la tapa no se tocan (los clips no chocan con la pared, el resalte ni el borde).
+    {
+        const auto& bodies = removable.doc->result().bodies;
+        CHECK(std::abs(geometry::boolean(geometry::BooleanOp::Common, bodies[0].shape, bodies[1].shape).volume()) < 1e-6);
+    }
+
+    // 1. Redondeo en la raÃ­z: el brazo sale de la tapa a 2 mm de la pared; el rincÃ³n entre su cara de dentro y la tapa lleva un
+    // radio de 0,8 (centro a 1,2 de la pared y 0,8 de la tapa). Cerca de la esquina hay material; en el arco, no.
+    CHECK(removable.lid(1.85, 1.95, 0.05, 0.15) > 1e-4);
+    CHECK(removable.lid(1.45, 1.55, 0.45, 0.55) == Catch::Approx(0.0).margin(1e-9));
+
+    // 2. Brazo en cuÃ±a: mÃ¡s grueso en la raÃ­z que en la punta (la cara de fuera baja de 3,7 a 3,1 desde la pared).
+    CHECK(removable.lid(3.6, 3.68, 0.1, 0.5) > 1e-3);
+    CHECK(removable.lid(3.75, 3.85, 0.1, 0.5) == Catch::Approx(0.0).margin(1e-9));
+    CHECK(removable.lid(3.2, 3.28, 4.1, 4.5) > 1e-3);
+    CHECK(removable.lid(3.34, 3.45, 4.1, 4.5) == Catch::Approx(0.0).margin(1e-9));
+
+    // 3. La cara de retenciÃ³n del gancho va a 45Â°: a 1,05 de la pared el gancho empieza en s = 5,9 y a 0,3 en s = 6,5.
+    CHECK(removable.lid(1.0, 1.1, 6.0, 6.3) > 1e-3);
+    CHECK(removable.lid(1.0, 1.1, 5.5, 5.8) == Catch::Approx(0.0).margin(1e-9));
+    CHECK(removable.lid(0.3, 0.4, 6.0, 6.4) == Catch::Approx(0.0).margin(1e-9));
+
+    // 4. La pestaÃ±a (cuÃ±a) para quitarlo: sale hacia fuera en la punta del brazo, por donde el dedo tira.
+    CHECK(removable.lid(4.7, 4.8, 7.55, 7.9) > 1e-4);
+
+    // Fijos: el gancho tiene la cara de retenciÃ³n recta (90Â°) y no hay pestaÃ±a.
+    values["clip_tipo"] = 1.0;
+    const ClipProbe fixed = buildClip(values);
+    CHECK(fixed.lid(0.3, 0.4, 5.75, 5.95) > 1e-3);
+    CHECK(fixed.lid(0.3, 0.4, 5.4, 5.6) == Catch::Approx(0.0).margin(1e-9));
+    CHECK(fixed.lid(4.7, 4.8, 7.55, 7.9) == Catch::Approx(0.0).margin(1e-9));
+    // Los fijos tambiÃ©n llevan el redondeo de la raÃ­z y el brazo en cuÃ±a.
+    CHECK(fixed.lid(1.45, 1.55, 0.45, 0.55) == Catch::Approx(0.0).margin(1e-9));
+    CHECK(fixed.lid(3.75, 3.85, 0.1, 0.5) == Catch::Approx(0.0).margin(1e-9));
+    {
+        const auto& bodies = fixed.doc->result().bodies;
+        CHECK(std::abs(geometry::boolean(geometry::BooleanOp::Common, bodies[0].shape, bodies[1].shape).volume()) < 1e-6);
+    }
+
+    // Con la tapa aparte (sin bisagra), los dos tipos salen vÃ¡lidos y la caja no cambia entre un tipo y otro.
+    values["bisagra"] = 0.0;
+    const ClipProbe apartFixed = buildClip(values);
+    values["clip_tipo"] = 0.0;
+    const ClipProbe apartRemovable = buildClip(values);
+    CHECK(apartFixed.doc->result().bodies[0].shape.volume() == Catch::Approx(apartRemovable.doc->result().bodies[0].shape.volume()).epsilon(1e-9));
+}
+
+TEST_CASE("AuditorÃ­a de resistencia: pedir paredes que se romperÃ­an da un mensaje claro", "[generator][box][jar][sign][pk11]")
+{
+    document::setTextOutliner(squareLetters);
+    const auto message = [](const char* id, const document::GeneratorValues& values) {
+        try {
+            (void)document::findGenerator(id)->make(values, "");
+        } catch (const std::exception& e) {
+            return std::string(e.what());
+        }
+        return std::string();
+    };
+    const document::Generator* box = document::findGenerator("caja-con-tapa");
+    // Postes de tornillo con menos de 1,2 mm de pared alrededor del agujero.
+    document::GeneratorValues posts = box->defaults();
+    posts["cierre"] = 1.0;
+    posts["poste"] = 5.0;
+    posts["tornillo"] = 3.5;
+    CHECK(message("caja-con-tapa", posts).find("poste") != std::string::npos);
+    posts["poste"] = 8.0;
+    posts["tornillo"] = 2.5;
+    CHECK(message("caja-con-tapa", posts).empty());
+    // Nudillos de la bisagra con el pasador demasiado grueso.
+    document::GeneratorValues hinge = box->defaults();
+    hinge["bisagra"] = 1.0;
+    hinge["bisagra_diametro"] = 5.0;
+    hinge["bisagra_pasador"] = 3.5;
+    CHECK(message("caja-con-tapa", hinge).find("pasador") != std::string::npos);
+    hinge["bisagra_pasador"] = 1.75;
+    CHECK(message("caja-con-tapa", hinge).empty());
+    // Llavero con la anilla casi sin pared alrededor del agujero.
+    document::GeneratorValues keychain = document::findGenerator("letrero")->defaults();
+    keychain["tipo"] = 1.0;
+    keychain.texts["texto"] = "O";
+    keychain["anilla"] = 8.0;
+    keychain["agujero"] = 6.5;
+    CHECK(message("letrero", keychain).find("anilla") != std::string::npos);
+    keychain["agujero"] = 5.0;
+    CHECK(message("letrero", keychain).empty());
+    // Bote rectangular: la guÃ­a de la tapa no puede dejar menos de 0,8 mm de pared (lo que dice su ayuda).
+    document::GeneratorValues jar = document::findGenerator("bote-con-tapa")->defaults();
+    jar["forma"] = 1.0;
+    jar["pared"] = 2.0;
+    jar["ranura"] = 1.4;
+    CHECK(message("bote-con-tapa", jar).find("guÃ­a") != std::string::npos);
+    jar["ranura"] = 1.1;
+    CHECK(message("bote-con-tapa", jar).empty());
+    document::setTextOutliner({});
+}
