@@ -10,6 +10,20 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Versión 0.2.3: mejoras pequeñas y arreglos de la prueba manual (3 dic. 2026)
+
+Resumen para quien la instala (las notas completas están en la Release de GitHub):
+- **Ensamblar:** arrastrar piezas siempre activo (sin tecla `G`), Dejar caer al plano XY, Alt para subir y bajar, Mayús para la altura con la opción apagada; copiar y pegar cuerpos entre diseños; menú radial alineado.
+- **Generadores:** aviso al reabrir si se pierde lo editado a mano; clips de la Caja con tapa en cuña y desmontables; flechas y arcos del Par; interlineado en % del Letrero; avisos de paredes que se rompen.
+- **Exportar e imprimir:** color por cuerpo en el 3MF; revisión de paredes hasta 20 000 caras y voladizos.
+- **Interfaz:** errores del kernel en español con causa y consejo; vista previa opaca; flechas de Extruir, Revolución, Agujero y Unión; varias copias de recuperación y aviso de archivo abierto en otra ventana.
+- **Correcciones:** el chaflán que cerraba el programa en algunas esquinas; los sketches usados que tapaban las aristas en Redondeo, Chaflán y Vaciado; editar una pieza de un generador la sacaba de su grupo.
+- Suite del núcleo 451 casos; prueba de interfaz 79 de 79 pasos.
+- **Formato `.nuf`:** sin cambios de formato; los generadores guardan respuestas nuevas (`clip_tipo`, `clip_holgura`, `interlinea_pct`…) que la 0.2.2 ignora.
+- **Volver atrás:** instalar la 0.2.2 desde las Releases; en el código, `git revert -m 1 e35a279` (fusión de `integracion/mejoras`).
+
+---
+
 ## 3 dic. 2026 — Arreglos tras la prueba manual: el chaflán ya no cierra el programa y los bocetos usados no tapan las aristas
 En `integracion/mejoras`.
 - **Cierre al hacer un chaflán** (informe de cierre del 3 dic.): OpenCASCADE leía un puntero nulo en `ChFi3d_Builder::PerformOneCorner` (esquina donde se juntan varias aristas) y el programa se cerraba. Ahora `edgeOperation` (`src/geometry/src/Modeling.cpp`, usado por Redondeo y Chaflán) ejecuta `Build` dentro de `guarded()` (nuevo `nuf/geometry/Guarded.hpp` + `src/geometry/src/Guarded.cpp`, `__try/__except` solo para fallos de memoria; las excepciones de C++ pasan igual): el fallo sale como el error de siempre («No se pudo…: … el núcleo geométrico falló en una esquina…») y el constructor de OCCT se deja sin liberar (su estado ya no es fiable). Prueba `[guarded]` en `tests/test_modeling.cpp`.
