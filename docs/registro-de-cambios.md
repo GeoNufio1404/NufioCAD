@@ -10,6 +10,15 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK12: Alt para subir y bajar al arrastrar, y el menú radial ya no se ve desfasado
+
+- **Alt al arrastrar:** mantener `Alt` al pulsar un cuerpo (o durante el arrastre) lo mueve solo en Z desde el primer movimiento, con «Dejar caer» apagado y encendido (encendido: la pieza parte ya caída al plano y queda a la altura que elijas; no se vuelve a dejar caer). `Mayús` durante el arrastre sigue igual con «Dejar caer» apagado. Soltar `Alt` tras el arrastre no abre el menú de Windows. Archivos: `Viewport.hpp/.cpp`, `ViewportImpl.hpp` (modo `GroundOrAltVertical`, `keyReleaseEvent`), `MainWindowAssembly.cpp` (modo y mensajes).
+- **Menú radial desfasado (causa real):** el anillo dibujaba cada sector un paso (45° con 8 sectores) girado en sentido horario respecto de los iconos y de `sectorAt`; al mover el ratón se resaltaba el sector vecino. Además, un clic derecho con el temblor de la mano desplazaba la vista (OpenCASCADE desplazaba con el primer píxel); ahora el visor no le pasa el clic derecho hasta que el ratón se mueve más de 6 px. Archivos: `RadialMenu.cpp/.hpp`, `Viewport.cpp`.
+- Pruebas de interfaz: «Arrastrar: Dejar caer…» (ampliado, paso 5 con Alt) y «Menú radial: centrado en el cursor…» (nuevo, `InterfaceCheck_pk12.cpp`).
+- **Volver atrás:** no fusionar la rama `feature/pk12-alt-menu`, o `git revert` de su fusión.
+
+---
+
 ## 2 dic. 2026 — PK7c: arrastrar piezas con «Dejar caer al plano XY» y altura con Mayús (A6)
 Rama `feature/pk7c-dejar-caer`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
 - Al arrastrar un cuerpo suelto ya no se mueve sobre el plano de la pantalla (se hundía bajo el plano XY): se mueve **solo en X e Y**, cortando el rayo del ratón con el plano horizontal del punto agarrado (con la vista casi de canto, < 10°, se proyecta el movimiento de pantalla sobre X/Y). Opción **Vista › Dejar caer al plano XY al arrastrar** (encendida por omisión, se recuerda en QSettings `assembly/dropToPlane`): la base (z mínima) queda en z = 0, también si la pieza estaba en el aire (la barra de estado lo dice); la bajada va en el mismo Mover (un solo paso de deshacer). Apagada: conserva la altura y, con **Mayús mantenido durante el arrastre**, solo sube o baja (se vuelve a anclar al cambiar, sin saltos); con Dejar caer encendido Mayús no cambia la altura (la barra de estado dice que apagues la opción). Mayús al pulsar sigue siendo el rectángulo de selección; las uniones, los fijos y el clic sin mover no cambian.

@@ -335,6 +335,31 @@ NUF_EXTRA_STEP(DropToPlaneDrag, "Arrastrar: Dejar caer al plano XY, altura conse
         send(QEvent::MouseButtonRelease, at + QPointF(far, far), Qt::ShiftModifier);
         check.waitIdle();
         check.expect(std::abs(box().min.z) < 1e-3, QStringLiteral("con Dejar caer, Mayús cambió la altura"));
+        w.commands_.undo();
+        check.waitIdle();
+
+        // 5) Alt al pulsar (PK12): desde el primer movimiento solo cambia z (x/y quietos), con Dejar caer apagado y encendido;
+        //    un deshacer devuelve la caja.
+        for (const bool drop : {false, true}) {
+            w.dropToPlane_ = drop;
+            const double baseZ = drop ? -30.0 : 0.0;  // con Dejar caer la traslación parte de la caída al plano
+            send(QEvent::MouseButtonPress, at, Qt::AltModifier);
+            send(QEvent::MouseMove, at + QPointF(far, 0), Qt::AltModifier);
+            check.expect(w.bodyDrag_ != nullptr, QStringLiteral("con Alt no empezó el arrastre (Dejar caer %1)").arg(drop));
+            send(QEvent::MouseMove, at + QPointF(far, -far), Qt::AltModifier);
+            send(QEvent::MouseMove, at + QPointF(far, -2 * far), Qt::AltModifier);
+            const sketch::Vec3 t = w.bodyDrag_ ? w.bodyDrag_->translation : sketch::Vec3{};
+            send(QEvent::MouseButtonRelease, at + QPointF(far, -2 * far), Qt::AltModifier);
+            check.waitIdle();
+            check.expect(std::abs(t.x) < 1e-6 && std::abs(t.y) < 1e-6,
+                         QStringLiteral("con Alt (Dejar caer %1) cambió X/Y (%2, %3)").arg(drop).arg(t.x).arg(t.y));
+            check.expect(std::abs(t.z - baseZ) > 1e-3, QStringLiteral("con Alt (Dejar caer %1) no cambió la altura (z %2)").arg(drop).arg(t.z));
+            check.expect(w.document_.featureCount() == features0 + 1, QStringLiteral("el arrastre con Alt no fue una sola operación"));
+            w.commands_.undo();
+            check.waitIdle();
+            check.expect(std::abs(box().min.z - 30.0) < 1e-3 && w.document_.featureCount() == features0,
+                         QStringLiteral("un deshacer no devolvió la caja tras el arrastre con Alt (Dejar caer %1)").arg(drop));
+        }
     }
     w.dropToPlane_ = before;
     w.viewport_->clearModelSelection();

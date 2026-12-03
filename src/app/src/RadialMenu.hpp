@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QAction>
 #include <QWidget>
 
 #include <vector>
@@ -22,6 +23,9 @@ public:
     // Cuántos sectores y cuál está bajo el punto (coordenadas del menú); -1 si ninguno.
     int count() const { return int(actions_.size()); }
     int sectorAt(const QPoint& point) const;
+    // El sector resaltado ahora (-1 si ninguno) y si su acción está activa (para la prueba de interfaz).
+    int hoveredSector() const { return hover_; }
+    bool isSectorEnabled(int index) const { return index >= 0 && index < count() && actions_[std::size_t(index)]->isEnabled(); }
     // Elige el sector (como un clic): lanza la acción si está activa y cierra. Devuelve si lanzó algo.
     bool choose(int index);
 

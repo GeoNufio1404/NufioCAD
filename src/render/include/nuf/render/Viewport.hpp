@@ -288,7 +288,10 @@ public:
     //   GroundOrShiftVertical: igual, pero mientras se mantiene Mayús solo en Z (según el eje Z en pantalla). Al cambiar
     //           de uno a otro se vuelve a anclar el punto de referencia, sin saltos.
     // «groundOffsetZ»: cuánto se desplaza en Z el punto agarrado antes de medir (el plano horizontal pasa por grab.z + offset).
-    enum class BodyDragMotion { Screen, Ground, GroundOrShiftVertical };
+    //   GroundOrAltVertical: como Ground, pero con Alt (al pulsar o durante el arrastre) solo en Z; Mayús no hace nada
+    //           (con «Dejar caer» encendido: la pieza sube o baja desde su posición ya caída).
+    //   En GroundOrShiftVertical, Alt también mueve solo en Z (desde el primer movimiento, sin mover antes).
+    enum class BodyDragMotion { Screen, Ground, GroundOrShiftVertical, GroundOrAltVertical };
     void setBodyDragMotion(BodyDragMotion motion, double groundOffsetZ = 0.0);
 
 signals:
@@ -352,6 +355,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void keyReleaseEvent(QKeyEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
