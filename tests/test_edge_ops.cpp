@@ -3151,7 +3151,8 @@ TEST_CASE("Reabrir un generador: se detecta lo editado a mano y se nombra", "[ge
             if (!copy->expressions.contains(field.key)) {
                 field.set(field.get() + 1.0);
                 touched = copy->name();
-                doc.replaceFeature(copy->id(), std::move(copy));
+                const FeatureId copyId = copy->id();
+                doc.replaceFeature(copyId, std::move(copy));
                 break;
             }
         }
