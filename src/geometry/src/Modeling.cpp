@@ -2,6 +2,7 @@
 
 #include <nuf/geometry/Cancel.hpp>
 #include <nuf/geometry/DisplayMesh.hpp>
+#include <nuf/geometry/Guarded.hpp>
 #include <nuf/geometry/Modeling.hpp>
 #include <nuf/geometry/Occt.hpp>
 
@@ -1060,7 +1061,10 @@ Shape edgeOperation(std::string_view tag, const std::string& label, const Shape&
         throw GeometryError("La medida debe ser mayor que cero");
     }
     try {
-        Maker maker(occtShape(body));
+        // En el montón: si OpenCASCADE revienta dentro de Build (lee un puntero nulo en algunas esquinas de chaflán o
+        // redondeo), el constructor queda en un estado que no se puede destruir con seguridad y se deja sin liberar.
+        auto owned = std::make_unique<Maker>(occtShape(body));
+        Maker& maker = *owned;
         for (int edge : edges) {
             if (add) {
                 add(maker, edgeAt(body, edge));
@@ -1068,7 +1072,10 @@ Shape edgeOperation(std::string_view tag, const std::string& label, const Shape&
                 maker.Add(size, edgeAt(body, edge));
             }
         }
-        buildCancellable(maker);
+        if (!guarded([&] { buildCancellable(maker); })) {
+            static_cast<void>(owned.release());
+            throw GeometryError(failure + " (el núcleo geométrico falló en una esquina: prueba otra medida o menos aristas a la vez)");
+        }
         if (!maker.IsDone() || maker.Shape().IsNull()) {
             throw GeometryError(failure);
         }

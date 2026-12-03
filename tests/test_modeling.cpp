@@ -1,4 +1,5 @@
 #include <nuf/geometry/Exchange.hpp>
+#include <nuf/geometry/Guarded.hpp>
 #include <nuf/geometry/Modeling.hpp>
 #include <nuf/sketch/Profiles.hpp>
 
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <stdexcept>
 #include <string>
 
 using namespace nuf;
@@ -821,4 +823,20 @@ TEST_CASE("La caja ajustada de una pieza curva no tiene holgura: apoyarla en un 
     REQUIRE_THAT(lying.tightBounds().min.z, WithinAbs(-11.025, 1e-6));
     REQUIRE_THAT(lying.tightBounds().max.z, WithinAbs(11.025, 1e-6));
     REQUIRE(lying.bounds().min.z <= lying.tightBounds().min.z + 1e-9);  // la rápida nunca queda por dentro
+}
+
+TEST_CASE("Ejecución protegida: un fallo de memoria del núcleo no cierra el programa", "[geometry][guarded]")
+{
+    // Un fallo de lectura (como el de OCCT en algunas esquinas de chaflán) sale como «false», no como un cierre.
+    int ran = 0;
+    REQUIRE(guarded([&] { ++ran; }));
+    REQUIRE(ran == 1);
+#ifdef _WIN32
+    REQUIRE_FALSE(guarded([] {
+        volatile int* nothing = nullptr;
+        static_cast<void>(*nothing);
+    }));
+#endif
+    // Las excepciones de C++ siguen su camino de siempre.
+    REQUIRE_THROWS_AS(guarded([] { throw std::runtime_error("x"); }), std::runtime_error);
 }

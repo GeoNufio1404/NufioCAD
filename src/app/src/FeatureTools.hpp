@@ -81,6 +81,10 @@ public:
     // Quita de la vista todo lo de la herramienta (flechas, sombra, ayuda de aristas…). Se llama al cerrarla: su destrucción
     // llega después, cuando la herramienta siguiente ya puede haber puesto lo suyo.
     void leaveViewport();
+    // true si la herramienta puede necesitar bocetos (perfiles, puntos, trayectorias): mientras está abierta se ven
+    // todos. Las que solo eligen caras o aristas del cuerpo (Redondeo, Chaflán, Vaciado) dicen false, para que un boceto
+    // no tape las aristas de la base ni se pueda elegir por error.
+    virtual bool usesSketches() const { return true; }
 
 signals:
     void accepted();
@@ -312,6 +316,7 @@ public:
              Style style = Style::Fillet);
 
     std::unique_ptr<document::Feature> build() const override;
+    bool usesSketches() const override { return false; }
 
 protected:
     QString title() const override;
@@ -349,6 +354,7 @@ public:
     ShellTool(document::Document& document, render::Viewport& viewport, std::optional<document::FeatureId> editing);
 
     std::unique_ptr<document::Feature> build() const override;
+    bool usesSketches() const override { return false; }
 
 protected:
     QString title() const override { return QStringLiteral("Vaciado"); }

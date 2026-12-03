@@ -10,6 +10,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 3 dic. 2026 — Arreglos tras la prueba manual: el chaflán ya no cierra el programa y los bocetos usados no tapan las aristas
+En `integracion/mejoras`.
+- **Cierre al hacer un chaflán** (informe de cierre del 3 dic.): OpenCASCADE leía un puntero nulo en `ChFi3d_Builder::PerformOneCorner` (esquina donde se juntan varias aristas) y el programa se cerraba. Ahora `edgeOperation` (`src/geometry/src/Modeling.cpp`, usado por Redondeo y Chaflán) ejecuta `Build` dentro de `guarded()` (nuevo `nuf/geometry/Guarded.hpp` + `src/geometry/src/Guarded.cpp`, `__try/__except` solo para fallos de memoria; las excepciones de C++ pasan igual): el fallo sale como el error de siempre («No se pudo…: … el núcleo geométrico falló en una esquina…») y el constructor de OCCT se deja sin liberar (su estado ya no es fiable). Prueba `[guarded]` en `tests/test_modeling.cpp`.
+- **Bocetos durante Redondeo, Chaflán y Vaciado:** al abrir cualquier herramienta se mostraban todos los bocetos (pensado para elegir perfiles en Extruir o Revolución), y en estas tres tapaban las aristas de la base y se elegían por error. Nuevo `FeatureTool::usesSketches()` (false en `EdgeTool` y `ShellTool`); `MainWindowView.cpp` solo fuerza todos visibles si la herramienta los usa. Paso de interfaz nuevo `InterfaceCheck_bocetos.cpp` (falla sin el arreglo y pasa con él). Guía: ARI.5 y ARI.6.
+- Para volver atrás: quitar `guarded(...)` en `edgeOperation` (volver a `buildCancellable(maker)` con el constructor en la pila) y el override `usesSketches()`.
+
+---
+
 ## 3 dic. 2026 — PK11: clips de la Caja con tapa más resistentes y fáciles de quitar; auditoría de resistencia de los generadores
 Rama `feature/pk11-clips`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
 - **Clip de la Caja con tapa** (`BoxWithLid::make`, sección «3. Los clips»): el brazo pasa de una lengüeta plana de 1,2 mm a una **cuña** de 1,8 mm en la raíz y 1,0 en la punta (cuatro tramos), con el **rincón interno de la raíz redondeado** (radio 0,8, un relleno y un cilindro restado) y el gancho con la **cara de retención a 45°**; los desmontables llevan además una **pestaña en cuña** de 2 mm en la punta para soltarlos con el dedo o una uña. Pregunta nueva «Tipo de clips» (`clip_tipo`: desmontables de fábrica / fijos con cara recta y sin pestaña). El resalte de la caja sube 0,7 mm (hacia la tapa) para dejar sitio al gancho más grueso; «Largo de los clips» sube su mínimo de 5 a 6 mm (con el redondeo a menos largo tocaría el resalte). **Cambian a propósito** los volúmenes por omisión de la tapa con clips (`test_generators_audit.cpp`, `test_worm.cpp`: la tapa llega ahora a X = 54,85 por la pestaña).

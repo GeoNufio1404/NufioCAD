@@ -751,8 +751,10 @@ void MainWindow::refreshModel()
         if (placed == state.sketches.end()) {
             continue;  // suprimido
         }
-        // Al usar una herramienta, se ven todos (para elegir perfiles).
-        if (!tool_ && !sketchVisible(sk->id(), upTo)) {
+        // Al usar una herramienta que puede necesitarlos, se ven todos (para elegir perfiles); con Redondeo, Chaflán o
+        // Vaciado, solo los que el usuario dejó visibles (si no, tapan las aristas de la base).
+        const bool showAll = tool_ && tool_->usesSketches();
+        if (!showAll && !sketchVisible(sk->id(), upTo)) {
             continue;
         }
         visibleIds.insert(sk->id());
