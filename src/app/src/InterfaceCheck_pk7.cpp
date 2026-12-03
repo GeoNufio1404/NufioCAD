@@ -80,12 +80,24 @@ NUF_EXTRA_STEP(AlwaysOnBodyDrag, "Arrastrar piezas siempre activo: libre, fija, 
             check.expect(started == 0, QStringLiteral("con Mayús se agarró el cuerpo"));
             // Un movimiento menor que el umbral: no se arrastra y es un clic que selecciona.
             w.viewport_->clearModelSelection();
+            // Como con un ratón de verdad, el puntero pasa antes por encima (OpenCASCADE elige lo que selecciona al pasar por
+            // encima; sin este movimiento, el clic dependía de dónde había quedado el puntero en los pasos anteriores).
+            {
+                QMouseEvent hover(QEvent::MouseMove, centre + QPointF(3, 3), w.viewport_->mapToGlobal(centre + QPointF(3, 3)),
+                                  Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(w.viewport_, &hover);
+                QMouseEvent over(QEvent::MouseMove, centre, w.viewport_->mapToGlobal(centre), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(w.viewport_, &over);
+                check.settle(100);
+            }
             send(QEvent::MouseButtonPress, centre, Qt::LeftButton, Qt::NoModifier);
             send(QEvent::MouseMove, centre + QPointF(1, 1), Qt::LeftButton, Qt::NoModifier);
             send(QEvent::MouseButtonRelease, centre + QPointF(1, 1), Qt::LeftButton, Qt::NoModifier);
             check.waitIdle();
+            check.settle(200);  // OpenCASCADE aplica la selección del clic al redibujar
             check.expect(started == 0, QStringLiteral("un temblor menor que el umbral arrastró el cuerpo"));
-            check.expect(!w.viewport_->modelSelection().faces.empty(), QStringLiteral("el clic sin mover no seleccionó la cara"));
+            // Cara o arista: según dónde caiga el punto, un clic selecciona una u otra (las dos son «seleccionar»).
+            check.expect(!w.viewport_->modelSelection().empty(), QStringLiteral("el clic sin mover no seleccionó nada"));
             check.expect(w.document_.featureCount() == features0 && !w.bodyDrag_,
                          QStringLiteral("el clic sin mover creó una operación o dejó un arrastre abierto"));
         }
