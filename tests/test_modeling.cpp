@@ -813,3 +813,12 @@ TEST_CASE("Los fallos del kernel dicen en español qué pasó y qué hacer, y de
     // Sin detalle técnico no queda un «Detalle técnico:» vacío.
     CHECK(kernelFailureMessage("barrer el perfil", hint, "").find("Detalle técnico") == std::string::npos);
 }
+
+TEST_CASE("La caja ajustada de una pieza curva no tiene holgura: apoyarla en un plano no la deja en el aire", "[modeling][bounds]")
+{
+    // Un cilindro tumbado (eje Y): su punto más bajo está en la superficie curva, a un radio del eje.
+    const Shape lying = cylinder("c", sketch::Plane::fromPointAndNormal({0.0, 0.0, 0.0}, {0.0, 1.0, 0.0}), 22.05, 30.0);
+    REQUIRE_THAT(lying.tightBounds().min.z, WithinAbs(-11.025, 1e-6));
+    REQUIRE_THAT(lying.tightBounds().max.z, WithinAbs(11.025, 1e-6));
+    REQUIRE(lying.bounds().min.z <= lying.tightBounds().min.z + 1e-9);  // la rápida nunca queda por dentro
+}

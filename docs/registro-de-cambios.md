@@ -10,6 +10,13 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — PK7c: arrastrar piezas con «Dejar caer al plano XY» y altura con Mayús (A6)
+Rama `feature/pk7c-dejar-caer`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- Al arrastrar un cuerpo suelto ya no se mueve sobre el plano de la pantalla (se hundía bajo el plano XY): se mueve **solo en X e Y**, cortando el rayo del ratón con el plano horizontal del punto agarrado (con la vista casi de canto, < 10°, se proyecta el movimiento de pantalla sobre X/Y). Opción **Vista › Dejar caer al plano XY al arrastrar** (encendida por omisión, se recuerda en QSettings `assembly/dropToPlane`): la base (z mínima) queda en z = 0, también si la pieza estaba en el aire (la barra de estado lo dice); la bajada va en el mismo Mover (un solo paso de deshacer). Apagada: conserva la altura y, con **Mayús mantenido durante el arrastre**, solo sube o baja (se vuelve a anclar al cambiar, sin saltos); con Dejar caer encendido Mayús no cambia la altura (la barra de estado dice que apagues la opción). Mayús al pulsar sigue siendo el rectángulo de selección; las uniones, los fijos y el clic sin mover no cambian.
+- Archivos: `Viewport.hpp/.cpp`, `ViewportImpl.hpp` (`setBodyDragMotion`, `Impl::bodyDragDelta`), `MainWindowAssembly.cpp` (`beginBodyDrag`, `moveBodyDrag`), `MainWindowMenus.cpp`, `MainWindow.hpp`, paso `DropToPlaneDrag` en `InterfaceCheck_pk7.cpp`.
+
+---
+
 ## 2 dic. 2026 — G1 (arreglo tras la prueba manual): editar con su panel una operación de un generador la deja en su grupo
 En `integracion/mejoras`. La prueba manual vio que al reabrir una Caja con tapa después de cambiar a mano el ancho no salía el aviso.
 Causa: `FeatureTool::make()` (`src/app/src/FeatureTools.cpp`) construye la operación nueva desde cero y no copiaba `origin` (la marca de

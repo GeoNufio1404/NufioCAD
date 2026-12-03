@@ -64,6 +64,9 @@ public:
     int solidCount() const;
     double volume() const;
     Box bounds() const;
+    // Caja ajustada (sin la holgura de bounds()): usa la malla ya calculada de cada cara si la tiene (la del visor) y, si no,
+    // la geometría exacta. Para apoyar una pieza en un plano sin que flote; puede tardar en una rosca sin mallar.
+    Box tightBounds() const;
 
     // Caras y aristas, numeradas desde 0 (orden estable para la misma forma).
     int faceCount() const;
