@@ -3126,6 +3126,62 @@ TEST_CASE("Reabrir un generador cambia sus operaciones en su sitio y se puede de
     REQUIRE_FALSE(commands::ReplaceRecipe::problem(doc, 99999, make(values)).empty());
 }
 
+TEST_CASE("Reabrir un generador: se detecta lo editado a mano y se nombra", "[generator][reopen]")
+{
+    const document::Generator* lightbox = document::findGenerator("lightbox");
+    REQUIRE(lightbox != nullptr);
+    document::GeneratorValues values = lightbox->defaults();
+    document::Recipe recipe = lightbox->make(values, "");
+    recipe.origin = {"lightbox", "", document::encodeValues(values), 0};
+    Document doc;
+    commands::AddRecipe add(std::move(recipe), "Lightbox");
+    add.execute(doc);
+    const FeatureId lead = doc.feature(0).origin.lead;
+    REQUIRE(lead != 0);
+
+    // Sin tocar nada: nada editado.
+    REQUIRE(commands::ReplaceRecipe::handEdited(doc, lead).empty());
+    REQUIRE(commands::ReplaceRecipe::handEdited(doc, 99999).empty());
+
+    // Cambiar a mano un número de una operación del grupo (lo que haría su propio panel): la detecta y la nombra.
+    std::string touched;
+    for (std::size_t i = 0; i < doc.featureCount() && touched.empty(); ++i) {
+        auto copy = doc.feature(i).clone();
+        for (auto& field : copy->numericFields()) {
+            if (!copy->expressions.contains(field.key)) {
+                field.set(field.get() + 1.0);
+                touched = copy->name();
+                doc.replaceFeature(copy->id(), std::move(copy));
+                break;
+            }
+        }
+    }
+    REQUIRE_FALSE(touched.empty());
+    const std::vector<std::string> edited = commands::ReplaceRecipe::handEdited(doc, lead);
+    REQUIRE(edited == std::vector<std::string>{touched});
+
+    // Rehacer con ReplaceRecipe deja el grupo como lo da la receta: ya no hay nada editado, y deshacer lo devuelve.
+    commands::ReplaceRecipe redo(lead, [&] {
+        document::Recipe r = lightbox->make(values, "");
+        r.origin = {"lightbox", "", document::encodeValues(values), 0};
+        return r;
+    }(), "Lightbox");
+    redo.execute(doc);
+    REQUIRE(commands::ReplaceRecipe::handEdited(doc, lead).empty());
+    redo.undo(doc);
+    REQUIRE(commands::ReplaceRecipe::handEdited(doc, lead) == edited);
+
+    // Un parámetro de la receta cambiado a mano también cuenta.
+    redo.execute(doc);
+    std::vector<document::Parameter> parameters = doc.parameters();
+    REQUIRE_FALSE(parameters.empty());
+    parameters.front().expression = "12345";
+    doc.setParameters(parameters);
+    const std::vector<std::string> byParameter = commands::ReplaceRecipe::handEdited(doc, lead);
+    REQUIRE(byParameter.size() == 1);
+    REQUIRE(byParameter.front().rfind("parámetro ", 0) == 0);
+}
+
 namespace {
 
 double commonVolume(Document& doc, std::size_t a, std::size_t b)

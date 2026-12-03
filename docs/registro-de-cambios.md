@@ -10,6 +10,12 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 2 dic. 2026 — G1: avisar antes de perder lo editado a mano al reabrir un generador
+- Al aceptar un generador reabierto (clic derecho › «Reabrir «…»…»), si alguna operación del grupo (o un parámetro de la receta) se cambió a mano desde que se generó, sale un cuadro «Rehacer «…» descartará los cambios hechos a mano en: … ¿Continuar?» con Aceptar y Cancelar (hasta 5 nombres y «y N más»). Cancelar no cambia nada y el formulario sigue abierto; Aceptar rehace como antes (y se deshace igual). Sin cambios a mano no sale el cuadro.
+- Detección (`ReplaceRecipe::handEdited`): compara cada operación con la que daría la receta con las respuestas guardadas, sin recalcular geometría: números sin expresión, expresiones, dependencias y, en los sketches, curvas y cotas. No detecta cambios en opciones sin número (dirección, tipo de operación…). Archivos: `src/commands/src/ReplaceRecipe.cpp` y su `.hpp`, `src/app/src/MainWindow.cpp` (`finishTool`); pruebas en `tests/test_edge_ops.cpp` y `tests/test_generators_audit.cpp` (`[reopen]`). Para volver atrás: revertir el commit.
+
+---
+
 ## 2 dic. 2026 — PK2: flechas del Par de engranajes, interlineado en % y clips con holgura y chaflán
 - **Flechas del Par (E9):** el juego tiene flecha (a lo largo de la línea de ejes, desde el eje de la rueda 2 sin juego) y los ángulos de presión y de hélice tienen arco, con el mismo dibujo que la herramienta Engranaje. Nueva interfaz en `Generators.hpp`: `Generator::arcs()` (`ArcSpec`: eje, dirección de salida, centro y radio del arco); `GeneratorTool::dimensionArc` lo dibuja. Archivos: `src/document/src/Generators.cpp` (`GearPair::arrows`, `GearPair::arcs`), `src/app/src/GeneratorTool.cpp/.hpp`; paso nuevo de la prueba de interfaz en `src/app/src/InterfaceCheck_pk2.cpp`.
 - **Interlineado en % (G5):** el Letrero pregunta «Interlineado (%)» (`interlinea_pct`, 50 – 300, 100 de fábrica; 100 % = 1,2 veces el tamaño del texto). Los diseños viejos traen `interlinea` en mm y siguen dando lo mismo (`lineSpacingMm`). Un diseño nuevo parte de 100 %: con el texto de 20 mm de fábrica son 24 mm de base a base, igual que antes (1,1 × 20 + 2); con otros tamaños la separación de fábrica cambia un poco (ahora es proporcional).

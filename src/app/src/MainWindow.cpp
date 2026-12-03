@@ -64,6 +64,7 @@
 #include <QLocale>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QScrollArea>
@@ -966,6 +967,33 @@ void MainWindow::finishTool(bool accepted)
                 if (const std::string problem = commands::ReplaceRecipe::problem(document_, generator->lead(), made); !problem.empty()) {
                     statusBar()->showMessage(QString::fromStdString(problem), 12000);
                     return;  // la herramienta sigue abierta
+                }
+                // Lo editado a mano en el grupo se perdería al rehacerlo: se avisa antes (Cancelar deja el formulario abierto).
+                if (const std::vector<std::string> edited = commands::ReplaceRecipe::handEdited(document_, generator->lead());
+                    !edited.empty()) {
+                    constexpr std::size_t kShown = 5;
+                    QStringList names;
+                    for (std::size_t i = 0; i < edited.size() && i < kShown; ++i) {
+                        names << QStringLiteral("«%1»").arg(QString::fromStdString(edited[i]));
+                    }
+                    QString list = names.join(QStringLiteral(", "));
+                    if (edited.size() > kShown) {
+                        list += QStringLiteral(" y %1 más").arg(edited.size() - kShown);
+                    }
+                    QMessageBox box(QMessageBox::Warning, QStringLiteral("Rehacer «%1»").arg(QString::fromStdString(generator->generator().title())),
+                                    QStringLiteral("Rehacer «%1» descartará los cambios hechos a mano en: %2.
+
+¿Continuar?")
+                                        .arg(QString::fromStdString(generator->generator().title()), list),
+                                    QMessageBox::NoButton, this);
+                    box.addButton(QStringLiteral("Aceptar"), QMessageBox::AcceptRole);
+                    QPushButton* cancel = box.addButton(QStringLiteral("Cancelar"), QMessageBox::RejectRole);
+                    box.setDefaultButton(cancel);
+                    box.setEscapeButton(cancel);
+                    box.exec();
+                    if (box.clickedButton() == cancel) {
+                        return;  // no se cambia nada y la herramienta sigue abierta
+                    }
                 }
                 recipe = std::make_unique<commands::ReplaceRecipe>(generator->lead(), std::move(made), generator->generator().title());
             } else {

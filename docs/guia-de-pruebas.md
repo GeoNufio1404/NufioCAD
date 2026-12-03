@@ -173,6 +173,10 @@ Código: **VPR**.
 | VPR.3 | Acepta el generador | Las piezas pasan a verse grises y opacas, como cualquier cuerpo |
 | VPR.4 | Reabre el generador (clic derecho › Reabrir) | Lo anterior se oculta y se ve la vista previa azul en su lugar |
 | VPR.5 | Cambia el diámetro de un cilindro con una rosca encima | Mientras recalcula sale «Calculando…» sobre la vista y desaparece al terminar |
+| VPR.6 | Genera una Lightbox; abre una de sus extrusiones con su propio panel, cambia la distancia y acepta. Clic derecho › Reabrir «Lightbox»… y Aceptar el formulario | Sale «Rehacer «Lightbox» descartará los cambios hechos a mano en: «<la extrusión>». ¿Continuar?» con Aceptar y Cancelar |
+| VPR.7 | En ese cuadro, Cancelar | No cambia nada y el formulario sigue abierto para seguir editando |
+| VPR.8 | Repite y esta vez Aceptar | El diseño se rehace con las respuestas del formulario; Ctrl+Z devuelve lo editado a mano |
+| VPR.9 | Genera otra Lightbox sin tocarla; Reabrir › Aceptar | No sale el cuadro: se rehace directamente |
 
 ### 1.6 Errores de geometría en lenguaje claro
 
