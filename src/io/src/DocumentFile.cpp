@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <random>
 #include <string_view>
 #include <thread>
 
@@ -1498,8 +1499,20 @@ std::string dumpDocument(const std::filesystem::path& path)
 
 namespace {
 
-constexpr std::string_view kClipboardMagic = "NUFCUERPOS1\n";
+// Formato: cabecera, suma FNV-1a de 64 bits del resto (8 bytes) y el contenido. La suma se comprueba ANTES de leer nada: el lector
+// de BREP de OpenCASCADE no está protegido contra datos manipulados (puede caerse), así que unos bytes dañados no deben llegarle.
+constexpr std::string_view kClipboardMagic = "NUFCUERPOS2\n";
 constexpr std::uint32_t kClipboardMaxBodies = 10000;
+
+std::uint64_t fnv1a(std::string_view data)
+{
+    std::uint64_t hash = 14695981039346656037ull;
+    for (const char c : data) {
+        hash ^= static_cast<unsigned char>(c);
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
 
 void putU32(std::string& out, std::uint32_t value)
 {
@@ -1524,6 +1537,17 @@ public:
             throw NufError("El portapapeles no trae cuerpos de NufioCAD");
         }
         pos_ = kClipboardMagic.size();
+        if (bytes_.size() - pos_ < 8) {
+            throw truncated();
+        }
+        std::uint64_t stored = 0;
+        for (int i = 0; i < 8; ++i) {
+            stored |= static_cast<std::uint64_t>(static_cast<unsigned char>(bytes_[pos_ + i])) << (8 * i);
+        }
+        pos_ += 8;
+        if (fnv1a(std::string_view(bytes_).substr(pos_)) != stored) {
+            throw truncated();
+        }
     }
     std::uint32_t u32()
     {
@@ -1558,11 +1582,14 @@ private:
 
 BodyClipboardEntry makeClipboardEntry(const geometry::Shape& shape, const std::string& name, const std::string& color)
 {
-    // Un STEP temporal con nombre único (proceso, hora y contador) para que dos copias a la vez no se pisen.
+    // Un STEP temporal con nombre único (un número al azar por proceso, hora y contador) para que dos copias a la vez, en este
+    // proceso o en otra ventana de NufioCAD, no se pisen.
     static std::atomic<unsigned> counter{0};
+    static const unsigned processTag = std::random_device{}();
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::filesystem::path path = std::filesystem::temp_directory_path() /
-                                       ("nufiocad_copia_" + std::to_string(stamp) + "_" + std::to_string(counter.fetch_add(1)) + ".step");
+                                       ("nufiocad_copia_" + std::to_string(processTag) + "_" + std::to_string(stamp) + "_" +
+                                        std::to_string(counter.fetch_add(1)) + ".step");
     struct Remover {
         std::filesystem::path file;
         ~Remover()
@@ -1583,14 +1610,20 @@ BodyClipboardEntry makeClipboardEntry(const geometry::Shape& shape, const std::s
 
 std::string encodeBodyClipboard(const std::string& origin, const std::vector<BodyClipboardEntry>& bodies)
 {
-    std::string out(kClipboardMagic);
-    putString(out, origin);
-    putU32(out, static_cast<std::uint32_t>(bodies.size()));
+    std::string payload;
+    putString(payload, origin);
+    putU32(payload, static_cast<std::uint32_t>(bodies.size()));
     for (const BodyClipboardEntry& body : bodies) {
-        putString(out, body.name);
-        putString(out, body.color);
-        putString(out, body.brep);
+        putString(payload, body.name);
+        putString(payload, body.color);
+        putString(payload, body.brep);
     }
+    std::string out(kClipboardMagic);
+    const std::uint64_t sum = fnv1a(payload);
+    for (int i = 0; i < 8; ++i) {
+        out.push_back(static_cast<char>((sum >> (8 * i)) & 0xFFu));
+    }
+    out += payload;
     return out;
 }
 

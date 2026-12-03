@@ -621,7 +621,16 @@ TEST_CASE("El portapapeles de cuerpos rechaza datos basura sin colgarse ni lanza
         good.substr(0, good.size() / 2),   // cortado
         good.substr(0, 20),                // solo la cabecera
         "NUFCUERPOS1\n" + std::string(64, '\0'),
+        "NUFCUERPOS2\n" + std::string(64, '\0'),
     };
+    // Bytes cambiados dentro del BREP (con la cabecera intacta): la suma de comprobación los rechaza antes de llegar al lector
+    // de OpenCASCADE, que con un BREP manipulado se puede caer.
+    for (std::size_t at = good.size() - 1; at > good.size() * 3 / 4; at -= good.size() / 16 + 1) {
+        std::string tampered = good;
+        tampered[at] = static_cast<char>(tampered[at] ^ 0x5A);
+        INFO("byte " << at);
+        REQUIRE_THROWS_AS(io::decodeBodyClipboard(tampered), io::NufError);
+    }
     for (const std::string& bad : garbage) {
         INFO("tamaño " << bad.size());
         REQUIRE_THROWS_AS(io::decodeBodyClipboard(bad), io::NufError);
