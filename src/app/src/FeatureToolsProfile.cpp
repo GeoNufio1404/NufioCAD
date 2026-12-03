@@ -1091,6 +1091,57 @@ QString HoleTool::inputsText() const
 
 namespace nuf::app {
 
+namespace {
+
+// Un punto de la arista donde dibujar la flecha de la medida y la tangente de la arista ahí.
+struct EdgeSpot {
+    sketch::Vec3 point;
+    sketch::Vec3 tangent;  // unitaria
+};
+
+// Arista recta: su recta. Arista circular (el borde de un cilindro, un arco): el punto medio de la curva. Otra curva: nada.
+std::optional<EdgeSpot> edgeSpot(const geometry::Shape& shape, int edge)
+{
+    if (const auto line = shape.edgeLine(edge)) {
+        return EdgeSpot{line->first, line->second};
+    }
+    const auto frame = shape.edgeFrame(edge);
+    if (!frame) {
+        return std::nullopt;
+    }
+    // La circunferencia vista en el plano que la contiene (la normal es el eje): centro, radio y el ángulo del punto medio.
+    const sketch::Plane plane = sketch::Plane::fromPointAndNormal(frame->origin, frame->direction);
+    for (const sketch::Geometry& g : shape.projectEdge(edge, plane)) {
+        sketch::Vec2 center;
+        double radius = 0.0;
+        double middle = 0.0;
+        if (const auto* circle = std::get_if<sketch::Circle>(&g)) {
+            center = circle->center;
+            radius = circle->radius;
+        } else if (const auto* arc = std::get_if<sketch::Arc>(&g)) {
+            center = arc->center;
+            radius = arc->radius;
+            double sweep = arc->endAngle - arc->startAngle;
+            while (sweep < 0.0) {
+                sweep += 2.0 * std::numbers::pi;
+            }
+            middle = arc->startAngle + sweep / 2.0;
+        } else {
+            continue;
+        }
+        if (radius < 1e-9) {
+            continue;
+        }
+        const sketch::Vec3 point = plane.toWorld({center.x + radius * std::cos(middle), center.y + radius * std::sin(middle)});
+        const sketch::Vec3 radial = normalized(minus(point, plane.toWorld(center)));
+        const sketch::Vec3 tangent = cross(plane.normal, radial);
+        return EdgeSpot{point, normalized(tangent)};
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
 std::optional<FeatureTool::Arrow> EdgeTool::dimensionArrow(const std::string& key) const
 {
     // Radio o distancia, la segunda (o el radio del final) y el del medio: todas salen de la arista hacia dentro.
@@ -1103,22 +1154,22 @@ std::optional<FeatureTool::Arrow> EdgeTool::dimensionArrow(const std::string& ke
         return std::nullopt;
     }
     const geometry::Shape& shape = before().bodies[hit->body].shape;
-    const auto line = shape.edgeLine(hit->edge);
-    if (!line) {
-        return std::nullopt;  // arista curva: sin flecha
+    const auto spot = edgeSpot(shape, hit->edge);
+    if (!spot) {
+        return std::nullopt;  // una curva que no es un círculo ni un arco: sin flecha
     }
     // Desde el punto de la arista hacia dentro del cuerpo, perpendicular a la arista.
     const geometry::Box box = shape.bounds();
-    sketch::Vec3 v{(box.min.x + box.max.x) / 2.0 - line->first.x, (box.min.y + box.max.y) / 2.0 - line->first.y,
-                   (box.min.z + box.max.z) / 2.0 - line->first.z};
-    const sketch::Vec3 d = line->second;
+    sketch::Vec3 v{(box.min.x + box.max.x) / 2.0 - spot->point.x, (box.min.y + box.max.y) / 2.0 - spot->point.y,
+                   (box.min.z + box.max.z) / 2.0 - spot->point.z};
+    const sketch::Vec3 d = spot->tangent;
     const double along = v.x * d.x + v.y * d.y + v.z * d.z;
     v = {v.x - d.x * along, v.y - d.y * along, v.z - d.z * along};
     const double length = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
     if (length < 1e-9) {
         return std::nullopt;
     }
-    return arrowAlong(line->first, {v.x / length, v.y / length, v.z / length}, measure->value());
+    return arrowAlong(spot->point, {v.x / length, v.y / length, v.z / length}, measure->value());
 }
 
 std::optional<FeatureTool::Arrow> ShellTool::dimensionArrow(const std::string& key) const
