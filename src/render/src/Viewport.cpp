@@ -664,10 +664,16 @@ std::optional<gp_Vec> Viewport::Impl::bodyDragDelta(const Vec2i& pixel, bool shi
         const double sx = (p1x - p0x) / 100.0;
         const double sy = (p1y - p0y) / 100.0;
         const double len2 = sx * sx + sy * sy;
-        if (len2 > 1e-6) {
-            const double mx = pixel.x() - dragAnchorPixel.x();
-            const double my = pixel.y() - dragAnchorPixel.y();
+        const double mx = pixel.x() - dragAnchorPixel.x();
+        const double my = pixel.y() - dragAnchorPixel.y();
+        // Píxeles por milímetro de algo paralelo a la pantalla: si el eje Z se ve mucho más corto (vista casi desde arriba o
+        // desde abajo, el eje apunta a la pantalla), proyectar sobre él no movería nada o daría saltos enormes; entonces
+        // subir el ratón sube la pieza, a la escala de la pantalla.
+        const double full = 1.0 / std::max(pixelSize(), 1e-12);
+        if (len2 > 0.09 * full * full) {
             delta.SetZ(dragBase.Z() + (mx * sx + my * sy) / len2);
+        } else {
+            delta.SetZ(dragBase.Z() - my / full);
         }
     } else if (const auto hit = horizontalPoint(pixel)) {
         delta.SetX(dragBase.X() + hit->X() - dragAnchorHit.X());

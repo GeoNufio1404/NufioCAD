@@ -287,6 +287,46 @@ NUF_EXTRA_STEP(DropToPlaneDrag, "Arrastrar: Dejar caer al plano XY, altura conse
         w.commands_.undo();
         check.waitIdle();
 
+        // 3b) Lo mismo mirando desde arriba (el eje Z apunta a la pantalla): subir el ratón con Mayús sube la pieza.
+        const render::Viewport::CameraState iso = w.viewport_->cameraState();
+        {
+            render::Viewport::CameraState top = iso;
+            const double dx = iso.eye[0] - iso.center[0], dy = iso.eye[1] - iso.center[1], dz = iso.eye[2] - iso.center[2];
+            const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            top.eye = {iso.center[0], iso.center[1], iso.center[2] + distance};
+            top.up = {0.0, 1.0, 0.0};
+            w.viewport_->setCameraState(top);
+        }
+        check.settle(200);
+        {
+            std::optional<QPointF> topGrab;
+            for (const QPointF offset : {QPointF(0, 0), QPointF(step, 0), QPointF(-step, 0), QPointF(0, step), QPointF(0, -step)}) {
+                send(QEvent::MouseButtonPress, middle + offset, Qt::NoModifier);
+                send(QEvent::MouseMove, middle + offset + QPointF(far, 0), Qt::NoModifier);
+                if (w.bodyDrag_) {
+                    topGrab = middle + offset;
+                    const sketch::Vec3 flatTop = w.bodyDrag_->translation;
+                    send(QEvent::MouseMove, middle + offset + QPointF(far, -far), Qt::ShiftModifier);
+                    send(QEvent::MouseMove, middle + offset + QPointF(far, -2 * far), Qt::ShiftModifier);
+                    const sketch::Vec3 liftedTop = w.bodyDrag_ ? w.bodyDrag_->translation : sketch::Vec3{};
+                    check.expect(liftedTop.z - flatTop.z > 1e-3,
+                                 QStringLiteral("desde arriba, Mayús y subir el ratón no subió la pieza (z %1 → %2)").arg(flatTop.z).arg(liftedTop.z));
+                }
+                send(QEvent::MouseButtonRelease, middle + offset + QPointF(far, -2 * far), Qt::ShiftModifier);
+                check.waitIdle();
+                while (w.document_.featureCount() > features0) {
+                    w.commands_.undo();
+                }
+                check.waitIdle();
+                if (topGrab) {
+                    break;
+                }
+            }
+            check.expect(topGrab.has_value(), QStringLiteral("desde arriba, el ratón simulado no agarró la caja"));
+        }
+        w.viewport_->setCameraState(iso);
+        check.settle(200);
+
         // 4) Encendido, Mayús no cambia la altura: la base sigue en z = 0.
         w.dropToPlane_ = true;
         send(QEvent::MouseButtonPress, at, Qt::NoModifier);
