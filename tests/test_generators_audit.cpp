@@ -598,7 +598,9 @@ TEST_CASE("Los clips de la caja con tapa tienen holgura propia y un chaflán de 
     const auto wide = build(values);
     CHECK(lidInSlab(*wide, 50.0, 50.48, 32.4, 33.5) == Catch::Approx(0.0).margin(1e-6));
     CHECK(lidInSlab(*wide, 50.52, 50.7, 32.4, 33.5) > 0.1);
-    CHECK(volume0 - wide->result().bodies[1].shape.volume() == Catch::Approx(2.0 * 10.0 * 1.5 * 0.3).epsilon(0.02));
+    // PK11: el gancho desmontable es una cuña de seis escalones (grueso = 1,3 + x de su cara más cercana a la pared); con 0,2 su
+    // sección mide 4,05 mm² y con 0,5 mide 3,6375: 0,4125 mm² menos en 10 mm de ancho y en cada uno de los dos clips = 8,25 mm³.
+    CHECK(volume0 - wide->result().bodies[1].shape.volume() == Catch::Approx(2.0 * 10.0 * 0.4125).epsilon(0.02));
     // Chaflán de entrada de 0,6 en el gancho (arista de abajo del lado de la pared): quita ~ ½·0,6² por cada milímetro de ancho.
     values["clip_holgura"] = 0.2;
     values["clip_chaflan"] = 0.6;
