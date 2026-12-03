@@ -570,3 +570,68 @@ TEST_CASE("La cámara viaja en el archivo y un diseño anterior se abre sin ella
     other.camera = {1, 2, 3, 4, 5, 6, 0, 0, 1, 1, 1};
     REQUIRE(plain == other);
 }
+
+// --- Copiar y pegar cuerpos entre diseños (A7, PK7b) -------------------------------------------
+
+TEST_CASE("El portapapeles de cuerpos hace ida y vuelta: mismo número de cuerpos y mismo volumen", "[io][portapapeles]")
+{
+    Document source = buildRichDocument();
+    REQUIRE_FALSE(source.result().bodies.empty());
+    std::vector<io::BodyClipboardEntry> entries;
+    double volumeBefore = 0.0;
+    for (const Body& body : source.result().bodies) {
+        entries.push_back(io::makeClipboardEntry(body.shape, body.name, "#336699"));
+        volumeBefore += body.shape.volume();
+    }
+    const std::string bytes = io::encodeBodyClipboard("origen-1", entries);
+    REQUIRE(io::bodyClipboardOrigin(bytes) == "origen-1");
+
+    const io::BodyClipboard back = io::decodeBodyClipboard(bytes);
+    REQUIRE(back.origin == "origen-1");
+    REQUIRE(back.bodies.size() == source.result().bodies.size());
+    // Se pega como un STEP importado en otro diseño (sin la historia paramétrica).
+    Document target;
+    for (const io::BodyClipboardEntry& entry : back.bodies) {
+        auto feature = std::make_unique<ImportFeature>();
+        feature->source = "portapapeles";
+        feature->setName(entry.name);
+        feature->brep = std::make_shared<const std::string>(entry.brep);
+        target.addFeature(std::move(feature));
+    }
+    double volumeAfter = 0.0;
+    for (const Body& body : target.result().bodies) {
+        volumeAfter += body.shape.volume();
+    }
+    REQUIRE(target.result().bodies.size() == source.result().bodies.size());
+    REQUIRE_THAT(volumeAfter, WithinRel(volumeBefore, 1e-6));
+    REQUIRE(back.bodies.front().color == "#336699");
+    REQUIRE(back.bodies.front().name == source.result().bodies.front().name);
+}
+
+TEST_CASE("El portapapeles de cuerpos rechaza datos basura sin colgarse ni lanzar otra cosa", "[io][portapapeles]")
+{
+    Document source = buildRichDocument();
+    const Body& body = source.result().bodies.front();
+    const std::string good = io::encodeBodyClipboard("o", {io::makeClipboardEntry(body.shape, body.name, "")});
+
+    const std::vector<std::string> garbage = {
+        "",
+        "hola, esto no es un cuerpo",
+        std::string(4096, '\xFF'),
+        good.substr(0, good.size() / 2),   // cortado
+        good.substr(0, 20),                // solo la cabecera
+        "NUFCUERPOS1\n" + std::string(64, '\0'),
+    };
+    for (const std::string& bad : garbage) {
+        INFO("tamaño " << bad.size());
+        REQUIRE_THROWS_AS(io::decodeBodyClipboard(bad), io::NufError);
+    }
+    REQUIRE_THROWS_AS(io::bodyClipboardOrigin("basura"), io::NufError);
+    // Un BREP dañado dentro de una cabecera válida también se rechaza limpiamente.
+    io::BodyClipboardEntry broken;
+    broken.name = "roto";
+    broken.brep = "esto no es un BREP";
+    REQUIRE_THROWS_AS(io::decodeBodyClipboard(io::encodeBodyClipboard("o", {broken})), io::NufError);
+    // Sin cuerpos tampoco vale.
+    REQUIRE_THROWS_AS(io::decodeBodyClipboard(io::encodeBodyClipboard("o", {})), io::NufError);
+}
