@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QLabel>
+#include <QLocale>
 #include <QPushButton>
 #include <QToolButton>
 #include <QSettings>
@@ -262,6 +263,13 @@ QString GeneratorTool::inputsText() const
         if (!summary.empty()) {
             text += QStringLiteral("\n") + QString::fromStdString(summary);
         }
+        // Si la última vista previa se corrió para no pisar lo que ya hay, se dice dónde y por qué.
+        if (lastRecipe_ && (lastRecipe_->placedX != 0.0 || lastRecipe_->placedY != 0.0)) {
+            const bool alongX = lastRecipe_->placedX != 0.0;
+            text += QStringLiteral("\nColocado en %1 = %2 mm para no pisar lo que ya hay.")
+                        .arg(alongX ? QStringLiteral("X") : QStringLiteral("Y"))
+                        .arg(QLocale().toString(alongX ? lastRecipe_->placedX : lastRecipe_->placedY, 'f', 1));
+        }
     }
     return text;
 }
@@ -282,6 +290,18 @@ document::GeneratorValues GeneratorTool::values() const
             result[row.field.key] = static_cast<QDoubleSpinBox*>(row.widget)->value();
         }
     }
+    // Sitio libre (MD8): un generador nuevo anota lo que ya hay en el diseño para no crear sus piezas encima; uno reabierto
+    // conserva lo que anotó al crearse (así su sitio no cambia aunque el diseño haya cambiado después).
+    if (!occupiedKnown_) {
+        // Una sola vez: medir los cuerpos cuesta, y el diseño no cambia mientras el formulario está abierto.
+        if (lead_ == 0) {
+            document::setOccupied(occupied_, before().bodies);
+        } else {
+            document::copyOccupied(occupied_, initial_);
+        }
+        occupiedKnown_ = true;
+    }
+    document::copyOccupied(result, occupied_);
     return result;
 }
 
@@ -296,6 +316,8 @@ document::Recipe GeneratorTool::recipe() const
         copy.fixedBodies = lastRecipe_->fixedBodies;
         copy.component = lastRecipe_->component;
         copy.origin = lastRecipe_->origin;
+        copy.placedX = lastRecipe_->placedX;
+        copy.placedY = lastRecipe_->placedY;
         for (const auto& feature : lastRecipe_->features) {
             copy.features.push_back(feature->clone());
         }
@@ -482,7 +504,7 @@ std::optional<FeatureTool::Arrow> GeneratorTool::dimensionArrow(const std::strin
         const std::array<double, 3> start = spec->second.at(answers);
         const double length = spec->second.length ? spec->second.length(answers) : static_cast<QDoubleSpinBox*>(row->widget)->value();
         const sketch::Vec3 along = axis == 'x' ? sketch::Vec3{1.0, 0.0, 0.0} : axis == 'y' ? sketch::Vec3{0.0, 1.0, 0.0} : sketch::Vec3{0.0, 0.0, 1.0};
-        sketch::Vec3 first{start[0], start[1], start[2]};
+        sketch::Vec3 first{start[0] + placedX(), start[1] + placedY(), start[2]};
         if (spec->second.centered) {
             first = {first.x - along.x * length / 2.0, first.y - along.y * length / 2.0, first.z - along.z * length / 2.0};
         }
@@ -545,7 +567,7 @@ std::optional<FeatureTool::Arc> GeneratorTool::dimensionArc(const std::string& k
         return axis == 'x' ? sketch::Vec3{1.0, 0.0, 0.0} : axis == 'y' ? sketch::Vec3{0.0, 1.0, 0.0} : sketch::Vec3{0.0, 0.0, 1.0};
     };
     const std::array<double, 3> at = spec->second.center(answers);
-    const sketch::Vec3 center{at[0], at[1], at[2]};
+    const sketch::Vec3 center{at[0] + placedX(), at[1] + placedY(), at[2]};
     const sketch::Vec3 start = direction(spec->second.startAxis);
     const double radius = spec->second.radius(answers) * spec->second.startSign;
     constexpr double kDegrees = 3.14159265358979323846 / 180.0;
