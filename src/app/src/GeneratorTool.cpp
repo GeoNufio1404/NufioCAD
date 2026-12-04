@@ -347,6 +347,9 @@ void GeneratorTool::accept()
         QSettings settings;
         const QString base = QStringLiteral("generator/%1/").arg(QString::fromStdString(generator_.id()));
         for (const auto& [key, value] : v) {
+            if (key.starts_with("colocar_")) {
+                continue;  // el sitio libre se calcula para cada diseño: no es una respuesta que recordar
+            }
             settings.setValue(base + QString::fromStdString(key), value);
         }
         for (const auto& [key, text] : v.texts) {
@@ -446,6 +449,7 @@ void GeneratorTool::showResult(const Calculation& calculation, bool first)
 {
     const document::Document& scratch = calculation.scratch;
     const std::string& problem = calculation.problem;
+    if (inputsLabel_ != nullptr) inputsLabel_->setText(inputsText());  // «Colocado en X = …» depende de lo que esta vista previa midió
     bounds_.clear();
     for (const document::Body& body : scratch.result().bodies) {
         bounds_.push_back(body.shape.bounds());
