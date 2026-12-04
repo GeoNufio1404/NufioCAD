@@ -77,6 +77,7 @@
 #include <NCollection_IndexedDataMap.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
 #include <TopoDS_Iterator.hxx>
+#include <TopLoc_Location.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Solid.hxx>
@@ -1786,13 +1787,12 @@ Shape gearSolid(std::string_view tagView, const sketch::Plane& plane, const Gear
     const double z = spec.teeth;
     const double rp = spec.module * z / 2.0;
     const double rb = rp * std::cos(spec.pressureAngle);
-    // Interno: lo que se dibuja es el hueco (con forma de rueda), así que cabeza y raíz cambian de lado.
-    const double shift = internal ? 0.0 : spec.profileShift;
+    // Interno: lo que se dibuja es el hueco (con forma de rueda), así que cabeza y raíz cambian de lado. La corrección de
+    // la corona es la del hueco: x>0 lo ensancha y aleja su raíz (m·x), igual que a un diente exterior; con la misma x en
+    // el piñón y en la corona la distancia entre ejes no cambia (en dos ruedas exteriores harían falta x opuestas).
+    const double shift = spec.profileShift;
     if (std::abs(spec.profileShift) > 1.0) {
         throw GeometryError("La corrección de perfil debe estar entre -1 y 1 módulos");
-    }
-    if (internal && std::abs(spec.profileShift) > kTiny) {
-        throw GeometryError("El engranaje interno no admite corrección de perfil");
     }
     const double ra = rp + ((internal ? 1.25 : 1.0) + shift) * spec.module * spec.heightScale;
     const double rf = rp - ((internal ? 1.0 : 1.25) - shift) * spec.module * spec.heightScale;
@@ -1946,11 +1946,23 @@ Shape gearSolid(std::string_view tagView, const sketch::Plane& plane, const Gear
         // Helicoidal: secciones giradas a lo largo del ancho, unidas en una superficie lateral. Las tapas
         // (con el agujero) y la pared del agujero se hacen aparte y se cosen: así no hace falta ninguna
         // booleana contra la superficie lateral (que era casi la mitad del tiempo).
+        // Todos los dientes son iguales, girados un paso: el loft (lo caro, las superficies de cada arista de cada
+        // sección) se hace solo para UN diente (un tramo abierto del contorno, de raíz a raíz) y sus caras se repiten
+        // giradas sin copiar la geometría; la costura las une con las vecinas.
         // Espina de pescado (E1): dos mitades con la hélice contraria (la primera gira hasta la mitad del ancho y la
         // segunda deshace el giro); se hacen como dos lofts que comparten el contorno de la mitad y se cosen juntos.
         const bool herringbone = spec.herringbone;
         const int sections = bevel ? 1 : std::clamp(int(std::ceil(std::abs(herringbone ? twist / 2.0 : twist) / (15.0 * kDeg))) + 1, 3, 24);
-        const auto sectionWire = [&](double height, double angle) {
+        const std::size_t perTooth = edges.size() / std::size_t(spec.teeth);  // aristas de un diente (4 o 6)
+        BRepBuilderAPI_MakeWire toothMaker;
+        for (std::size_t j = 0; j < perTooth; ++j) {
+            toothMaker.Add(edges[j].first);
+            if (!toothMaker.IsDone()) {
+                throw GeometryError("No se pudo trazar un diente del engranaje");
+            }
+        }
+        const TopoDS_Wire toothWire = toothMaker.Wire();
+        const auto sectionOf = [&](const TopoDS_Wire& wire, double height, double angle) {
             gp_Trsf turn;
             turn.SetRotation(gp_Ax1(origin, normal), angle);
             gp_Trsf slide;
@@ -1961,10 +1973,11 @@ Shape gearSolid(std::string_view tagView, const sketch::Plane& plane, const Gear
             } else {
                 slide.SetTranslation(gp_Vec(normal).Multiplied(height));
             }
-            BRepBuilderAPI_Transform moved(outline.Wire(), slide * turn, true);
+            BRepBuilderAPI_Transform moved(wire, slide * turn, true);
             return TopoDS::Wire(moved.Shape());
         };
-        // Cada loft guarda las aristas de su primera sección, en el mismo orden que «edges», para nombrar sus caras.
+        const auto sectionWire = [&](double height, double angle) { return sectionOf(outline.Wire(), height, angle); };
+        // Cada loft guarda las aristas de su primera sección (las de un diente, en el orden de «edges»), para nombrar sus caras.
         struct Half {
             std::unique_ptr<BRepOffsetAPI_ThruSections> loft;
             std::vector<TopoDS_Edge> firstEdges;
@@ -1978,11 +1991,11 @@ Shape gearSolid(std::string_view tagView, const sketch::Plane& plane, const Gear
                 throwIfCancelled();
                 const double f = double(k) / sections;
                 if (k == 0) {
-                    first = original ? outline.Wire() : sectionWire(z0, a0);
+                    first = original ? toothWire : sectionOf(toothWire, z0, a0);
                     piece.loft->AddWire(first);
                     continue;
                 }
-                piece.loft->AddWire(sectionWire(z0 + (z1 - z0) * f, a0 + (a1 - a0) * f));
+                piece.loft->AddWire(sectionOf(toothWire, z0 + (z1 - z0) * f, a0 + (a1 - a0) * f));
             }
             for (TopoDS_Iterator children(first); children.More(); children.Next()) {
                 piece.firstEdges.push_back(TopoDS::Edge(children.Value()));
@@ -2048,10 +2061,21 @@ Shape gearSolid(std::string_view tagView, const sketch::Plane& plane, const Gear
                 }
             }
         }
+        // El diente k es el diente 0 girado k pasos alrededor del eje: misma geometría, otra posición.
+        std::vector<TopLoc_Location> placements;
+        placements.reserve(std::size_t(spec.teeth));
+        for (int k = 0; k < spec.teeth; ++k) {
+            gp_Trsf step;
+            step.SetRotation(gp_Ax1(origin, normal), k * pitch);
+            placements.emplace_back(step);
+        }
+        const auto toothFace = [&](const TopoDS_Shape& face, int k) { return k == 0 ? face : face.Moved(placements[std::size_t(k)]); };
         BRepBuilderAPI_Sewing sewing(1e-6);
         for (const Half& each : halves) {
             for (TopExp_Explorer ex(each.loft->Shape(), TopAbs_FACE); ex.More(); ex.Next()) {
-                sewing.Add(ex.Current());
+                for (int k = 0; k < spec.teeth; ++k) {
+                    sewing.Add(toothFace(ex.Current(), k));
+                }
             }
         }
         sewing.Add(startCap);
@@ -2113,10 +2137,13 @@ Shape gearSolid(std::string_view tagView, const sketch::Plane& plane, const Gear
             namer.name(sewnShape(outerWall), tag + ":lado:exterior");
         }
         for (std::size_t h = 0; h < halves.size(); ++h) {
-            for (std::size_t index = 0; index < edges.size(); ++index) {
-                for (const TopoDS_Shape& side : halves[h].loft->Generated(halves[h].firstEdges[index])) {
-                    // La segunda mitad de una espina de pescado lleva «:m2» al final del nombre.
-                    namer.name(sewnShape(side), tag + ":lado:" + edges[index].second + (h == 0 ? "" : ":m2"));
+            for (int k = 0; k < spec.teeth; ++k) {
+                for (std::size_t j = 0; j < perTooth; ++j) {
+                    const std::size_t index = std::size_t(k) * perTooth + j;
+                    for (const TopoDS_Shape& side : halves[h].loft->Generated(halves[h].firstEdges[j])) {
+                        // La segunda mitad de una espina de pescado lleva «:m2» al final del nombre.
+                        namer.name(sewnShape(toothFace(side, k)), tag + ":lado:" + edges[index].second + (h == 0 ? "" : ":m2"));
+                    }
                 }
             }
         }
@@ -2204,6 +2231,20 @@ double recommendedProfileShift(int teeth, double pressureAngle)
     return best;
 }
 
+int minimumInternalTeethDifference(int pinionTeeth)
+{
+    if (pinionTeeth < kMinInternalPinionTeeth) {
+        return 0;
+    }
+    if (pinionTeeth == kMinInternalPinionTeeth) {
+        return 16;
+    }
+    if (pinionTeeth == kMinInternalPinionTeeth + 1) {
+        return 12;  // la regla daría 10, que aún deja un roce de 0,18 mm³ (48 fases); con 12 no hay ninguno
+    }
+    return std::max(8, 6 + int(std::ceil(0.4 * std::max(0, 17 - pinionTeeth) - 1e-9)));
+}
+
 Shape gear(std::string_view tagView, const sketch::Plane& plane, const GearSpec& spec)
 {
     if (spec.type == GearType::Worm) {
@@ -2248,7 +2289,7 @@ Shape gear(std::string_view tagView, const sketch::Plane& plane, const GearSpec&
         } else if (spec.type == GearType::Internal) {
             // Corona: un anillo desde dentro de las cabezas de los dientes hasta su raíz (sin tocar el aro).
             const double inner = rp - spec.module - 1.0;
-            const double root = rp + 1.25 * spec.module;
+            const double root = rp + (1.25 + spec.profileShift) * spec.module;
             const Shape disc = cylinder("surco", mid, 2.0 * root, sign * width);
             const Shape core = cylinder("nucleo", mid, 2.0 * inner, sign * width);
             solid = boolean(BooleanOp::Cut, solid, boolean(BooleanOp::Cut, disc, core));

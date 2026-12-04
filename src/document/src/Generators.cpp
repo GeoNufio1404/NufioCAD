@@ -1639,7 +1639,7 @@ public:
         using K = GeneratorField::Kind;
         return withGroups({gearField(K::Length, "modulo", "Módulo", 2.0, 0.3, 20.0, "El tamaño del diente: igual en la corona y el piñón"),
                 gearField(K::Count, "dientes_corona", "Dientes de la corona", 36.0, 20.0, 300.0,
-                          "Mejor al menos 8 más que el piñón (si no, los dientes se estorban)"),
+                          "Mejor con bastantes más que el piñón (al menos 8, y más si el piñón es pequeño: 9 con 10 dientes; si no, los dientes se estorban)"),
                 gearField(K::Count, "dientes_pinon", "Dientes del piñón", 12.0, 6.0, 300.0),
                 gearField(K::Angle, "presion", "Ángulo de presión", 20.0, 5.0, 35.0, "Igual en los dos (20° es lo normal)"),
                 gearField(K::Length, "ancho_rueda", "Ancho", 8.0, 1.0, 200.0, "A lo largo del eje"),
@@ -1657,13 +1657,21 @@ public:
     std::string summary(const GeneratorValues& values) const override
     {
         const double m = values.at("modulo"), zc = values.at("dientes_corona"), zp = values.at("dientes_pinon");
-        char text[320];
+        const int minDifference = geometry::minimumInternalTeethDifference(int(zp));
+        char warning[160] = "";
+        if (zp < geometry::kMinInternalPinionTeeth) {
+            std::snprintf(warning, sizeof warning, " · AVISO: con menos de %d dientes el piñón se pisa con la corona: usa %d o más",
+                          geometry::kMinInternalPinionTeeth, geometry::kMinInternalPinionTeeth);
+        } else if (zc - zp < minDifference) {
+            std::snprintf(warning, sizeof warning, " · AVISO: con menos de %d dientes de diferencia (para ese piñón) los dientes se estorban",
+                          minDifference);
+        }
+        char text[420];
         std::snprintf(text, sizeof text,
                       "Relación %g:%g (el piñón da %.3f vueltas por una de la corona, en el mismo sentido) · distancia "
                       "entre ejes %s · Ø primitivos %s y %s%s",
                       zp, zc, zc / zp, geometry::display::length(m * (zc - zp) / 2.0 - values.at("juego")).c_str(),
-                      geometry::display::length(m * zc).c_str(), geometry::display::length(m * zp).c_str(),
-                      zc - zp < 8.0 ? " · AVISO: con menos de 8 dientes de diferencia los dientes se estorban" : "");
+                      geometry::display::length(m * zc).c_str(), geometry::display::length(m * zp).c_str(), warning);
         return text;
     }
 
@@ -1686,7 +1694,8 @@ public:
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), zc = p("dientes_corona"), zp = p("dientes_pinon"), presion = p("presion"),
-                          ancho = p("ancho_rueda"), aro = p("aro"), bore = p("agujero_pinon"), juego = p("juego");
+                          ancho = p("ancho_rueda"), aro = p("aro"), bore = p("agujero_pinon"), juego = p("juego"),
+                          correccion = p("correccion");
 
         Recipe recipe;
         recipe.component = "Engranaje interno";
@@ -1704,6 +1713,14 @@ public:
         param(aro, "aro");
         param(bore, "agujero_pinon");
         param(juego, "juego");
+        // Con pocos dientes el piñón sale socavado: lleva la corrección recomendada y la corona la MISMA (en un engranaje
+        // interno el hueco de la corona se ensancha igual que engruesa el diente del piñón; así la distancia entre ejes
+        // sigue siendo módulo·(z corona − z piñón)/2). Los diseños guardados antes de esto no traen el parámetro.
+        {
+            constexpr double kPi = 3.14159265358979323846;
+            recipe.parameters.push_back(
+                {correccion, number(geometry::recommendedProfileShift(int(values.at("dientes_pinon")), values.at("presion") * kPi / 180.0))});
+        }
         addTuningParameters(recipe, values, suffix);
 
         auto ring = std::make_unique<GearFeature>();
@@ -1711,7 +1728,7 @@ public:
         ring->base.origin = OriginPlane::XY;
         ring->spec.type = geometry::GearType::Internal;
         ring->expressions = {{"module", modulo}, {"teeth", zc}, {"pressureAngle", presion}, {"thickness", ancho},
-                             {"rim", aro}};
+                             {"rim", aro}, {"profileShift", correccion}};
         applyTuning(*ring, suffix);
         ring->expressions["helixAngle"] = helice;  // los dos con el mismo sentido: en un engranaje interno engranan así
         ring->spec.herringbone = tuningValue(values, "espina") > 0.5;
@@ -1721,7 +1738,7 @@ public:
         pinion->setName("Engranaje: piñón");
         pinion->base.origin = OriginPlane::XY;
         pinion->expressions = {{"module", modulo}, {"teeth", zp}, {"pressureAngle", presion}, {"thickness", ancho},
-                               {"bore", bore},
+                               {"bore", bore}, {"profileShift", correccion},
                                {"x", modulo + "*(" + zc + " - " + zp + ")/2 - " + juego}};
         applyTuning(*pinion, suffix);
         pinion->expressions["helixAngle"] = helice;
@@ -2078,7 +2095,7 @@ public:
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), z = p("dientes_rueda"), n = p("dientes_cremallera"), presion = p("presion"),
                           ancho = p("ancho_rueda"), base = p("base"), bore = p("agujero_rueda"), juego = p("juego"),
-                          giro = p("giro_rueda"), largo = p("largo");
+                          giro = p("giro_rueda"), largo = p("largo"), correccion = p("correccion");
         const RackSize rack = rackSize(values);
 
         Recipe recipe;
@@ -2107,6 +2124,13 @@ public:
         param(base, number(values.at("base")));
         param(bore, number(values.at("agujero_rueda")));
         param(juego, number(values.at("juego")));
+        // Con pocos dientes la rueda lleva la corrección recomendada. La barra no necesita la opuesta, pero su línea de paso
+        // se aleja x·módulo de la rueda (más el juego): así el diente más grueso de la rueda cae en el hueco de la barra
+        // y la raíz y la cabeza de uno siguen a un cuarto de módulo de las del otro.
+        {
+            constexpr double kPi = 3.14159265358979323846;
+            param(correccion, number(geometry::recommendedProfileShift(int(values.at("dientes_rueda")), values.at("presion") * kPi / 180.0)));
+        }
         addTuningParameters(recipe, values, suffix);
         // Un diente de la rueda apunta hacia abajo (270°): el giro inicial se reduce a un paso angular (360°/dientes).
         const std::string step = "360/" + z;
@@ -2116,7 +2140,7 @@ public:
         wheel->setName("Engranaje: rueda");
         wheel->base.origin = OriginPlane::XY;
         wheel->expressions = {{"module", modulo}, {"teeth", z}, {"pressureAngle", presion}, {"thickness", ancho},
-                              {"bore", bore}, {"rotation", giro}};
+                              {"bore", bore}, {"rotation", giro}, {"profileShift", correccion}};
         applyTuning(*wheel, suffix);
         wheel->expressions["helixAngle"] = helice;
         wheel->spec.herringbone = tuningValue(values, "espina") > 0.5;
@@ -2130,7 +2154,7 @@ public:
         bar->expressions = {{"module", modulo}, {"teeth", n}, {"pressureAngle", presion}, {"thickness", ancho},
                             {"rim", base},
                             {"x", "-floor(" + n + "/2)*" + modulo + "*pi"},
-                            {"y", "-(" + modulo + "*" + z + "/2) - " + juego}};
+                            {"y", "-(" + modulo + "*(" + z + "/2 + " + correccion + ")) - " + juego}};
         if (rack.mode == 1) {
             bar->expressions["length"] = largo;  // la barra se corta a esa medida
         }

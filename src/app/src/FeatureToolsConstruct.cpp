@@ -747,7 +747,7 @@ void GearTool::createFields(QFormLayout* form)
         row(groove_, type == 0 && herringbone_->isChecked());
         row(helix_, type <= 2);
         row(herringbone_, type <= 2);
-        row(shift_, type == 0);
+        row(shift_, type <= 1);  // en la corona lleva el signo del hueco: la misma x que su piñón
         row(recommend, type == 0);
         row(rim_, type == 1 || type == 2);
         row(backlash_, !worm);
@@ -964,19 +964,31 @@ QString GearTool::inputsText() const
                        .arg(Units::instance().format(module_->value()))
                        .arg(Units::instance().formatWithUnit(module_->value() * std::lround(teeth_->value())),
                             placementOnFace(placement_) ? QStringLiteral(" · en la cara elegida") : QString());
-    // Aviso de compatibilidad (E7): si hay otro engranaje exterior tocando a este (mismo plano de colocación), tienen que
-    // compartir módulo y ángulo de presión, y las hélices deben ser de igual ángulo y sentido contrario.
-    if (type_->currentIndex() == 0) {
+    // Aviso de compatibilidad (E7): si hay otro engranaje tocando a este (mismo plano de colocación), tienen que compartir
+    // módulo y ángulo de presión; dos exteriores, hélices de igual ángulo y sentido contrario; una corona y su piñón, hélices
+    // iguales y, además, bastantes más dientes en la corona (si no, la punta de los dientes se pisa).
+    if (type_->currentIndex() <= 1) {
+        const bool thisIsRing = type_->currentIndex() == 1;
         const double rp = module_->value() * teeth_->value() / 2.0;
         for (std::size_t i = 0; i < document_.featureCount(); ++i) {
             const auto* other = dynamic_cast<const document::GearFeature*>(&document_.feature(i));
-            if (i == index_ || other == nullptr || other->spec.type != geometry::GearType::External ||
-                other->base.origin != placementAttachment(placement_).origin) {
+            if (i == index_ || other == nullptr || other->base.origin != placementAttachment(placement_).origin) {
+                continue;
+            }
+            const bool otherIsRing = other->spec.type == geometry::GearType::Internal;
+            if ((other->spec.type != geometry::GearType::External && !otherIsRing) || (thisIsRing && otherIsRing)) {
                 continue;
             }
             const double distance = std::hypot(other->x - placement_.x->value(), other->y - placement_.y->value());
             const double otherRp = other->spec.module * other->spec.teeth / 2.0;
-            if (distance > rp + otherRp + 1.5 * module_->value() || distance < std::abs(rp - otherRp)) {
+            const bool internalPair = thisIsRing || otherIsRing;
+            if (internalPair) {
+                // El piñón va dentro de la corona: los ejes a unos (Rp corona − Rp piñón) de distancia.
+                const double apart = thisIsRing ? rp - otherRp : otherRp - rp;
+                if (std::abs(distance - apart) > 1.5 * module_->value()) {
+                    continue;
+                }
+            } else if (distance > rp + otherRp + 1.5 * module_->value() || distance < std::abs(rp - otherRp)) {
                 continue;
             }
             QStringList problems;
@@ -988,9 +1000,25 @@ QString GearTool::inputsText() const
                 problems << QStringLiteral("el ángulo de presión no es el de «%1»").arg(QString::fromStdString(other->name()));
             }
             const double helix = helix_->value() * kDegree;
-            if (std::abs(other->spec.helixAngle + helix) > 1e-4) {
-                problems << QStringLiteral("la hélice no es la contraria (mismo ángulo, sentido opuesto) a la de «%1»")
+            if (internalPair ? std::abs(other->spec.helixAngle - helix) > 1e-4 : std::abs(other->spec.helixAngle + helix) > 1e-4) {
+                problems << (internalPair ? QStringLiteral("la hélice no es igual (mismo ángulo y sentido) a la de «%1»")
+                                          : QStringLiteral("la hélice no es la contraria (mismo ángulo, sentido opuesto) a la de «%1»"))
                                 .arg(QString::fromStdString(other->name()));
+            }
+            if (internalPair) {
+                const int ringTeeth = thisIsRing ? int(std::lround(teeth_->value())) : other->spec.teeth;
+                const int pinionTeeth = thisIsRing ? other->spec.teeth : int(std::lround(teeth_->value()));
+                const int needed = geometry::minimumInternalTeethDifference(pinionTeeth);
+                if (pinionTeeth < geometry::kMinInternalPinionTeeth) {
+                    problems << QStringLiteral("un piñón de %1 dientes se pisa con la corona aunque esta tenga muchos más: usa %2 o más")
+                                    .arg(pinionTeeth)
+                                    .arg(geometry::kMinInternalPinionTeeth);
+                } else if (ringTeeth - pinionTeeth < needed) {
+                    problems << QStringLiteral("la corona tiene solo %1 dientes más que el piñón y con ese piñón hacen falta al menos %2 "
+                                               "(si no, la punta de los dientes se pisa): usa menos dientes en el piñón o más en la corona")
+                                    .arg(ringTeeth - pinionTeeth)
+                                    .arg(needed);
+                }
             }
             if (!problems.isEmpty()) {
                 text += QStringLiteral("\n⚠ No engranará bien con un engranaje cercano: ") + problems.join(QStringLiteral("; "));
