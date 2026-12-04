@@ -328,9 +328,16 @@ TEST_CASE("Con pocos dientes la corrección de perfil evita el diente puntiagudo
     geometry::GearSpec bad = spur();
     bad.profileShift = 1.5;
     CHECK_THROWS_AS(geometry::gear("g", xy(), bad), geometry::GeometryError);
-    bad.profileShift = 0.3;
-    bad.type = geometry::GearType::Internal;
-    CHECK_THROWS_AS(geometry::gear("g", xy(), bad), geometry::GeometryError);
+    // MD1: la corona admite la corrección (en ella ensancha el hueco y aleja su raíz x·módulo; el aro se mide desde la raíz,
+    // así que el diámetro de fuera crece lo mismo).
+    geometry::GearSpec ring = spur();
+    ring.type = geometry::GearType::Internal;
+    ring.teeth = 40;
+    const double plainOuter = geometry::gear("g", xy(), ring).bounds().max.x;
+    ring.profileShift = 0.3;
+    CHECK(geometry::gear("g", xy(), ring).bounds().max.x == Catch::Approx(plainOuter + 0.3 * ring.module).margin(1e-6));
+    ring.profileShift = 1.5;
+    CHECK_THROWS_AS(geometry::gear("g", xy(), ring), geometry::GeometryError);
 }
 
 TEST_CASE("El par con pocos dientes corrige la rueda 1 y la 2 lleva la corrección opuesta", "[gear][shift][params]")
@@ -505,11 +512,6 @@ double sharedVolume(const geometry::Shape& a, const geometry::Shape& b)
     return geometry::boolean(geometry::BooleanOp::Common, a, b).volume();
 }
 
-const document::GearFeature& gearFeature(const document::Document& doc, std::size_t index)
-{
-    return static_cast<const document::GearFeature&>(doc.feature(index));
-}
-
 } // namespace
 
 TEST_CASE("El engranaje interno con un piñón de pocos dientes lo corrige y la corona lleva la misma corrección", "[gear][shift][generator]")
@@ -528,12 +530,32 @@ TEST_CASE("El engranaje interno con un piñón de pocos dientes lo corrige y la 
         for (const auto& body : doc.result().bodies) {
             REQUIRE(body.shape.isValid());
         }
-        const double x = gearFeature(doc, 1).spec.profileShift;
-        CHECK(x > 0.0);
-        CHECK(x == Catch::Approx(geometry::recommendedProfileShift(pinionTeeth, values.at("presion") * kPiMd1 / 180.0)));
-        // En un engranaje interno la corona lleva la MISMA corrección (en uno exterior, la opuesta): así la distancia
-        // entre ejes sigue siendo módulo·(z corona − z piñón)/2.
-        CHECK(gearFeature(doc, 0).spec.profileShift == Catch::Approx(x));
+        const double x = geometry::recommendedProfileShift(pinionTeeth, values.at("presion") * kPiMd1 / 180.0);
+        REQUIRE(x > 0.0);
+        // El piñón sale con la corrección recomendada y la corona con la MISMA (en un engranaje interno el hueco de la
+        // corona se ensancha lo que engruesa el diente del piñón; en uno exterior serían opuestas): se compara con los
+        // mismos engranajes hechos a mano.
+        geometry::GearSpec pinionSpec;
+        pinionSpec.module = values.at("modulo");
+        pinionSpec.teeth = pinionTeeth;
+        pinionSpec.thickness = values.at("ancho_rueda");
+        pinionSpec.bore = values.at("agujero_pinon");
+        pinionSpec.pressureAngle = values.at("presion") * kPiMd1 / 180.0;
+        geometry::GearSpec ringSpec = pinionSpec;
+        ringSpec.type = geometry::GearType::Internal;
+        ringSpec.teeth = 40;
+        ringSpec.bore = 0.0;
+        ringSpec.rim = values.at("aro");
+        const double plainPinion = geometry::gear("g", xy(), pinionSpec).volume();
+        const double plainRing = geometry::gear("g", xy(), ringSpec).volume();
+        pinionSpec.profileShift = x;
+        ringSpec.profileShift = x;
+        CHECK(doc.result().bodies[1].shape.volume() > plainPinion + 1.0);  // más material: diente más grueso
+        CHECK(doc.result().bodies[1].shape.volume() == Catch::Approx(geometry::gear("g", xy(), pinionSpec).volume()).epsilon(1e-6));
+        CHECK(doc.result().bodies[0].shape.bounds().max.x ==  // la raíz de la corona (y su aro) se aleja x·módulo
+              Catch::Approx(geometry::gear("g", xy(), ringSpec).bounds().max.x).margin(1e-6));
+        CHECK(doc.result().bodies[0].shape.volume() != Catch::Approx(plainRing).epsilon(1e-4));  // no es la corona sin corrección
+        CHECK(doc.result().bodies[0].shape.volume() == Catch::Approx(geometry::gear("g", xy(), ringSpec).volume()).epsilon(1e-6));
         for (std::size_t i = 0; i < doc.featureCount(); ++i) {
             CHECK(doc.status(doc.feature(i).id()).health != document::Health::Error);
         }
@@ -568,12 +590,23 @@ TEST_CASE("La cremallera con una rueda de pocos dientes la corrige y aleja la ba
         for (const auto& body : doc.result().bodies) {
             REQUIRE(body.shape.isValid());
         }
-        const double x = gearFeature(doc, 0).spec.profileShift;
-        CHECK(x > 0.0);
-        CHECK(x == Catch::Approx(geometry::recommendedProfileShift(wheelTeeth, values.at("presion") * kPiMd1 / 180.0)));
-        // La línea de paso de la barra se aleja x·módulo de la rueda (la barra se coloca respecto de ella).
+        const double x = geometry::recommendedProfileShift(wheelTeeth, values.at("presion") * kPiMd1 / 180.0);
+        REQUIRE(x > 0.0);
         const double m = values.at("modulo");
-        CHECK(gearFeature(doc, 1).y == Catch::Approx(-(m * wheelTeeth / 2.0 + x * m) - values.at("juego")));
+        geometry::GearSpec wheelSpec;
+        wheelSpec.module = m;
+        wheelSpec.teeth = wheelTeeth;
+        wheelSpec.thickness = values.at("ancho_rueda");
+        wheelSpec.bore = values.at("agujero_rueda");
+        wheelSpec.pressureAngle = values.at("presion") * kPiMd1 / 180.0;
+        const double plainWheel = geometry::gear("g", xy(), wheelSpec).volume();
+        wheelSpec.profileShift = x;
+        CHECK(doc.result().bodies[0].shape.volume() > plainWheel + 1.0);
+        CHECK(doc.result().bodies[0].shape.volume() == Catch::Approx(geometry::gear("g", xy(), wheelSpec).volume()).epsilon(1e-6));
+        // La línea de paso de la barra se aleja x·módulo de la rueda (la barra se coloca respecto de ella): su base queda
+        // en −(Rp + x·m) − juego − 1,25·m − grosor de la base.
+        CHECK(doc.result().bodies[1].shape.bounds().min.y ==
+              Catch::Approx(-(m * wheelTeeth / 2.0 + x * m) - values.at("juego") - 1.25 * m - values.at("base")).margin(1e-6));
 
         // Rodando sobre la barra, sin pisarse.
         const geometry::Shape& wheel = doc.result().bodies[0].shape;
@@ -586,6 +619,92 @@ TEST_CASE("La cremallera con una rueda de pocos dientes la corrige y aleja la ba
             const double shared = sharedVolume(turnedAround(wheel, 0.0, 0.0, slide / rp), movedBar);
             INFO("la barra avanza " << slide << " mm: volumen común " << shared);
             CHECK(shared < 0.5);
+        }
+    }
+}
+
+// --- MD1: rendimiento del engranaje helicoidal (casilla E8) ------------------------------------------------------------
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <set>
+
+namespace {
+
+// Los nombres de las caras, ordenados: dos sólidos con los mismos nombres dan la misma lista.
+std::set<std::string> faceNameSet(const geometry::Shape& shape)
+{
+    std::set<std::string> names;
+    for (int i = 0; i < shape.faceCount(); ++i) {
+        names.insert(shape.faceName(i));
+    }
+    return names;
+}
+
+geometry::GearSpec helical(int teeth)
+{
+    geometry::GearSpec spec = spur();
+    spec.teeth = teeth;
+    spec.helixAngle = 20.0 * std::numbers::pi / 180.0;
+    return spec;
+}
+
+} // namespace
+
+// Medida (no se corre sola): «nuf_tests "[.medir-helicoidal]"». Imprime el mejor de 3 tiempos, el volumen y el número de caras.
+TEST_CASE("Medida del tiempo del engranaje helicoidal", "[.medir-helicoidal]")
+{
+    for (const int teeth : {20, 40, 80}) {
+        double best = 1e18;
+        geometry::Shape last;
+        for (int run = 0; run < 3; ++run) {
+            const auto start = std::chrono::steady_clock::now();
+            last = geometry::gear("g", xy(), helical(teeth));
+            best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        }
+        std::size_t digest = 0;
+        for (const std::string& name : faceNameSet(last)) {
+            digest = digest * 1000003u + std::hash<std::string>{}(name);
+        }
+        std::printf("MEDIDA dientes=%d tiempo=%.0f ms volumen=%.6f caras=%d nombres=%zu\n", teeth, best, last.volume(), last.faceCount(),
+                    faceNameSet(last).size());
+    }
+}
+
+// Medida (no se corre sola): «nuf_tests "[.medir-interno]"». Para cada ángulo de presión y piñón, el volumen que se pisan la corona
+// y el piñón (con la corrección recomendada en los dos) según la diferencia de dientes: sirve para fijar la regla del mínimo.
+TEST_CASE("Medida de la interferencia del engranaje interno", "[.medir-interno]")
+{
+    for (const double degrees : {14.5, 20.0, 25.0}) {
+        for (const int z1 : {10, 12, 17, 24}) {
+            for (int delta = 3; delta <= 16; ++delta) {
+                geometry::GearSpec pinionSpec;
+                pinionSpec.module = 2.0;
+                pinionSpec.teeth = z1;
+                pinionSpec.thickness = 4.0;
+                pinionSpec.pressureAngle = degrees * kPiMd1 / 180.0;
+                pinionSpec.profileShift = geometry::recommendedProfileShift(z1, pinionSpec.pressureAngle);
+                geometry::GearSpec ringSpec = pinionSpec;
+                ringSpec.type = geometry::GearType::Internal;
+                ringSpec.teeth = z1 + delta;
+                ringSpec.rim = 4.0;
+                double worst = -1.0;
+                std::string note;
+                try {
+                    const geometry::Shape pinion = geometry::gear("p", xy(), pinionSpec);
+                    const geometry::Shape ring = geometry::gear("r", xy(), ringSpec);
+                    const double centre = 2.0 * delta / 2.0 - 0.02;
+                    worst = 0.0;
+                    for (int k = 0; k < 8; ++k) {
+                        const double phi = k / 8.0 * 2.0 * kPiMd1 / z1;
+                        worst = std::max(worst, sharedVolume(turnedAround(ring, 0.0, 0.0, phi * z1 / (z1 + delta)), turnedAround(pinion, centre, 0.0, phi)));
+                    }
+                } catch (const geometry::GeometryError& e) {
+                    note = e.what();
+                }
+                std::printf("INTERNO alfa=%.1f z1=%d dif=%d x=%.2f pisado=%.3f %s\n", degrees, z1, delta, pinionSpec.profileShift, worst, note.c_str());
+            }
         }
     }
 }

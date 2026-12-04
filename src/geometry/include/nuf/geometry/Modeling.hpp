@@ -174,7 +174,13 @@ enum class GearType { External, Internal, Rack, Worm, Bevel };
 
 // Corrección de perfil recomendada para que un engranaje exterior de «teeth» dientes no salga puntiagudo ni socavado:
 // 0 a partir de 17 dientes (con 20°) y crece al bajar de ahí (x = (z mínimo − z)/z mínimo, con z mínimo = 2/sen²α).
+// La punta que deja mide al menos 0,2 módulos de semiancho (0,4 de ancho entero, sin contar el juego).
 double recommendedProfileShift(int teeth, double pressureAngle);
+
+// Engranaje interno (corona + piñón): menor diferencia de dientes (corona − piñón) con la que el piñón no pisa la corona
+// por la punta (interferencia entre la punta de los dientes de uno y la raíz del otro). Regla: ≥ 0,9/sen²α, redondeada
+// hacia arriba (8 a 20°, 15 a 14,5°, 6 a 25°): la misma familia que el 2/sen²α del socavado del piñón.
+int minimumInternalTeethDifference(double pressureAngle);
 
 struct GearSpec {
     GearType type = GearType::External;
@@ -200,9 +206,11 @@ struct GearSpec {
                                          // «thickness» es el ancho de cara medido sobre el cono (el largo axial es ancho·cos del ángulo del cono),
                                          // «module» el del extremo grande; el vértice del cono queda a un radio primitivo de la rueda pareja
     double heightScale = 1.0;            // uso interno: escala la cabeza y la raíz del diente (los cónicos la fijan solos)
-    double profileShift = 0.0;           // corrección de perfil x (en módulos, solo exterior): x>0 alarga la cabeza y engruesa el diente
+    double profileShift = 0.0;           // corrección de perfil x (en módulos, exterior e interno): x>0 alarga la cabeza y engruesa el diente
                                          // (evita el socavado y los dientes puntiagudos con pocos dientes); x<0 hace lo contrario.
-                                         // Dos ruedas con x opuestas (x1 = −x2) engranan a la misma distancia entre ejes
+                                         // Exterior con exterior: x opuestas (x1 = −x2) engranan a la misma distancia entre ejes.
+                                         // Interno (corona) con su piñón: la MISMA x en los dos (x1 = x2). En la corona x>0 ensancha el hueco
+                                         // y aleja su raíz; es el signo del hueco, no del diente de la corona
     double baseChamfer = 0.0;            // mm: chaflán en las aristas de la cara inicial («pata de elefante» de la primera capa); 0 = sin chaflán;
                                          // solo dientes rectos; el kernel falla de forma irregular con algunas medidas según los dientes (ver chamferStart)
 };

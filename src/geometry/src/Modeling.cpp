@@ -1786,13 +1786,12 @@ Shape gearSolid(std::string_view tagView, const sketch::Plane& plane, const Gear
     const double z = spec.teeth;
     const double rp = spec.module * z / 2.0;
     const double rb = rp * std::cos(spec.pressureAngle);
-    // Interno: lo que se dibuja es el hueco (con forma de rueda), así que cabeza y raíz cambian de lado.
-    const double shift = internal ? 0.0 : spec.profileShift;
+    // Interno: lo que se dibuja es el hueco (con forma de rueda), así que cabeza y raíz cambian de lado. La corrección de
+    // la corona es la del hueco: x>0 lo ensancha y aleja su raíz (m·x), igual que a un diente exterior; con la misma x en
+    // el piñón y en la corona la distancia entre ejes no cambia (en dos ruedas exteriores harían falta x opuestas).
+    const double shift = spec.profileShift;
     if (std::abs(spec.profileShift) > 1.0) {
         throw GeometryError("La corrección de perfil debe estar entre -1 y 1 módulos");
-    }
-    if (internal && std::abs(spec.profileShift) > kTiny) {
-        throw GeometryError("El engranaje interno no admite corrección de perfil");
     }
     const double ra = rp + ((internal ? 1.25 : 1.0) + shift) * spec.module * spec.heightScale;
     const double rf = rp - ((internal ? 1.0 : 1.25) - shift) * spec.module * spec.heightScale;
@@ -2204,6 +2203,15 @@ double recommendedProfileShift(int teeth, double pressureAngle)
     return best;
 }
 
+int minimumInternalTeethDifference(double pressureAngle)
+{
+    const double s = std::sin(pressureAngle);
+    if (s < 1e-6) {
+        return 300;
+    }
+    return std::max(1, int(std::ceil(0.9 / (s * s) - 1e-9)));
+}
+
 Shape gear(std::string_view tagView, const sketch::Plane& plane, const GearSpec& spec)
 {
     if (spec.type == GearType::Worm) {
@@ -2248,7 +2256,7 @@ Shape gear(std::string_view tagView, const sketch::Plane& plane, const GearSpec&
         } else if (spec.type == GearType::Internal) {
             // Corona: un anillo desde dentro de las cabezas de los dientes hasta su raíz (sin tocar el aro).
             const double inner = rp - spec.module - 1.0;
-            const double root = rp + 1.25 * spec.module;
+            const double root = rp + (1.25 + spec.profileShift) * spec.module;
             const Shape disc = cylinder("surco", mid, 2.0 * root, sign * width);
             const Shape core = cylinder("nucleo", mid, 2.0 * inner, sign * width);
             solid = boolean(BooleanOp::Cut, solid, boolean(BooleanOp::Cut, disc, core));
