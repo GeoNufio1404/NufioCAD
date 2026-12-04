@@ -224,11 +224,11 @@ TEST_CASE("Una expresión inválida da un error claro y el resto del modelo qued
         std::string expression;
         std::string expected;  // un trozo del mensaje
     };
-    const std::vector<Case> cases = {{"2*", "Miembro 2"},
-                                     {"", "Miembro 2"},
+    const std::vector<Case> cases = {{"2*", "miembro 2"},
+                                     {"", "miembro 2"},
                                      {"inexistente*p", "inexistente"},
-                                     {"1/(p-30)", "Miembro 2"},
-                                     {"p+", "Miembro 2"}};
+                                     {"1/(p-p)", "entre cero"},
+                                     {"p+", "miembro 2"}};
     for (const Case& c : cases) {
         INFO("expresión: «" << c.expression << "»");
         Sliders s;

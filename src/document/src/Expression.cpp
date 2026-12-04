@@ -4,12 +4,27 @@
 #include <cctype>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace nuf::document {
 
 namespace {
 
 constexpr double kDegree = std::numbers::pi / 180.0;
+
+// Las variables propias vivas en este hilo (la última creada gana).
+std::vector<const ExpressionVariable*>& localVariables()
+{
+    thread_local std::vector<const ExpressionVariable*> variables;
+    return variables;
+}
+
+const ExpressionVariable* findLocalVariable(const std::string& name)
+{
+    const auto& variables = localVariables();
+    const auto it = std::ranges::find_if(variables.rbegin(), variables.rend(), [&](const ExpressionVariable* v) { return v->name() == name; });
+    return it == variables.rend() ? nullptr : *it;
+}
 
 struct Function {
     const char* name;
@@ -235,6 +250,9 @@ private:
         if (names_ != nullptr && std::ranges::find(*names_, name) == names_->end()) {
             names_->push_back(name);
         }
+        if (const ExpressionVariable* local = findLocalVariable(name)) {
+            return local->value();
+        }
         if (lookup_ == nullptr) {
             return 0.0;
         }
@@ -315,6 +333,18 @@ private:
 double evaluateExpression(std::string_view text, const ParameterLookup& lookup)
 {
     return Parser(text, &lookup, nullptr).parse();
+}
+
+ExpressionVariable::ExpressionVariable(std::string name, std::function<double()> value)
+    : name_(std::move(name)), value_(std::move(value))
+{
+    localVariables().push_back(this);
+}
+
+ExpressionVariable::~ExpressionVariable()
+{
+    auto& variables = localVariables();
+    variables.erase(std::remove(variables.begin(), variables.end(), this), variables.end());
 }
 
 std::vector<std::string> expressionNames(std::string_view text)
