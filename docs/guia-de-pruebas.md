@@ -338,6 +338,7 @@ Elegir aristas, timeline, colocar con flechas, menús, bote con tapa, rendimient
 | ARI.4 | Elige dos caras, luego una arista suelta con clic, y quita una cara | La arista suelta se conserva; «Quitar selección» limpia todo |
 | ARI.5 | Dibuja un sketch en el plano XY, extrúyelo y abre Redondeo o Chaflán | El sketch ya usado **no** aparece (no tapa las aristas de la base); con el ojo del navegador puedes mostrarlo si lo quieres. Con Extruir sí se ven todos, para elegir perfiles |
 | ARI.6 | Chaflán en varias aristas que se juntan en una esquina, con una medida grande (por ejemplo, las 3 aristas de una esquina de una caja de 10 mm con 6 mm) | Si el núcleo no puede resolver la esquina, sale «No se pudo hacer el chaflán…» en la barra de estado; el programa **no se cierra** |
+| ARI.7 | Haz un redondeo en una arista de una caja, acéptalo y vuelve a abrirlo con doble clic en el historial | Sus aristas se ven marcadas en azul desde que se abre, sin cambiar nada |
 | TL.1 | Con muchas operaciones (unas 20 o más), mira la timeline | Aparece una barra de desplazamiento abajo; la rueda del ratón también la mueve; con la última ficha a la vista se ve el marcador naranja |
 | TL.2 | Añade una operación con la timeline desplazada a la izquierda | La timeline se mueve sola para dejar a la vista el marcador |
 | TL.3 | Clic en una ficha, Mayús+clic en otra | Se eligen todas las de en medio (resaltadas); Ctrl+clic en la ficha de al lado suma o quita una del extremo; Ctrl+A elige todas; Esc las suelta |

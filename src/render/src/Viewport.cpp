@@ -283,6 +283,11 @@ void Viewport::showToolPreview(const geometry::Shape& tool, bool removes)
     update();
 }
 
+bool Viewport::toolEdgesShown() const
+{
+    return impl_->hasToolEdges();
+}
+
 void Viewport::showToolEdges(const geometry::Shape& body, const std::vector<int>& edges)
 {
     impl_->showToolEdges(body, edges);
