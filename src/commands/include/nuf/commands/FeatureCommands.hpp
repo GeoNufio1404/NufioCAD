@@ -4,6 +4,7 @@
 // (sus parámetros, nunca geometría) para restaurarla al deshacer.
 
 #include <nuf/commands/Command.hpp>
+#include <nuf/document/Document.hpp>
 #include <nuf/document/Feature.hpp>
 
 #include <cstddef>
@@ -17,7 +18,10 @@ namespace nuf::commands {
 // Agrega una operación en «index» (por defecto, en el marcador).
 class AddFeature final : public Command {
 public:
-    explicit AddFeature(std::unique_ptr<document::Feature> feature, std::optional<std::size_t> index = {});
+    // «precomputed»: lo que ya calculó la vista previa de esta operación (M1). Solo vale para la primera ejecución, y el
+    // documento lo usa únicamente si nada cambió desde entonces; deshacer y rehacer recalculan como siempre.
+    explicit AddFeature(std::unique_ptr<document::Feature> feature, std::optional<std::size_t> index = {},
+                        std::optional<document::Precomputed> precomputed = {});
 
     void execute(document::Document& doc) override;
     void undo(document::Document& doc) override;
@@ -29,12 +33,15 @@ private:
     std::unique_ptr<document::Feature> feature_;
     std::optional<std::size_t> index_;
     std::size_t insertedAt_ = 0;
+    std::optional<document::Precomputed> precomputed_;  // de un solo uso
 };
 
 // Sustituye los parámetros de una operación (editar, renombrar).
 class EditFeature final : public Command {
 public:
-    EditFeature(document::FeatureId id, std::unique_ptr<document::Feature> edited, std::string label = {});
+    // «precomputed»: igual que en AddFeature (solo la primera ejecución).
+    EditFeature(document::FeatureId id, std::unique_ptr<document::Feature> edited, std::string label = {},
+                std::optional<document::Precomputed> precomputed = {});
 
     void execute(document::Document& doc) override;
     void undo(document::Document& doc) override;
@@ -44,6 +51,7 @@ private:
     document::FeatureId id_;
     std::unique_ptr<document::Feature> other_;  // la versión que no está en el documento
     std::string label_;
+    std::optional<document::Precomputed> precomputed_;  // de un solo uso
 };
 
 class DeleteFeature final : public Command {

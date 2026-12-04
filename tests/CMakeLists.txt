@@ -38,6 +38,7 @@ add_executable(nuf_tests
     test_assembly.cpp
     test_generators_audit.cpp
     test_acid.cpp
+    test_accept_reuse.cpp
     test_profile_ref.cpp)
 
 nuf_set_warnings(nuf_tests)

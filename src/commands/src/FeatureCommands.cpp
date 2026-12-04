@@ -9,9 +9,11 @@ namespace nuf::commands {
 
 // --- AddFeature --------------------------------------------------------------
 
-AddFeature::AddFeature(std::unique_ptr<document::Feature> feature, std::optional<std::size_t> index)
+AddFeature::AddFeature(std::unique_ptr<document::Feature> feature, std::optional<std::size_t> index,
+                       std::optional<document::Precomputed> precomputed)
     : feature_(std::move(feature))
     , index_(index)
+    , precomputed_(std::move(precomputed))
 {
     if (!feature_) {
         throw std::invalid_argument("AddFeature recibió una operación nula");
@@ -21,7 +23,8 @@ AddFeature::AddFeature(std::unique_ptr<document::Feature> feature, std::optional
 void AddFeature::execute(document::Document& doc)
 {
     insertedAt_ = index_.value_or(doc.marker());
-    const document::FeatureId id = doc.insertFeature(feature_->clone(), insertedAt_);
+    // De un solo uso: al rehacer la revisión ya es otra y se recalcula (y no se guarda un modelo entero en la pila).
+    const document::FeatureId id = doc.insertFeature(feature_->clone(), insertedAt_, std::exchange(precomputed_, std::nullopt));
     // Rehacer usa el mismo id y nombre.
     feature_->setId(id);
     feature_->setName(doc.findFeature(id)->name());
@@ -39,10 +42,12 @@ std::string AddFeature::label() const
 
 // --- EditFeature -------------------------------------------------------------
 
-EditFeature::EditFeature(document::FeatureId id, std::unique_ptr<document::Feature> edited, std::string label)
+EditFeature::EditFeature(document::FeatureId id, std::unique_ptr<document::Feature> edited, std::string label,
+                         std::optional<document::Precomputed> precomputed)
     : id_(id)
     , other_(std::move(edited))
     , label_(std::move(label))
+    , precomputed_(std::move(precomputed))
 {
     if (!other_) {
         throw std::invalid_argument("EditFeature recibió una operación nula");
@@ -54,7 +59,7 @@ EditFeature::EditFeature(document::FeatureId id, std::unique_ptr<document::Featu
 
 void EditFeature::execute(document::Document& doc)
 {
-    other_ = doc.replaceFeature(id_, std::move(other_));
+    other_ = doc.replaceFeature(id_, std::move(other_), std::exchange(precomputed_, std::nullopt));
 }
 
 void EditFeature::undo(document::Document& doc)

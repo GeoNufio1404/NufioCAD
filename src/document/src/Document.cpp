@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cctype>
 #include <set>
 #include <stdexcept>
@@ -90,10 +91,13 @@ std::unique_ptr<Feature> bindExpressions(const Feature& feature, const Parameter
     return bound;
 }
 
+std::atomic<std::uint64_t> g_computations{0};
+
 // Calcula la operación sobre «before».
 std::pair<ModelState, FeatureStatus> computeOn(const ModelState& before, const Feature& original,
                                                const ParameterLookup& lookup)
 {
+    g_computations.fetch_add(1, std::memory_order_relaxed);
     ModelState state = before;
     try {
         std::unique_ptr<Feature> bound;
@@ -112,7 +116,49 @@ std::pair<ModelState, FeatureStatus> computeOn(const ModelState& before, const F
     }
 }
 
+void appendField(std::string& out, const std::string& text)
+{
+    out += std::to_string(text.size());
+    out += ':';
+    out += text;
+    out += ';';
+}
+
 } // namespace
+
+std::uint64_t computationCount() noexcept
+{
+    return g_computations.load(std::memory_order_relaxed);
+}
+
+std::string fingerprint(const Feature& feature)
+{
+    std::string out;
+    appendField(out, std::to_string(int(feature.kind())));
+    appendField(out, std::to_string(feature.id()));
+    appendField(out, feature.suppressed() ? "s" : "a");
+    for (const auto& [key, text] : feature.expressions) {
+        appendField(out, key);
+        appendField(out, text);
+    }
+    appendField(out, "|origen");
+    appendField(out, feature.origin.generator);
+    appendField(out, feature.origin.suffix);
+    appendField(out, feature.origin.values);
+    appendField(out, std::to_string(feature.origin.lead));
+    appendField(out, "|dependencias");
+    for (const FeatureId dep : feature.dependencies()) {
+        appendField(out, std::to_string(dep));
+    }
+    appendField(out, "|numeros");
+    // numericFields() no es const (sus get/set apuntan a la operación): se mide sobre una copia.
+    const std::unique_ptr<Feature> copy = feature.clone();
+    for (const Feature::NumericField& field : copy->numericFields()) {
+        appendField(out, field.key);
+        appendField(out, std::to_string(std::bit_cast<std::uint64_t>(field.get())));
+    }
+    return out;
+}
 
 // --- ModelState y referencias --------------------------------------------
 
@@ -243,7 +289,18 @@ std::optional<std::size_t> Document::indexOf(FeatureId id) const
     return std::nullopt;
 }
 
-FeatureId Document::insertFeature(std::unique_ptr<Feature> feature, std::size_t index)
+std::optional<Document::Reused> Document::claim(std::optional<Precomputed>& precomputed, const Feature& feature,
+                                                std::size_t index) const
+{
+    // STUB (MD3, paso 1): todavía no reutiliza nada.
+    static_cast<void>(precomputed);
+    static_cast<void>(feature);
+    static_cast<void>(index);
+    return std::nullopt;
+}
+
+FeatureId Document::insertFeature(std::unique_ptr<Feature> feature, std::size_t index,
+                                  std::optional<Precomputed> precomputed)
 {
     if (!feature) {
         throw std::invalid_argument("Operación nula");
@@ -261,6 +318,12 @@ FeatureId Document::insertFeature(std::unique_ptr<Feature> feature, std::size_t 
         feature->setName(defaultName(feature->kind()));
     }
     const FeatureId id = feature->id();
+    // Se decide antes de tocar nada: la revisión y el marcador son todavía los de la vista previa. Insertar en el
+    // marcador o antes la deja activa.
+    std::optional<Reused> reused;
+    if (index <= marker_) {
+        reused = claim(precomputed, *feature, index);
+    }
     features_.insert(features_.begin() + std::ptrdiff_t(index), std::move(feature));
     // En segundo plano, hasta que se calcule se sigue viendo lo anterior (no un modelo vacío).
     states_.insert(states_.begin() + std::ptrdiff_t(index),
@@ -269,13 +332,13 @@ FeatureId Document::insertFeature(std::unique_ptr<Feature> feature, std::size_t 
     if (index <= marker_) {
         ++marker_;
     }
-    recomputeFrom(index);
+    recomputeFrom(index, std::move(reused));
     return id;
 }
 
-FeatureId Document::addFeature(std::unique_ptr<Feature> feature)
+FeatureId Document::addFeature(std::unique_ptr<Feature> feature, std::optional<Precomputed> precomputed)
 {
-    return insertFeature(std::move(feature), marker_);
+    return insertFeature(std::move(feature), marker_, std::move(precomputed));
 }
 
 std::unique_ptr<Feature> Document::removeFeature(FeatureId id)
@@ -295,7 +358,8 @@ std::unique_ptr<Feature> Document::removeFeature(FeatureId id)
     return removed;
 }
 
-std::unique_ptr<Feature> Document::replaceFeature(FeatureId id, std::unique_ptr<Feature> feature)
+std::unique_ptr<Feature> Document::replaceFeature(FeatureId id, std::unique_ptr<Feature> feature,
+                                                  std::optional<Precomputed> precomputed)
 {
     const auto index = indexOf(id);
     if (!index || !feature) {
@@ -305,8 +369,12 @@ std::unique_ptr<Feature> Document::replaceFeature(FeatureId id, std::unique_ptr<
     if (feature->name().empty()) {
         feature->setName(features_[*index]->name());
     }
+    std::optional<Reused> reused;
+    if (*index < marker_) {
+        reused = claim(precomputed, *feature, *index);
+    }
     std::unique_ptr<Feature> old = std::exchange(features_[*index], std::move(feature));
-    recomputeFrom(*index);
+    recomputeFrom(*index, std::move(reused));
     return old;
 }
 
@@ -716,8 +784,14 @@ void Document::retireJob()
     reapRetired();
 }
 
-void Document::startBackground(std::size_t index)
+void Document::startBackground(std::size_t index, std::optional<Reused> reused)
 {
+    if (reused) {
+        // Lo calculado por la vista previa ocupa su lugar; en segundo plano solo se recalcula lo que viene después.
+        states_[index] = std::move(reused->state);
+        statuses_[index] = std::move(reused->status);
+        ++index;
+    }
     const bool wasComputing = job_ != nullptr;
     dirty_ = dirty_ ? std::min(*dirty_, index) : index;
     retireJob();
@@ -816,16 +890,19 @@ void Document::finishBackground(std::uint64_t generation)
     computingChanged.notify(false);
 }
 
-void Document::recomputeFrom(std::size_t index)
+void Document::recomputeFrom(std::size_t index, std::optional<Reused> reused)
 {
     if (post_) {
-        startBackground(index);
+        startBackground(index, std::move(reused));
         return;
     }
     for (std::size_t i = index; i < features_.size(); ++i) {
         const ModelState& before = i == 0 ? empty_ : states_[i - 1];
         const Feature& feature = *features_[i];
-        if (i >= marker_) {
+        if (reused && i == index) {
+            states_[i] = std::move(reused->state);
+            statuses_[i] = std::move(reused->status);
+        } else if (i >= marker_) {
             states_[i] = before;
             statuses_[i] = {Health::RolledBack, {}};
         } else if (feature.suppressed()) {

@@ -32,6 +32,25 @@ struct BodyInfo {
     bool operator==(const BodyInfo&) const = default;
 };
 
+// Resultado ya calculado de una operación (lo que dejó su vista previa), para instalarlo al aceptar sin recalcular (M1).
+// El documento solo lo usa si TODO coincide: la revisión sobre la que se calculó (nada cambió desde entonces, ni un
+// cálculo en segundo plano que terminara), el lugar, y la huella exacta de la operación; si algo difiere, recalcula como
+// siempre. Se instala una copia: lo que queda en el documento no comparte estado mutable con quien lo calculó.
+struct Precomputed {
+    std::uint64_t revision = 0;  // Document::revision() cuando empezó a calcularse
+    std::size_t index = 0;       // la posición del historial donde se calculó
+    std::string fingerprint;     // fingerprint() de la operación calculada
+    ModelState state;            // el modelo tras la operación
+    FeatureStatus status;
+};
+// Huella de una operación: su tipo, id, supresión, expresiones, origen, dependencias y todos sus campos numéricos
+// (exactos, bit a bit). Dos operaciones con la misma huella dan el mismo resultado sobre el mismo modelo, salvo en los
+// campos no numéricos (referencias a caras, listas de perfiles, opciones): de esos no puede responder una función
+// genérica, y quien ofrece el resultado debe garantizar que no cambiaron (ver FeatureTool).
+std::string fingerprint(const Feature& feature);
+// Cuántas operaciones se han calculado en este proceso (vistas previas y recálculos): gancho para las pruebas.
+std::uint64_t computationCount() noexcept;
+
 // Valor evaluado de un parámetro, o el motivo por el que no se pudo.
 struct ParameterValue {
     std::optional<double> value;
@@ -67,12 +86,15 @@ public:
 
     // Inserta en «index» (asigna id y nombre si no tiene). Si entra antes
     // del marcador, o justo en él, el marcador avanza con ella.
-    FeatureId insertFeature(std::unique_ptr<Feature> feature, std::size_t index);
+    // Con «precomputed» (la vista previa de esta misma operación) y si sigue siendo válido, se instala sin volver a calcularla.
+    FeatureId insertFeature(std::unique_ptr<Feature> feature, std::size_t index,
+                            std::optional<Precomputed> precomputed = std::nullopt);
     // Al final del historial activo (en el marcador).
-    FeatureId addFeature(std::unique_ptr<Feature> feature);
+    FeatureId addFeature(std::unique_ptr<Feature> feature, std::optional<Precomputed> precomputed = std::nullopt);
     std::unique_ptr<Feature> removeFeature(FeatureId id);
     // Sustituye la operación (misma id); devuelve la anterior.
-    std::unique_ptr<Feature> replaceFeature(FeatureId id, std::unique_ptr<Feature> feature);
+    std::unique_ptr<Feature> replaceFeature(FeatureId id, std::unique_ptr<Feature> feature,
+                                            std::optional<Precomputed> precomputed = std::nullopt);
     void setSuppressed(FeatureId id, bool suppressed);
     // Mueve la operación a la posición «index» (contada sin ella).
     void moveFeature(FeatureId id, std::size_t index);
@@ -163,9 +185,16 @@ public:
 
 private:
     struct Job;
+    // Lo ya calculado que se instala en «index» en vez de recalcular esa operación (las siguientes sí se recalculan).
+    struct Reused {
+        ModelState state;
+        FeatureStatus status;
+    };
+    // El resultado de «precomputed» si vale para «feature» en «index» (misma revisión, nada calculándose, misma huella).
+    std::optional<Reused> claim(std::optional<Precomputed>& precomputed, const Feature& feature, std::size_t index) const;
     void markChanged();
-    void recomputeFrom(std::size_t index);
-    void startBackground(std::size_t index);
+    void recomputeFrom(std::size_t index, std::optional<Reused> reused = std::nullopt);
+    void startBackground(std::size_t index, std::optional<Reused> reused = std::nullopt);
     void finishBackground(std::uint64_t generation);
     void retireJob();
     void reapRetired();
