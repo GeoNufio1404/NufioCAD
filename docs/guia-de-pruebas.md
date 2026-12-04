@@ -719,6 +719,14 @@ Código: **MOV**. Estado: en prueba.
 | MOV.23 | Marca y desmarca cuerpos en la lista de «Cuerpos» | La vista previa y el gizmo se ajustan a los marcados; con más de uno la casilla de «Crear una copia» queda desactivada |
 | MOV.24 | Guarda, cierra, abre y edita el Mover del historial | Vuelven marcados los mismos cuerpos |
 
+| GIZ.1 | Abre **Mover** sobre una caja, acerca y aleja con la rueda (rápido y lento) | Las flechas no desaparecen ni parpadean en ningún momento y miden lo mismo en pantalla a cualquier zoom; lo mismo con los anillos de **Girar** |
+| GIZ.2 | Con otro zoom (muy cerca y muy lejos), agarra una flecha con el ratón y arrástrala | Se agarra siempre y el cuerpo sigue al cursor: el cuadro X cambia lo que corresponde a lo que mueves el ratón |
+| GIZ.3 | Con dos cajas separadas en X, arrastra la flecha X de la primera hacia la segunda | A unos 8 px de tocarse salta y la cara coincide con la de la otra caja; la barra de estado dice «pegado a la cara … de «Caja 2»» |
+| GIZ.4 | Ya pegada, sigue arrastrando el cursor un poco más lejos y luego mucho más | Se queda pegada hasta unos 18 px (softblock) y luego se suelta y sigue libre |
+| GIZ.5 | Repite GIZ.3 manteniendo **Alt** | No se pega: la caja queda donde la sueltas; al soltar Alt no se abre el menú de Windows |
+| GIZ.6 | Repite GIZ.3 con **Ctrl** | Manda la rejilla (valores enteros), no el ajuste a la otra caja |
+| GIZ.7 | Con la caja girada (un anillo) arrastra una flecha | No se pega a otros cuerpos (la barra no dice «pegado»); el giro sigue pegándose a las marcas de 45° |
+
 ### 3.5 Geometría de referencia y parámetros
 
 Código: **REF**.

@@ -10,6 +10,15 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 4 dic. 2026 — MD2: gizmo de tamaño constante y ajuste del movimiento a otros cuerpos
+En `feature/md2-gizmo` (sin fusionar).
+- **Gizmo de tamaño constante:** las flechas y los anillos se dibujan una sola vez en unidades de píxel con `Graphic3d_TMF_ZoomPers` (punto fijo = su centro), así que miden lo mismo en pantalla a cualquier zoom y ya no desaparecen ni se rehacen (antes: se quitaban al cambiar el zoom y volvían a los 900 ms). Mover el gizmo es mover el punto fijo (`Viewport::Impl::placeGizmoShape`). Se quitan el temporizador y el estado de «rehacer por zoom» (`ViewportHandles.cpp`, `ViewportImpl.hpp`). Nuevo `Viewport::worldToPixel` (proyección de un punto del modelo, para las pruebas).
+- **Ajuste a otros cuerpos (U8):** al arrastrar una flecha de Mover, las caras extremas del cuerpo (en el eje, con `Shape::tightBounds`) se pegan a las caras planas perpendiculares de otros cuerpos y a su caja (mínimo, centro, máximo) si quedan a menos de 8 px; con «softblock» (se despega a los 18 px) y la barra de estado dice a qué se pegó. `Alt` lo desactiva; `Ctrl` (rejilla) manda sobre él. Los candidatos se reúnen una vez al agarrar la flecha (`MoveTool::collectSnapTargets`). Sin ajuste si el cuerpo tiene giros. Soltar `Alt` tras un arrastre del gizmo ya no abre el menú de Windows.
+- **Archivos:** `src/render/src/ViewportHandles.cpp`, `ViewportImpl.hpp`, `Viewport.cpp`, `include/nuf/render/Viewport.hpp`, `src/app/src/FeatureToolsMore.cpp` y `FeatureTools.hpp` (solo `MoveTool`), nuevo `InterfaceCheck_md2.cpp` (2 pasos de interfaz).
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`.
+
+---
+
 ## Versión 0.2.3: mejoras pequeñas y arreglos de la prueba manual (3 dic. 2026)
 
 Resumen para quien la instala (las notas completas están en la Release de GitHub):
