@@ -724,6 +724,31 @@ TEST_CASE("Medida del tiempo del engranaje helicoidal", "[.medir-helicoidal]")
     }
 }
 
+TEST_CASE("La corrección recomendada nunca deja la punta del diente más fina que 0,25 módulos", "[gear][shift]")
+{
+    const auto inv = [](double a) { return std::tan(a) - a; };
+    for (const double degrees : {14.5, 20.0, 25.0}) {
+        const double alpha = degrees * kPiMd1 / 180.0;
+        for (int z = 6; z <= 30; ++z) {
+            const double x = geometry::recommendedProfileShift(z, alpha);
+            // Ancho de la cabeza (en módulos) a la altura de la punta: arco del círculo de cabeza entre los dos flancos.
+            const double rp = z / 2.0, rb = rp * std::cos(alpha), ra = rp + 1.0 + x;
+            const double half = (kPiMd1 / 2.0 + 2.0 * x * std::tan(alpha)) / z - (inv(std::acos(std::min(1.0, rb / ra))) - inv(alpha));
+            INFO("alfa " << degrees << " dientes " << z << " x " << x << " punta " << 2.0 * half * ra);
+            CHECK(2.0 * half * ra >= 0.25);
+            // Con la corrección el sólido sale (y con la mayor que quita el socavado, sin pasarse de 1).
+            CHECK(x <= 1.0);
+            if (z <= 16 && degrees == 20.0) {
+                geometry::GearSpec spec = spur();
+                spec.teeth = z;
+                spec.pressureAngle = alpha;
+                spec.profileShift = x;
+                CHECK(geometry::gear("g", xy(), spec).isValid());
+            }
+        }
+    }
+}
+
 TEST_CASE("La diferencia mínima de dientes del engranaje interno separa los pares que se pisan de los que engranan", "[gear][shift]")
 {
     CHECK(geometry::minimumInternalTeethDifference(24) == 8);
