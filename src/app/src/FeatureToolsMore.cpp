@@ -277,6 +277,16 @@ void MoveTool::createFields(QFormLayout* form)
     field("y", y_);
     z_ = lengthBox(0.0);
     field("z", z_);
+    // Si el cuadro pasa a otro número que no es el redondeo del valor exacto (lo escribió el usuario), el exacto se olvida: así,
+    // escribir 60,13 y volver a 60,12 deja 60,12 y no resucita un 60,1234 de un ajuste anterior.
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        QDoubleSpinBox* const box = axis == 0 ? x_ : axis == 1 ? y_ : z_;
+        connect(box, &QDoubleSpinBox::valueChanged, this, [this, axis](double value) {
+            if (exact_[axis] && std::abs(value - std::round(*exact_[axis] * 100.0) / 100.0) >= 1e-9) {
+                exact_[axis].reset();
+            }
+        });
+    }
     rx_ = angleBox(0.0, 360.0);
     field("rx", rx_);
     ry_ = angleBox(0.0, 360.0);
