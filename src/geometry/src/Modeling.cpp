@@ -2233,6 +2233,12 @@ double recommendedProfileShift(int teeth, double pressureAngle)
 
 int minimumInternalTeethDifference(int pinionTeeth)
 {
+    if (pinionTeeth < kMinInternalPinionTeeth) {
+        return 0;
+    }
+    if (pinionTeeth == kMinInternalPinionTeeth) {
+        return 16;
+    }
     return std::max(8, 6 + int(std::ceil(0.4 * std::max(0, 17 - pinionTeeth) - 1e-9)));
 }
 

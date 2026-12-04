@@ -1659,7 +1659,10 @@ public:
         const double m = values.at("modulo"), zc = values.at("dientes_corona"), zp = values.at("dientes_pinon");
         const int minDifference = geometry::minimumInternalTeethDifference(int(zp));
         char warning[160] = "";
-        if (zc - zp < minDifference) {
+        if (zp < geometry::kMinInternalPinionTeeth) {
+            std::snprintf(warning, sizeof warning, " · AVISO: con menos de %d dientes el piñón se pisa con la corona: usa %d o más",
+                          geometry::kMinInternalPinionTeeth, geometry::kMinInternalPinionTeeth);
+        } else if (zc - zp < minDifference) {
             std::snprintf(warning, sizeof warning, " · AVISO: con menos de %d dientes de diferencia (para ese piñón) los dientes se estorban",
                           minDifference);
         }

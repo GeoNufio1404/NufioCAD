@@ -755,16 +755,20 @@ TEST_CASE("La diferencia mínima de dientes del engranaje interno separa los par
     CHECK(geometry::minimumInternalTeethDifference(17) == 8);
     CHECK(geometry::minimumInternalTeethDifference(12) == 8);
     CHECK(geometry::minimumInternalTeethDifference(10) == 9);
-    for (int z = 6; z < 40; ++z) {
+    CHECK(geometry::minimumInternalTeethDifference(8) == 16);  // hallazgo de la revisión: con 10 de diferencia se pisa 3,8 mm³
+    CHECK(geometry::minimumInternalTeethDifference(7) == 0);   // demasiado pocos dientes: el aviso lo dice aparte
+    for (int z = geometry::kMinInternalPinionTeeth; z < 40; ++z) {
         CHECK(geometry::minimumInternalTeethDifference(z) >= geometry::minimumInternalTeethDifference(z + 1));
     }
     // Con los sólidos reales (módulo 2, 20°, corrección recomendada en piñón y corona, ejes casi a la distancia nominal):
     // en la diferencia mínima no se pisan y con tres dientes menos sí.
-    for (const int pinionTeeth : {10, 12, 17}) {
+    for (const int pinionTeeth : {8, 10, 12, 17}) {
         INFO("piñón de " << pinionTeeth << " dientes");
         const int needed = geometry::minimumInternalTeethDifference(pinionTeeth);
         // La regla pide 8 con margen: lo que de verdad se pisa empieza 2 o 3 dientes por debajo (6 con 17 dientes, 8 con 12).
-        for (const int delta : {needed, needed - 3}) {
+        // Con 8 dientes el roce crece más despacio al bajar la diferencia: se mira la de 10 (3,8 mm³ según la revisión).
+        const int below = pinionTeeth == 8 ? 10 : needed - 3;
+        for (const int delta : {needed, below}) {
             geometry::GearSpec pinionSpec;
             pinionSpec.module = 2.0;
             pinionSpec.teeth = pinionTeeth;
@@ -777,8 +781,8 @@ TEST_CASE("La diferencia mínima de dientes del engranaje interno separa los par
             const geometry::Shape pinion = geometry::gear("p", xy(), pinionSpec);
             const geometry::Shape ring = geometry::gear("r", xy(), ringSpec);
             double worst = 0.0;
-            for (int k = 0; k < 8; ++k) {
-                const double phi = k / 8.0 * 2.0 * kPiMd1 / pinionTeeth;
+            for (int k = 0; k < 24; ++k) {  // 24 fases por paso: con 8 se escapaba el roce del piñón de 8 dientes
+                const double phi = k / 24.0 * 2.0 * kPiMd1 / pinionTeeth;
                 worst = std::max(worst, sharedVolume(turnedAround(ring, 0.0, 0.0, phi * pinionTeeth / ringSpec.teeth),
                                                      turnedAround(pinion, double(delta) - 0.02, 0.0, phi)));
             }
