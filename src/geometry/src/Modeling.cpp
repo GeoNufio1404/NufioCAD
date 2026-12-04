@@ -2239,6 +2239,9 @@ int minimumInternalTeethDifference(int pinionTeeth)
     if (pinionTeeth == kMinInternalPinionTeeth) {
         return 16;
     }
+    if (pinionTeeth == kMinInternalPinionTeeth + 1) {
+        return 12;  // la regla daría 10, que aún deja un roce de 0,18 mm³ (48 fases); con 12 no hay ninguno
+    }
     return std::max(8, 6 + int(std::ceil(0.4 * std::max(0, 17 - pinionTeeth) - 1e-9)));
 }
 

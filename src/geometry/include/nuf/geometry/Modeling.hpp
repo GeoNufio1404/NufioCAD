@@ -182,7 +182,7 @@ double recommendedProfileShift(int teeth, double pressureAngle);
 // sólidos reales (volumen común de piñón y corona, módulo 2, de 14,5° a 25°, que casi no cambia el resultado): a
 // partir de 17 dientes de piñón se engrana sin pisarse con 6 de diferencia; se pide 8 (la regla clásica, con margen) y
 // 0,4 más por cada diente que le falte a 17 al piñón (9 con 10 dientes, 8 con 12). Con 8 dientes hacen falta 16 (medido con 48 fases
-// por paso: con 10 se pisa 3,8 mm³). Por debajo de kMinInternalPinionTeeth se pisa con cualquier diferencia razonable (7 dientes aún
+// por paso: con 10 se pisa 3,8 mm³) y con 9, 12 (con 10 aún roza 0,18 mm³). Por debajo de kMinInternalPinionTeeth se pisa con cualquier diferencia razonable (7 dientes aún
 // pisa con 16; 6 con 17): la función devuelve 0 y quien avisa debe decir que el piñón tiene demasiado pocos dientes.
 constexpr int kMinInternalPinionTeeth = 8;
 int minimumInternalTeethDifference(int pinionTeeth);

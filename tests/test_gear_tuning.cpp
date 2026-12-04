@@ -755,7 +755,8 @@ TEST_CASE("La diferencia mínima de dientes del engranaje interno separa los par
     CHECK(geometry::minimumInternalTeethDifference(17) == 8);
     CHECK(geometry::minimumInternalTeethDifference(12) == 8);
     CHECK(geometry::minimumInternalTeethDifference(10) == 9);
-    CHECK(geometry::minimumInternalTeethDifference(8) == 16);  // hallazgo de la revisión: con 10 de diferencia se pisa 3,8 mm³
+    CHECK(geometry::minimumInternalTeethDifference(8) == 16);
+    CHECK(geometry::minimumInternalTeethDifference(9) == 12);  // hallazgo de la revisión: con 10 de diferencia se pisa 3,8 mm³
     CHECK(geometry::minimumInternalTeethDifference(7) == 0);   // demasiado pocos dientes: el aviso lo dice aparte
     for (int z = geometry::kMinInternalPinionTeeth; z < 40; ++z) {
         CHECK(geometry::minimumInternalTeethDifference(z) >= geometry::minimumInternalTeethDifference(z + 1));
