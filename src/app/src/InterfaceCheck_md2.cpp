@@ -270,7 +270,7 @@ NUF_EXTRA_STEP(MoveSnapsToBodies, "Mover: la flecha se pega a la cara de otro cu
     const QString said = message();
     check.expect(std::abs(xBox->value() - gap) < 1e-6,
                  QStringLiteral("a 3 px de la otra caja no se pegó (X = %1, debía ser %2)").arg(xBox->value(), 0, 'f', 6).arg(gap));
-    check.expect(said.contains(QStringLiteral("pegado")) && said.contains(QStringLiteral("Cuerpo")),
+    check.expect(said.contains(QStringLiteral("pegado")) && said.contains(QStringLiteral("Caja 2")),
                  QStringLiteral("la barra de estado no dice a qué se pegó: «%1»").arg(said));
     end();
     // Al aceptar, el cuerpo queda con su cara exactamente sobre la de la otra caja.

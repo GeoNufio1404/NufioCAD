@@ -1009,6 +1009,9 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
     const qreal ratio = devicePixelRatioF();
     const Vec2i point(int(event->position().x() * ratio), int(event->position().y() * ratio));
     if (impl_->gizmoActive >= 0) {
+        if (event->modifiers() & Qt::AltModifier) {
+            impl_->dragUsedAlt = true;  // Alt desactiva el ajuste a otros cuerpos: al soltarlo no debe abrirse el menú de Windows
+        }
         if (const auto amount = impl_->gizmoDragAmount(point)) {
             // El ratón manda eventos más deprisa de lo que se dibuja: se agrupan (a unos 40 por segundo) y vale el último.
             impl_->gizmoPending = *amount;
