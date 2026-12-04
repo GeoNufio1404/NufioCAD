@@ -168,6 +168,7 @@ public:
     void showPendingTool();
 
     void showToolEdges(const geometry::Shape& body, const std::vector<int>& edges);
+    bool hasToolEdges() const { return !toolEdges.IsNull(); }
     void showToolPicks(const std::vector<std::pair<geometry::Shape, int>>& faces,
                        const std::vector<std::pair<geometry::Shape, int>>& edges);
 

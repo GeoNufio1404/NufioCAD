@@ -10,6 +10,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 4 dic. 2026 — Tareas cortas de la tanda de medianas (R1 y M2)
+Rama `feature/or-cortas`.
+- **R1, rosca en Release:** unir o cortar con una rosca tarda entre 0,2 y 0,6 s en Release (en Debug ~2 s); no hace falta la rosca de 4 caras. Prueba oculta `[.][perf]` en `tests/test_perf.cpp` y tabla en `docs/rendimiento/mediciones.md`.
+- **M2, aristas al editar un redondeo:** ya se marcaban al abrirlo; queda un paso de interfaz que lo vigila (`InterfaceCheck_or2.cpp`) y `Viewport::toolEdgesShown()` para comprobarlo. Guía: ARI.7.
+- Para volver atrás: no fusionar la rama.
+
+---
+
 ## Versión 0.2.3: mejoras pequeñas y arreglos de la prueba manual (3 dic. 2026)
 
 Resumen para quien la instala (las notas completas están en la Release de GitHub):
