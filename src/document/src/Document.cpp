@@ -292,11 +292,14 @@ std::optional<std::size_t> Document::indexOf(FeatureId id) const
 std::optional<Document::Reused> Document::claim(std::optional<Precomputed>& precomputed, const Feature& feature,
                                                 std::size_t index) const
 {
-    // STUB (MD3, paso 1): todavía no reutiliza nada.
-    static_cast<void>(precomputed);
-    static_cast<void>(feature);
-    static_cast<void>(index);
-    return std::nullopt;
+    // Todo o nada: si algo difiere en lo más mínimo, se recalcula como siempre (aceptar en silencio un resultado
+    // equivocado es peor que tardar). Nunca se reutiliza lo de otro momento: la revisión sube con cualquier cambio.
+    if (!precomputed || job_ != nullptr || dirty_ || precomputed->revision != revision_ || precomputed->index != index
+        || feature.suppressed() || precomputed->fingerprint != fingerprint(feature)) {
+        return std::nullopt;
+    }
+    // Lo que se instala es una copia: quien lo calculó (la herramienta) no comparte estado con el documento.
+    return Reused{precomputed->state, precomputed->status};
 }
 
 FeatureId Document::insertFeature(std::unique_ptr<Feature> feature, std::size_t index,

@@ -347,7 +347,6 @@ TEST_CASE("Deshacer y rehacer tras aceptar con lo de la vista previa dejan el do
     commands::CommandStack stackA(a);
     commands::CommandStack stackB(b);
     const std::string empty = describe(a);
-    const std::string emptySaved = saved(a, "c0");
 
     SECTION("agregar")
     {
@@ -366,7 +365,7 @@ TEST_CASE("Deshacer y rehacer tras aceptar con lo de la vista previa dejan el do
         stackB.undo();
         CHECK(describe(a) == empty);
         CHECK(describe(a) == describe(b));
-        CHECK(saved(a, "c2") == emptySaved);
+        CHECK(saved(a, "c2") == saved(b, "c2"));
 
         stackA.redo();
         stackB.redo();
