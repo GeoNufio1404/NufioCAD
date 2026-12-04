@@ -17,6 +17,7 @@
 #include <QElapsedTimer>
 #include <QImage>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QStatusBar>
 
 #include <algorithm>
@@ -27,7 +28,7 @@ namespace nuf::app {
 
 namespace {
 
-// Lo que se ve de la flecha X del gizmo: cuántos píxeles rojos hay cerca de su eje y cuánto mide a lo largo de él (px lógicos).
+// Lo que se ve de la flecha X del gizmo: cuántos píxeles rojos hay cerca de su eje y hasta dónde llega a lo largo de él desde su centro (px lógicos).
 struct ArrowSeen {
     long red = 0;
     double length = 0.0;
@@ -49,7 +50,7 @@ ArrowSeen seeArrowX(render::Viewport& viewport, const sketch::Vec3& center)
         return seen;
     }
     const QPointF u = axis / norm;
-    double low = 1e30, high = -1e30;
+    double high = -1e30;
     for (int py = 0; py < image.height(); ++py) {
         for (int px = 0; px < image.width(); ++px) {
             const QColor c = image.pixelColor(px, py);
@@ -63,11 +64,11 @@ ArrowSeen seeArrowX(render::Viewport& viewport, const sketch::Vec3& center)
                 continue;  // solo lo que está junto al eje de la flecha (las líneas de los ejes del origen quedan fuera)
             }
             ++seen.red;
-            low = std::min(low, along);
             high = std::max(high, along);
         }
     }
-    seen.length = seen.red > 0 ? high - low + 1.0 : 0.0;
+    // Hasta dónde llega la punta desde el centro (el arranque del eje puede quedar tapado por la flecha de medida del cuadro X).
+    seen.length = seen.red > 0 ? high + 1.0 : 0.0;
     return seen;
 }
 
@@ -173,6 +174,28 @@ NUF_EXTRA_STEP(GizmoConstantSize, "Gizmo de Mover: tamaño constante al hacer zo
         }
         check.settle(200);
     }
+    // Los anillos de Girar también se quedan al hacer zoom: se ven los tres justo después de acercar.
+    if (QPushButton* turn = check.button(QStringLiteral("Girar"))) {
+        turn->click();
+        check.waitIdle();
+        render::Viewport::CameraState state = base;
+        state.scale = base.scale * 0.5;
+        check.blocking(QStringLiteral("zoom"), [&] { viewport->setCameraState(state); });
+        viewport->grabFramebuffer();
+        const QImage image = viewport->grabFramebuffer();
+        long red = 0, green = 0, blue = 0;
+        for (int py = 0; py < image.height(); ++py) {
+            for (int px = 0; px < image.width(); ++px) {
+                const QColor c = image.pixelColor(px, py);
+                red += c.red() > 190 && c.green() < 110 && c.blue() < 120;
+                green += c.green() > 160 && c.red() < 110 && c.blue() < 150 && c.green() - c.blue() > 50;
+                blue += c.blue() > 200 && c.red() < 120 && c.green() > 100 && c.green() < 180;
+            }
+        }
+        check.expect(red > 80 && green > 80 && blue > 80,
+                     QStringLiteral("los anillos no se ven justo después del zoom (rojo %1, verde %2, azul %3)").arg(red).arg(green).arg(blue));
+        detail += QStringLiteral(" anillos %1/%2/%3").arg(red).arg(green).arg(blue);
+    }
     if (check.current_ != nullptr) {
         check.current_->detail += detail;
     }
@@ -212,12 +235,17 @@ NUF_EXTRA_STEP(MoveSnapsToBodies, "Mover: la flecha se pega a la cara de otro cu
     viewport->fitAll();
     check.settle(300);
     const auto firstBody = [&] { return w.document_.result().bodies.front().shape.tightBounds(); };
-    check.blocking(QStringLiteral("abrir Mover"), [&] { w.moveAction_->trigger(); });
-    check.waitIdle();
-    auto* tool = dynamic_cast<MoveTool*>(w.tool_.get());
-    check.expect(tool != nullptr, QStringLiteral("no se abrió Mover"));
-    QDoubleSpinBox* xBox = tool != nullptr ? fieldOf(tool, "x") : nullptr;
-    if (xBox == nullptr) {
+    MoveTool* tool = nullptr;
+    QDoubleSpinBox* xBox = nullptr;
+    const auto openMove = [&] {
+        check.blocking(QStringLiteral("abrir Mover"), [&] { w.moveAction_->trigger(); });
+        check.waitIdle();
+        tool = dynamic_cast<MoveTool*>(w.tool_.get());
+        check.expect(tool != nullptr, QStringLiteral("no se abrió Mover"));
+        xBox = tool != nullptr ? fieldOf(tool, "x") : nullptr;
+        return xBox != nullptr;
+    };
+    if (!openMove()) {
         check.undoAll();
         return;
     }
@@ -245,8 +273,17 @@ NUF_EXTRA_STEP(MoveSnapsToBodies, "Mover: la flecha se pega a la cara de otro cu
     check.expect(said.contains(QStringLiteral("pegado")) && said.contains(QStringLiteral("Cuerpo")),
                  QStringLiteral("la barra de estado no dice a qué se pegó: «%1»").arg(said));
     end();
+    // Al aceptar, el cuerpo queda con su cara exactamente sobre la de la otra caja.
+    check.blocking(QStringLiteral("aceptar Mover"), [&] { w.finishTool(true); });
+    check.waitIdle();
     const double face = firstBody().max.x;
     check.expect(std::abs(face - 100.0) < 1e-6, QStringLiteral("al soltar, la cara no coincide con la de la otra caja (x = %1)").arg(face, 0, 'f', 6));
+    w.commands_.undo();
+    check.waitIdle();
+    if (!openMove()) {
+        check.undoAll();
+        return;
+    }
 
     // 2) «Softblock»: ya pegada, se queda aunque el cursor se aleje un poco, y se suelta cuando se aleja mucho.
     begin(std::nullopt);
@@ -270,10 +307,19 @@ NUF_EXTRA_STEP(MoveSnapsToBodies, "Mover: la flecha se pega a la cara de otro cu
     check.expect(std::abs(xBox->value() - (gap - 3.0 * pixel)) < 0.01 + 1e-9,
                  QStringLiteral("con Alt se pegó de todos modos (X = %1)").arg(xBox->value()));
     check.expect(!message().contains(QStringLiteral("pegado")), QStringLiteral("con Alt la barra dice que se pegó: «%1»").arg(message()));
+    const double dropped = xBox->value();
     end();
+    check.blocking(QStringLiteral("aceptar Mover"), [&] { w.finishTool(true); });
+    check.waitIdle();
     const double freeFace = firstBody().max.x;
-    check.expect(std::abs(freeFace - (40.0 + xBox->value())) < 1e-6 && std::abs(freeFace - 100.0) > 0.01,
+    check.expect(std::abs(freeFace - (40.0 + dropped)) < 1e-6 && std::abs(freeFace - 100.0) > 0.01,
                  QStringLiteral("con Alt la cara no quedó donde se soltó (x = %1)").arg(freeFace));
+    w.commands_.undo();
+    check.waitIdle();
+    if (!openMove()) {
+        check.undoAll();
+        return;
+    }
 
     // 5) Lo que cuesta un paso del arrastre con el ajuste puesto.
     begin(std::nullopt);

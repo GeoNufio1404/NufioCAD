@@ -71,7 +71,6 @@ void Viewport::Impl::clearGizmoShapes()
             shape.Nullify();
         }
     }
-    gizmoBuiltSize = 0.0;
 }
 
 void Viewport::Impl::hideGizmo()
@@ -80,41 +79,13 @@ void Viewport::Impl::hideGizmo()
     gizmoKind = Viewport::GizmoKind::None;
     gizmoMask = 7;
     gizmoActive = -1;
-    gizmoHiddenForZoom = false;
-    if (gizmoSettle != nullptr) {
-        gizmoSettle->stop();
-    }
 }
 
-void Viewport::Impl::updateGizmoForZoom()
+void Viewport::Impl::placeGizmoShape(const Handle(AIS_Shape)& shape, const gp_Pnt& at)
 {
-    if (gizmoKind == Viewport::GizmoKind::None || gizmoActive >= 0) {
-        return;
-    }
-    const double pixel = pixelSize();
-    const bool zooming = std::abs(pixel - gizmoLastPixel) > 1e-9 * std::max(pixel, 1e-12);
-    gizmoLastPixel = pixel;
-    if (gizmoBuilt() && std::abs(90.0 * pixel - gizmoBuiltSize) > 0.08 * gizmoBuiltSize) {
-        clearGizmoShapes();
-        gizmoHiddenForZoom = true;
-    }
-    if (!gizmoHiddenForZoom) {
-        return;
-    }
-    if (gizmoSettle == nullptr) {
-        gizmoSettle = new QTimer(&widget_);
-        gizmoSettle->setSingleShot(true);
-        QObject::connect(gizmoSettle, &QTimer::timeout, &widget_, [this] {
-            if (gizmoHiddenForZoom && gizmoKind != Viewport::GizmoKind::None) {
-                gizmoHiddenForZoom = false;
-                showGizmo(gizmoKind, {gizmoOrigin.X(), gizmoOrigin.Y(), gizmoOrigin.Z()});
-                widget_.update();
-            }
-        });
-    }
-    if (zooming || !gizmoSettle->isActive()) {
-        gizmoSettle->start(900);  // otra vez a esperar mientras el zoom siga moviéndose
-    }
+    // Con «ZoomPers» las coordenadas de la forma son locales: su origen está en el punto fijo (en píxeles), así que mover el
+    // gizmo es mover ese punto, sin ubicación propia.
+    context->SetTransformPersistence(shape, new Graphic3d_TransformPers(Graphic3d_TMF_ZoomPers, at));
 }
 
 void Viewport::Impl::showGizmo(Viewport::GizmoKind kind, const sketch::Vec3& origin)
@@ -124,23 +95,20 @@ void Viewport::Impl::showGizmo(Viewport::GizmoKind kind, const sketch::Vec3& ori
         return;
     }
     gizmoOrigin = toPnt(origin);
-    const double size = 90.0 * pixelSize();
-    gp_Trsf shift;
-    shift.SetTranslation(gp_Vec(gp_Pnt(0.0, 0.0, 0.0), gizmoOrigin));
-    const TopLoc_Location place(shift);
-    // Mientras se arrastra solo cambia de lugar (rehacerlo cortaría el arrastre).
-    if (gizmoBuilt() && gizmoKind == kind && (gizmoActive >= 0 || std::abs(size - gizmoBuiltSize) < 0.05 * gizmoBuiltSize)) {
+    // Solo cambia de lugar si ya está dibujado de este tipo (también durante un arrastre, que no se puede rehacer).
+    if (gizmoBuilt() && gizmoKind == kind) {
         for (const Handle(AIS_Shape)& shape : gizmoShapes) {
             if (!shape.IsNull()) {
-                context->SetLocation(shape, place);
+                placeGizmoShape(shape, gizmoOrigin);
             }
         }
         return;
     }
     clearGizmoShapes();
     gizmoKind = kind;
-    gizmoHiddenForZoom = false;
-    gizmoBuiltSize = size;
+    // Se dibuja una sola vez en unidades de píxel («ZoomPers» las escala para que midan lo mismo en pantalla a cualquier
+    // zoom), en vez de rehacerse cada vez que cambia el zoom.
+    const double size = kGizmoPixels;
     const Quantity_Color colors[3] = {rgb(0xE5, 0x48, 0x4D), rgb(0x46, 0xC4, 0x6E), rgb(0x4C, 0x8D, 0xF6)};
     for (int k = 0; k < 3; ++k) {
         if (((gizmoMask >> k) & 1) == 0) {
@@ -173,12 +141,12 @@ void Viewport::Impl::showGizmo(Viewport::GizmoKind kind, const sketch::Vec3& ori
         Handle(AIS_Shape) ais = new AIS_Shape(shape);
         ais->SetColor(colors[k]);
         ais->Attributes()->SetFaceBoundaryDraw(false);
-        // Formas pequeñas que se rehacen al cambiar el zoom: un mallado grueso (por defecto era muy fino, casi un
-        // segundo para tres anillos con sus marcas) se ve igual de bien a este tamaño.
+        // Formas pequeñas: un mallado grueso (por defecto era muy fino, casi un segundo para tres anillos con sus
+        // marcas) se ve igual de bien a este tamaño.
         ais->SetOwnDeviationCoefficient(0.05);
         ais->SetOwnDeviationAngle(0.6);
         ais->SetZLayer(Graphic3d_ZLayerId_Topmost);
-        ais->SetLocalTransformation(shift);
+        ais->SetTransformPersistence(new Graphic3d_TransformPers(Graphic3d_TMF_ZoomPers, gizmoOrigin));
         context->Display(ais, AIS_Shaded, 0, false);
         gizmoShapes[k] = ais;
     }
