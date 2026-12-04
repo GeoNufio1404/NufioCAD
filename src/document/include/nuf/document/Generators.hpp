@@ -71,6 +71,10 @@ struct Recipe {
     // De dónde sale (id del generador, sufijo y respuestas codificadas); lo pone quien arma la receta para que
     // las operaciones queden marcadas y se pueda reabrir el formulario. «lead» lo pone el comando.
     GeneratorOrigin origin;
+    // Cuánto se corrió todo en X e Y (mm) para no pisar lo que ya había (0: salió en el origen, como siempre). Solo informa:
+    // el desplazamiento ya está aplicado en las operaciones.
+    double placedX = 0.0;
+    double placedY = 0.0;
 };
 
 class Generator {
@@ -120,11 +124,26 @@ public:
     };
     virtual std::map<std::string, ArcSpec> arcs() const { return {}; }
     // «suffix» se agrega a los nombres de los parámetros (« », «_2», «_3»…) para no chocar con los que ya haya.
-    virtual Recipe make(const GeneratorValues& values, const std::string& suffix) const = 0;
+    // Arma la receta con «build» (las piezas alrededor del origen) y, si «values» trae lo ocupado del diseño (setOccupied)
+    // y lo generado lo pisaría, la corre a un sitio libre (placeClear). Todos los que arman recetas pasan por aquí.
+    Recipe make(const GeneratorValues& values, const std::string& suffix) const;
+    // La receta tal cual, con las piezas alrededor del origen (lo que cada generador sabe hacer).
+    virtual Recipe build(const GeneratorValues& values, const std::string& suffix) const = 0;
 
     // Los valores por defecto de las preguntas.
     GeneratorValues defaults() const;
 };
+
+// Sitio libre (MD8). «setOccupied» anota en las respuestas la caja (en planta, XY) de los cuerpos que ya hay: así, el
+// sitio queda guardado con las respuestas y reabrir el generador, deshacer o abrir el archivo dan la misma colocación.
+// Sin cuerpos no anota nada (las respuestas, y la receta, quedan exactamente como siempre).
+void setOccupied(GeneratorValues& values, const std::vector<Body>& bodies);
+// Copia a «values» lo ocupado que traiga «from» (al reabrir, se conserva el sitio de entonces).
+void copyOccupied(GeneratorValues& values, const GeneratorValues& from);
+// Si la caja de lo que sale de la receta pisa lo ocupado de «values» (en planta), corre toda la receta: a la derecha de
+// lo ocupado (+X) con un margen de 10 mm o el 10 % de lo generado, el mayor; si alguna operación no se puede correr en
+// X (un engranaje sobre un plano lateral), hacia +Y. Devuelve si la corrió (y lo anota en placedX/placedY).
+bool placeClear(Recipe& recipe, const GeneratorValues& values);
 
 // Las respuestas de un formulario como texto (para guardarlas en las operaciones) y de vuelta.
 std::string encodeValues(const GeneratorValues& values);

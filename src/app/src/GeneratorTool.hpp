@@ -61,7 +61,13 @@ private:
     // (armarla otra vez en el hilo de la interfaz repetía, por ejemplo, el contorno de las letras del Letrero).
     std::string lastKey_;  // las respuestas, codificadas
     std::shared_ptr<const document::Recipe> lastRecipe_;
+    mutable document::GeneratorValues occupied_;  // lo que ya hay en el diseño (MD8), anotado con setOccupied
+    mutable bool occupiedKnown_ = false;
     document::GeneratorValues values() const;
+    // Lo que la última vista previa corrió la pieza para no pisar lo que ya hay (MD8): las flechas y arcos de las medidas, que
+    // el generador da en coordenadas del diseño con la pieza en el origen, se corren igual.
+    double placedX() const { return lastRecipe_ ? lastRecipe_->placedX : 0.0; }
+    double placedY() const { return lastRecipe_ ? lastRecipe_->placedY : 0.0; }
     void resetValues();
     void updateVisibility();
     std::optional<Arrow> dimensionArrow(const std::string& key) const override;

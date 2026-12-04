@@ -7,11 +7,15 @@
 #include <nuf/sketch/Profiles.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
+#include <type_traits>
+#include <variant>
 
 namespace nuf::document {
 
@@ -187,7 +191,7 @@ public:
                 {"canal_pared", wallThick}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto v = [&](const char* key) { return values.at(key); };
         const bool round = v("forma") >= 0.5;
@@ -572,7 +576,7 @@ public:
              }, [hinged](const GeneratorValues& v) { return hinged(v) ? answer(v, "clip_chaflan") : -answer(v, "clip_chaflan"); })}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const bool screws = values.at("cierre") >= 0.5;
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
@@ -1126,7 +1130,7 @@ public:
                 {"anilla", ring}, {"agujero", hole}, {"altura_texto", textHeight}, {"interlinea_pct", spacing}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto v = [&](const char* key) { return values.at(key); };
         const bool keychain = v("tipo") >= 0.5;
@@ -1530,7 +1534,7 @@ public:
         return {{"presion", pressure}, {"helice", helix}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), z1 = p("dientes_1"), z2 = p("dientes_2"), presion = p("presion"),
@@ -1690,7 +1694,7 @@ public:
         return all;
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), zc = p("dientes_corona"), zp = p("dientes_pinon"), presion = p("presion"),
@@ -1824,7 +1828,7 @@ public:
         return all;
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), zs = p("dientes_sol"), zp = p("dientes_planeta"), zr = p("dientes_corona"),
@@ -2090,7 +2094,7 @@ public:
         return all;
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), z = p("dientes_rueda"), n = p("dientes_cremallera"), presion = p("presion"),
@@ -2236,7 +2240,7 @@ public:
                 {"agujero_rueda", centeredArrow(0)}, {"diam_tornillo", screw}, {"largo_tornillo", {1, 'x', false}}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), n = p("entradas"), z = p("dientes_rueda"), diam = p("diam_tornillo"),
@@ -2359,7 +2363,7 @@ public:
                 {"ancho_cara", face}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), z1 = p("dientes_1"), z2 = p("dientes_2"), presion = p("presion"),
@@ -2405,6 +2409,264 @@ public:
 };
 
 } // namespace
+
+namespace {
+
+constexpr const char* kOccupiedKeys[4] = {"colocar_x0", "colocar_y0", "colocar_x1", "colocar_y1"};
+
+std::optional<std::array<double, 4>> occupiedOf(const GeneratorValues& values)
+{
+    std::array<double, 4> box{};
+    for (int i = 0; i < 4; ++i) {
+        const auto it = values.find(kOccupiedKeys[i]);
+        if (it == values.end()) {
+            return std::nullopt;
+        }
+        box[std::size_t(i)] = it->second;
+    }
+    return box;
+}
+
+// La caja en planta (X0, Y0, X1, Y1) de lo que hay en los cuerpos; vacía si no hay ninguno con forma.
+std::optional<std::array<double, 4>> footprint(const std::vector<Body>& bodies)
+{
+    std::optional<std::array<double, 4>> all;
+    for (const Body& body : bodies) {
+        if (body.shape.isNull()) {
+            continue;
+        }
+        const geometry::Box b = body.shape.bounds();
+        if (b.empty) {
+            continue;
+        }
+        if (!all) {
+            all = std::array<double, 4>{b.min.x, b.min.y, b.max.x, b.max.y};
+        } else {
+            (*all)[0] = std::min((*all)[0], b.min.x);
+            (*all)[1] = std::min((*all)[1], b.min.y);
+            (*all)[2] = std::max((*all)[2], b.max.x);
+            (*all)[3] = std::max((*all)[3], b.max.y);
+        }
+    }
+    return all;
+}
+
+sketch::Plane planeOf(OriginPlane origin)
+{
+    return origin == OriginPlane::XY ? sketch::Plane::xy() : origin == OriginPlane::XZ ? sketch::Plane::xz() : sketch::Plane::yz();
+}
+
+const SketchAttachment* attachmentOf(const Feature& feature)
+{
+    if (const auto* f = dynamic_cast<const BoxFeature*>(&feature)) {
+        return &f->base;
+    }
+    if (const auto* f = dynamic_cast<const CylinderFeature*>(&feature)) {
+        return &f->base;
+    }
+    if (const auto* f = dynamic_cast<const GearFeature*>(&feature)) {
+        return &f->base;
+    }
+    if (const auto* f = dynamic_cast<const ThreadFeature*>(&feature)) {
+        return &f->base;
+    }
+    return nullptr;
+}
+
+// Suma «delta» al campo numérico «key» de la operación: si está ligado a una expresión, se le suma allí (sigue ligado a sus
+// parámetros); si no, al valor. Falso si la operación no tiene ese campo.
+bool shiftField(Feature& feature, const std::string& key, double delta, bool apply)
+{
+    for (const Feature::NumericField& field : feature.numericFields()) {
+        if (field.key != key) {
+            continue;
+        }
+        if (apply) {
+            const auto expression = feature.expressions.find(key);
+            if (expression != feature.expressions.end()) {
+                expression->second = "(" + expression->second + ") + (" + number(delta) + ")";
+            } else {
+                field.set(field.get() + delta);
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+void translateGeometry(sketch::Geometry& geometry, double dx, double dy)
+{
+    std::visit(
+        [&](auto& g) {
+            using T = std::decay_t<decltype(g)>;
+            if constexpr (std::is_same_v<T, sketch::Point>) {
+                g.position.x += dx;
+                g.position.y += dy;
+            } else if constexpr (std::is_same_v<T, sketch::Line>) {
+                g.start.x += dx;
+                g.start.y += dy;
+                g.end.x += dx;
+                g.end.y += dy;
+            } else if constexpr (std::is_same_v<T, sketch::Circle> || std::is_same_v<T, sketch::Arc> ||
+                                 std::is_same_v<T, sketch::Ellipse>) {
+                g.center.x += dx;
+                g.center.y += dy;
+            } else if constexpr (std::is_same_v<T, sketch::EllipseArc>) {
+                g.ellipse.center.x += dx;
+                g.ellipse.center.y += dy;
+            } else if constexpr (std::is_same_v<T, sketch::BSpline>) {
+                for (sketch::Vec2& pole : g.poles) {
+                    pole.x += dx;
+                    pole.y += dy;
+                }
+            }
+        },
+        geometry);
+}
+
+// Corre una operación de la receta (dx, dy) mm en el plano XY del mundo, o solo comprueba que se puede («apply» falso).
+// Las operaciones que se colocan por nombre de cara o de arista (uniones, enlaces) van con las piezas y no se tocan.
+bool shiftFeature(Feature& feature, double dx, double dy, bool apply)
+{
+    if (const SketchAttachment* base = attachmentOf(feature)) {
+        if (!base->origin) {
+            return false;
+        }
+        const sketch::Plane plane = planeOf(*base->origin);
+        const double a = dx * plane.xAxis.x + dy * plane.xAxis.y;
+        const double b = dx * plane.yAxis.x + dy * plane.yAxis.y;
+        const double c = dx * plane.normal.x + dy * plane.normal.y;
+        constexpr double kTiny = 1e-12;
+        // Se comprueba todo antes de tocar nada (todo o nada).
+        const bool fits = (std::abs(a) < kTiny || shiftField(feature, "x", a, false)) &&
+                          (std::abs(b) < kTiny || shiftField(feature, "y", b, false)) &&
+                          (std::abs(c) < kTiny || shiftField(feature, "z", c, false));
+        if (fits && apply) {
+            if (std::abs(a) >= kTiny) {
+                shiftField(feature, "x", a, true);
+            }
+            if (std::abs(b) >= kTiny) {
+                shiftField(feature, "y", b, true);
+            }
+            if (std::abs(c) >= kTiny) {
+                shiftField(feature, "z", c, true);
+            }
+        }
+        return fits;
+    }
+    if (auto* sketchFeature = dynamic_cast<SketchFeature*>(&feature)) {
+        if (sketchFeature->attachment().origin != OriginPlane::XY) {
+            return false;
+        }
+        if (apply) {
+            sketch::Sketch moved = sketchFeature->sketch();
+            for (const sketch::Entity& entity : moved.entities()) {
+                if (entity.reference) {
+                    continue;
+                }
+                sketch::Entity* e = moved.entity(entity.id);
+                translateGeometry(e->geometry, dx, dy);
+                if (e->text) {
+                    e->text->at.x += dx;
+                    e->text->at.y += dy;
+                }
+            }
+            sketchFeature->setSketch(std::move(moved));
+        }
+        return true;
+    }
+    if (auto* extrude = dynamic_cast<ExtrudeFeature*>(&feature)) {
+        if (!extrude->face.empty()) {
+            return false;
+        }
+        if (apply) {
+            for (ProfileRef& profile : extrude->profiles) {
+                profile.point.x += dx;
+                profile.point.y += dy;
+                profile.centroid.x += dx;
+                profile.centroid.y += dy;
+            }
+        }
+        return true;
+    }
+    return feature.kind() == FeatureKind::Joint || feature.kind() == FeatureKind::MotionLink;
+}
+
+bool shiftRecipe(Recipe& recipe, double dx, double dy, bool apply)
+{
+    return std::ranges::all_of(recipe.features, [&](const std::unique_ptr<Feature>& f) { return shiftFeature(*f, dx, dy, false); }) &&
+           (!apply || std::ranges::all_of(recipe.features, [&](const std::unique_ptr<Feature>& f) { return shiftFeature(*f, dx, dy, true); }));
+}
+
+} // namespace
+
+void setOccupied(GeneratorValues& values, const std::vector<Body>& bodies)
+{
+    const auto box = footprint(bodies);
+    if (!box) {
+        return;
+    }
+    for (int i = 0; i < 4; ++i) {
+        values[kOccupiedKeys[i]] = (*box)[std::size_t(i)];
+    }
+}
+
+void copyOccupied(GeneratorValues& values, const GeneratorValues& from)
+{
+    if (const auto box = occupiedOf(from)) {
+        for (int i = 0; i < 4; ++i) {
+            values[kOccupiedKeys[i]] = (*box)[std::size_t(i)];
+        }
+    }
+}
+
+bool placeClear(Recipe& recipe, const GeneratorValues& values)
+{
+    const auto occupied = occupiedOf(values);
+    if (!occupied || recipe.features.empty()) {
+        return false;
+    }
+    // La caja de lo generado se mide en un documento aparte (solo lo generado); correrlo en el plano no la cambia de forma.
+    std::optional<std::array<double, 4>> made;
+    try {
+        Document scratch;
+        applyRecipe(scratch, recipe);
+        made = footprint(scratch.result().bodies);
+    } catch (...) {
+        return false;
+    }
+    if (!made) {
+        return false;
+    }
+    constexpr double kTolerance = 1e-6;
+    const auto& o = *occupied;
+    const auto& m = *made;
+    const bool overlap = m[0] < o[2] - kTolerance && m[2] > o[0] + kTolerance && m[1] < o[3] - kTolerance && m[3] > o[1] + kTolerance;
+    if (!overlap) {
+        return false;
+    }
+    const double margin = std::max(10.0, 0.1 * std::max(m[2] - m[0], m[3] - m[1]));
+    const double dx = o[2] + margin - m[0];
+    if (shiftRecipe(recipe, dx, 0.0, false)) {
+        shiftRecipe(recipe, dx, 0.0, true);
+        recipe.placedX = dx;
+        return true;
+    }
+    const double dy = o[3] + margin - m[1];
+    if (shiftRecipe(recipe, 0.0, dy, false)) {
+        shiftRecipe(recipe, 0.0, dy, true);
+        recipe.placedY = dy;
+        return true;
+    }
+    return false;
+}
+
+Recipe Generator::make(const GeneratorValues& values, const std::string& suffix) const
+{
+    Recipe recipe = build(values, suffix);
+    placeClear(recipe, values);
+    return recipe;
+}
 
 GeneratorValues Generator::defaults() const
 {
@@ -2662,7 +2924,7 @@ public:
         }
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const bool round = values.at("forma") < 0.5;
         const bool bayonet = round && values.at("cierre") >= 0.5;
@@ -2926,7 +3188,7 @@ std::string freeSuffix(const std::vector<Parameter>& used, const Generator& gene
 {
     for (int n = 1; n < 1000; ++n) {
         const std::string suffix = n == 1 ? std::string() : "_" + std::to_string(n);
-        const Recipe recipe = generator.make(values, suffix);
+        const Recipe recipe = generator.build(values, suffix);  // la colocación no cambia los nombres de los parámetros
         const bool clash = std::ranges::any_of(recipe.parameters, [&](const Parameter& p) {
             return std::ranges::any_of(used, [&](const Parameter& old) { return old.name == p.name; });
         });
