@@ -483,3 +483,109 @@ TEST_CASE("El par de engranajes puede salir con las ruedas separadas para imprim
     // Las mismas ruedas: el volumen no cambia.
     CHECK(apart.result().bodies[0].shape.volume() == Catch::Approx(meshed.result().bodies[0].shape.volume()).epsilon(1e-6));
 }
+
+// --- MD1: corrección de perfil automática en el engranaje interno y en la cremallera (casilla E3) ---------------------
+
+namespace {
+
+constexpr double kPiMd1 = std::numbers::pi;
+
+// Un cuerpo girado «angle» (rad) alrededor del eje Z que pasa por (cx, cy).
+geometry::Shape turnedAround(const geometry::Shape& body, double cx, double cy, double angle)
+{
+    geometry::Axis axis;
+    axis.point = {cx, cy, 0.0};
+    axis.direction = {0.0, 0.0, 1.0};
+    return geometry::moveBody("g", body, {0.0, 0.0, 0.0}, axis, angle, false);
+}
+
+// Cuánto volumen comparten dos cuerpos (0 = engranan sin pisarse).
+double sharedVolume(const geometry::Shape& a, const geometry::Shape& b)
+{
+    return geometry::boolean(geometry::BooleanOp::Common, a, b).volume();
+}
+
+const document::GearFeature& gearFeature(const document::Document& doc, std::size_t index)
+{
+    return static_cast<const document::GearFeature&>(doc.feature(index));
+}
+
+} // namespace
+
+TEST_CASE("El engranaje interno con un piñón de pocos dientes lo corrige y la corona lleva la misma corrección", "[gear][shift][generator]")
+{
+    const document::Generator* generator = document::findGenerator("engranaje-interno");
+    REQUIRE(generator != nullptr);
+    for (const int pinionTeeth : {10, 11, 12}) {
+        INFO("dientes del piñón " << pinionTeeth);
+        document::GeneratorValues values = generator->defaults();
+        values["dientes_pinon"] = pinionTeeth;
+        values["dientes_corona"] = 40.0;
+        values["helice"] = 0.0;
+        document::Document doc;
+        document::applyRecipe(doc, generator->make(values, ""));
+        REQUIRE(doc.result().bodies.size() == 2);
+        for (const auto& body : doc.result().bodies) {
+            REQUIRE(body.shape.isValid());
+        }
+        const double x = gearFeature(doc, 1).spec.profileShift;
+        CHECK(x > 0.0);
+        CHECK(x == Catch::Approx(geometry::recommendedProfileShift(pinionTeeth, values.at("presion") * kPiMd1 / 180.0)));
+        // En un engranaje interno la corona lleva la MISMA corrección (en uno exterior, la opuesta): así la distancia
+        // entre ejes sigue siendo módulo·(z corona − z piñón)/2.
+        CHECK(gearFeature(doc, 0).spec.profileShift == Catch::Approx(x));
+        for (std::size_t i = 0; i < doc.featureCount(); ++i) {
+            CHECK(doc.status(doc.feature(i).id()).health != document::Health::Error);
+        }
+
+        // A la distancia nominal (menos el juego) engranan a lo largo de un paso sin pisarse.
+        const double m = values.at("modulo");
+        const double centre = m * (40.0 - pinionTeeth) / 2.0 - values.at("juego");
+        const geometry::Shape& ring = doc.result().bodies[0].shape;
+        const geometry::Shape& pinion = doc.result().bodies[1].shape;
+        for (const double turn : {0.0, 0.25, 0.5, 0.75}) {
+            const double phi = turn * 2.0 * kPiMd1 / pinionTeeth;
+            const double shared = sharedVolume(turnedAround(ring, 0.0, 0.0, phi * pinionTeeth / 40.0),
+                                               turnedAround(pinion, centre, 0.0, phi));
+            INFO("giro de " << turn << " paso: volumen común " << shared);
+            CHECK(shared < 0.5);  // mm³ (el piñón mide unos 400 mm³ de diente)
+        }
+    }
+}
+
+TEST_CASE("La cremallera con una rueda de pocos dientes la corrige y aleja la barra x·módulo", "[gear][shift][generator]")
+{
+    const document::Generator* generator = document::findGenerator("cremallera");
+    REQUIRE(generator != nullptr);
+    for (const int wheelTeeth : {10, 11, 12}) {
+        INFO("dientes de la rueda " << wheelTeeth);
+        document::GeneratorValues values = generator->defaults();
+        values["dientes_rueda"] = wheelTeeth;
+        values["helice"] = 0.0;
+        document::Document doc;
+        document::applyRecipe(doc, generator->make(values, ""));
+        REQUIRE(doc.result().bodies.size() == 2);
+        for (const auto& body : doc.result().bodies) {
+            REQUIRE(body.shape.isValid());
+        }
+        const double x = gearFeature(doc, 0).spec.profileShift;
+        CHECK(x > 0.0);
+        CHECK(x == Catch::Approx(geometry::recommendedProfileShift(wheelTeeth, values.at("presion") * kPiMd1 / 180.0)));
+        // La línea de paso de la barra se aleja x·módulo de la rueda (la barra se coloca respecto de ella).
+        const double m = values.at("modulo");
+        CHECK(gearFeature(doc, 1).y == Catch::Approx(-(m * wheelTeeth / 2.0 + x * m) - values.at("juego")));
+
+        // Rodando sobre la barra, sin pisarse.
+        const geometry::Shape& wheel = doc.result().bodies[0].shape;
+        const geometry::Shape& bar = doc.result().bodies[1].shape;
+        const double rp = m * wheelTeeth / 2.0;
+        for (const double step : {0.0, 0.3, 0.6}) {
+            const double slide = step * kPiMd1 * m;
+            geometry::Axis none;
+            const geometry::Shape movedBar = geometry::moveBody("g", bar, {slide, 0.0, 0.0}, none, 0.0, false);
+            const double shared = sharedVolume(turnedAround(wheel, 0.0, 0.0, slide / rp), movedBar);
+            INFO("la barra avanza " << slide << " mm: volumen común " << shared);
+            CHECK(shared < 0.5);
+        }
+    }
+}
