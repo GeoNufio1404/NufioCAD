@@ -5,6 +5,7 @@
 #include "Units.hpp"
 
 #include <nuf/geometry/Modeling.hpp>
+#include <nuf/io/DocumentFile.hpp>
 #include <nuf/render/Viewport.hpp>
 
 #include <QApplication>
@@ -473,6 +474,10 @@ void FeatureTool::updatePreview()
     if (updating_ || !panel_) {
         return;
     }
+    // Cualquier cambio de la herramienta (un valor, una selección, una opción) deja sin valor lo que la vista previa anterior
+    // calculó: Aceptar solo reutiliza un resultado de una vista previa que terminó sin que nada cambiara después (M1).
+    precomputed_.reset();
+    ++previewSerial_;
     inputsLabel_->setText(inputsText());
     if (const int delay = previewDelayMs(); delay > 0 && firstPreviewDone_ && !previewDue_) {
         // Se espera a que se deje de teclear o de mover el cuadro.
@@ -527,6 +532,10 @@ void FeatureTool::updatePreview()
     });
     emit computingChanged(true);
     const bool removes = removesMaterial();
+    // Con el documento todavía calculando, «before()» puede ser un modelo a medias: ese resultado nunca se reutiliza.
+    const bool settled = !document_.computing();
+    const std::uint64_t revision = document_.revision();
+    const std::uint64_t serial = previewSerial_;
     previewRun_.start(
         [calculation, removes, state = before(), lookup = document_.snapshotLookup()] {
             calculation->result = document::preview(state, *calculation->feature, lookup);
@@ -546,9 +555,14 @@ void FeatureTool::updatePreview()
                 }
             }
         },
-        [this, calculation] {
+        [this, calculation, settled, revision, serial] {
             emit computingChanged(false);
             if (panel_ && !updating_) {
+                if (settled && serial == previewSerial_ && revision == document_.revision() && !document_.computing()
+                    && calculation->result.status.health != document::Health::Error) {
+                    precomputed_ = document::Precomputed{revision, index_, io::featureFingerprint(*calculation->feature), {},
+                                                         calculation->result.state, calculation->result.status};
+                }
                 showPreview(*calculation->feature, calculation->result, calculation->tool);
             }
         });

@@ -1274,6 +1274,18 @@ Fase 13, F6. Mismos archivos que antes, con menos memoria.
 4. **Impresión 3D**: exporta STL de varias piezas y ábrelas en tu slicer (¿cerradas, en mm, sin caras invertidas?).
 5. **Claridad**: ¿qué cosa te costó descubrir sin ayuda? Eso es feedback de UX muy valioso.
 
+### 5.x Aceptar sin recalcular (MD3 / M1)
+
+Automática: `nuf_tests "[m1]"` (sin ventana). Manual, con la interfaz:
+
+| ID | Qué hacer | Qué debe pasar |
+|---|---|---|
+| `ACE.1` | Abre Rosca o Engranaje, espera a que salga la vista previa y pulsa Aceptar. | La pieza aparece al instante, igual que la vista previa; Deshacer y Rehacer la quitan y la devuelven iguales. |
+| `ACE.2` | Abre Extruir, cambia la distancia y pulsa Aceptar **antes** de que acabe «Calculando…». | Sale la pieza con la distancia nueva (no la anterior). |
+| `ACE.3` | Con una herramienta abierta, cambia un parámetro (tabla de parámetros) que usa su campo, y acepta. | El resultado usa el valor nuevo del parámetro. |
+| `ACE.4` | Edita una operación del medio del historial (Redondeo con varias operaciones detrás), cambia el radio y acepta. | La operación editada y las posteriores quedan bien (sin errores nuevos). |
+| `ACE.5` | Elige una cara distinta o cambia una opción (Unir/Cortar) justo antes de aceptar. | Manda lo último elegido, nunca lo de la vista previa anterior. |
+
 ---
 
 ## Plantilla para darme feedback

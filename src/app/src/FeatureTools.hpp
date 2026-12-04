@@ -75,6 +75,11 @@ public:
     // que se debe usar para calcular y aplicar.
     std::unique_ptr<document::Feature> make() const;
     virtual void accept();
+    // --- Aceptar sin recalcular (MD3 / M1) ---
+    // Lo que la última vista previa calculó, con la revisión del documento y la huella de la operación, si todavía vale:
+    // se entrega una sola vez a la orden de agregar o editar, y el documento decide si lo instala (solo si nada cambió).
+    // Vacío si la vista previa no terminó, falló, se canceló o la herramienta cambió después (cualquier cambio la invalida).
+    std::optional<document::Precomputed> takePrecomputed() { return std::exchange(precomputed_, std::nullopt); }
     // Al cerrar la herramienta: se cancela la vista previa que estuviera esperando su turno (si no, se
     // calcularía y se dibujaría después de aceptar o cancelar).
     virtual void stopPreview();
@@ -216,6 +221,10 @@ private:
     std::vector<std::pair<std::string, QDoubleSpinBox*>> arrowBoxes_;  // los que tienen flecha
     std::string focusedKey_;                                           // la medida que se edita ahora
     QTimer* previewTimer_ = nullptr;
+    // MD3 / M1: el resultado de la última vista previa terminada (ver takePrecomputed) y un contador que sube con cada
+    // cambio de la herramienta (updatePreview): un resultado solo se guarda si nadie tocó nada mientras se calculaba.
+    std::optional<document::Precomputed> precomputed_;
+    std::uint64_t previewSerial_ = 0;
     bool previewDue_ = false;       // llamada del temporizador: calcular ya
     bool firstPreviewDone_ = false;  // la primera vista previa sale al instante
 };

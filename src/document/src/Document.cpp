@@ -90,10 +90,13 @@ std::unique_ptr<Feature> bindExpressions(const Feature& feature, const Parameter
     return bound;
 }
 
+std::atomic<std::uint64_t> g_computations{0};
+
 // Calcula la operación sobre «before».
 std::pair<ModelState, FeatureStatus> computeOn(const ModelState& before, const Feature& original,
                                                const ParameterLookup& lookup)
 {
+    g_computations.fetch_add(1, std::memory_order_relaxed);
     ModelState state = before;
     try {
         std::unique_ptr<Feature> bound;
@@ -113,6 +116,11 @@ std::pair<ModelState, FeatureStatus> computeOn(const ModelState& before, const F
 }
 
 } // namespace
+
+std::uint64_t computationCount() noexcept
+{
+    return g_computations.load(std::memory_order_relaxed);
+}
 
 // --- ModelState y referencias --------------------------------------------
 
@@ -243,7 +251,24 @@ std::optional<std::size_t> Document::indexOf(FeatureId id) const
     return std::nullopt;
 }
 
-FeatureId Document::insertFeature(std::unique_ptr<Feature> feature, std::size_t index)
+std::optional<Document::Reused> Document::claim(std::optional<Precomputed>& precomputed, const Feature& feature,
+                                                std::size_t index) const
+{
+    // Todo o nada: si algo difiere en lo más mínimo, se recalcula como siempre (aceptar en silencio un resultado
+    // equivocado es peor que tardar). Nunca se reutiliza lo de otro momento: la revisión sube con cualquier cambio.
+    if (!precomputed || job_ != nullptr || dirty_ || precomputed->revision != revision_ || precomputed->index != index
+        || feature.suppressed() || precomputed->fingerprint.empty() || precomputed->fingerprint != precomputed->acceptedFingerprint
+        // Un aviso o mensaje puede nombrar la operación (la vista previa la calcula sin nombre): se recalcula para que el
+        // texto sea el de siempre.
+        || !precomputed->status.message.empty()) {
+        return std::nullopt;
+    }
+    // Lo que se instala es una copia: quien lo calculó (la herramienta) no comparte estado con el documento.
+    return Reused{precomputed->state, precomputed->status};
+}
+
+FeatureId Document::insertFeature(std::unique_ptr<Feature> feature, std::size_t index,
+                                  std::optional<Precomputed> precomputed)
 {
     if (!feature) {
         throw std::invalid_argument("Operación nula");
@@ -261,6 +286,12 @@ FeatureId Document::insertFeature(std::unique_ptr<Feature> feature, std::size_t 
         feature->setName(defaultName(feature->kind()));
     }
     const FeatureId id = feature->id();
+    // Se decide antes de tocar nada: la revisión y el marcador son todavía los de la vista previa. Insertar en el
+    // marcador o antes la deja activa.
+    std::optional<Reused> reused;
+    if (index <= marker_) {
+        reused = claim(precomputed, *feature, index);
+    }
     features_.insert(features_.begin() + std::ptrdiff_t(index), std::move(feature));
     // En segundo plano, hasta que se calcule se sigue viendo lo anterior (no un modelo vacío).
     states_.insert(states_.begin() + std::ptrdiff_t(index),
@@ -269,13 +300,13 @@ FeatureId Document::insertFeature(std::unique_ptr<Feature> feature, std::size_t 
     if (index <= marker_) {
         ++marker_;
     }
-    recomputeFrom(index);
+    recomputeFrom(index, std::move(reused));
     return id;
 }
 
-FeatureId Document::addFeature(std::unique_ptr<Feature> feature)
+FeatureId Document::addFeature(std::unique_ptr<Feature> feature, std::optional<Precomputed> precomputed)
 {
-    return insertFeature(std::move(feature), marker_);
+    return insertFeature(std::move(feature), marker_, std::move(precomputed));
 }
 
 std::unique_ptr<Feature> Document::removeFeature(FeatureId id)
@@ -295,7 +326,8 @@ std::unique_ptr<Feature> Document::removeFeature(FeatureId id)
     return removed;
 }
 
-std::unique_ptr<Feature> Document::replaceFeature(FeatureId id, std::unique_ptr<Feature> feature)
+std::unique_ptr<Feature> Document::replaceFeature(FeatureId id, std::unique_ptr<Feature> feature,
+                                                  std::optional<Precomputed> precomputed)
 {
     const auto index = indexOf(id);
     if (!index || !feature) {
@@ -305,8 +337,12 @@ std::unique_ptr<Feature> Document::replaceFeature(FeatureId id, std::unique_ptr<
     if (feature->name().empty()) {
         feature->setName(features_[*index]->name());
     }
+    std::optional<Reused> reused;
+    if (*index < marker_) {
+        reused = claim(precomputed, *feature, *index);
+    }
     std::unique_ptr<Feature> old = std::exchange(features_[*index], std::move(feature));
-    recomputeFrom(*index);
+    recomputeFrom(*index, std::move(reused));
     return old;
 }
 
@@ -716,8 +752,14 @@ void Document::retireJob()
     reapRetired();
 }
 
-void Document::startBackground(std::size_t index)
+void Document::startBackground(std::size_t index, std::optional<Reused> reused)
 {
+    if (reused) {
+        // Lo calculado por la vista previa ocupa su lugar; en segundo plano solo se recalcula lo que viene después.
+        states_[index] = std::move(reused->state);
+        statuses_[index] = std::move(reused->status);
+        ++index;
+    }
     const bool wasComputing = job_ != nullptr;
     dirty_ = dirty_ ? std::min(*dirty_, index) : index;
     retireJob();
@@ -816,16 +858,19 @@ void Document::finishBackground(std::uint64_t generation)
     computingChanged.notify(false);
 }
 
-void Document::recomputeFrom(std::size_t index)
+void Document::recomputeFrom(std::size_t index, std::optional<Reused> reused)
 {
     if (post_) {
-        startBackground(index);
+        startBackground(index, std::move(reused));
         return;
     }
     for (std::size_t i = index; i < features_.size(); ++i) {
         const ModelState& before = i == 0 ? empty_ : states_[i - 1];
         const Feature& feature = *features_[i];
-        if (i >= marker_) {
+        if (reused && i == index) {
+            states_[i] = std::move(reused->state);
+            statuses_[i] = std::move(reused->status);
+        } else if (i >= marker_) {
             states_[i] = before;
             statuses_[i] = {Health::RolledBack, {}};
         } else if (feature.suppressed()) {

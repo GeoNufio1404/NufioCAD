@@ -344,3 +344,39 @@ TEST_CASE("Durabilidad: lo guardado se lee de un archivo de solo lectura y queda
         CHECK(std::abs(back.result().bodies[i].shape.volume() - doc.result().bodies[i].shape.volume()) < 1e-6 * doc.result().bodies[i].shape.volume());
     }
 }
+
+// MD3 / M1: instalar lo que calculó la vista previa no puede dejar un estado distinto al de recalcular.
+TEST_CASE("Consistencia: un resultado precalculado que ya no vale no se instala; el documento queda como al recalcular", "[acid][commands]")
+{
+    const auto build = [](double diameter) {
+        document::Document doc;
+        doc.addFeature(cylinder(diameter));
+        return doc;
+    };
+    document::Document stale = build(10.0);
+    const document::FeatureId id = stale.reserveId();
+    auto next = cylinder(4.0, 30.0);
+    next->setId(id);
+    document::Preview p = document::preview(stale, *next, stale.marker());
+    const std::string print = io::featureFingerprint(*next);
+    document::Precomputed old{stale.revision(), stale.marker(), print, print, std::move(p.state), std::move(p.status)};
+
+    // Entre la vista previa y aceptar cambia lo de debajo (el cilindro pasa de 10 a 20 de diámetro).
+    auto wider = cylinder(20.0);
+    stale.replaceFeature(stale.feature(0).id(), std::move(wider));
+    const std::uint64_t before = document::computationCount();
+    stale.addFeature(next->clone(), std::move(old));
+    CHECK(document::computationCount() == before + 1);  // se recalculó
+
+    document::Document reference = build(20.0);
+    REQUIRE(reference.reserveId() == id);
+    reference.addFeature(next->clone());
+    CHECK(snapshot(stale, fs::temp_directory_path() / "nuf_acid_pre_a.nuf") == snapshot(reference, fs::temp_directory_path() / "nuf_acid_pre_b.nuf"));
+    REQUIRE(stale.result().bodies.size() == reference.result().bodies.size());
+    for (std::size_t i = 0; i < stale.result().bodies.size(); ++i) {
+        CHECK(stale.result().bodies[i].shape.volume() == reference.result().bodies[i].shape.volume());
+    }
+    std::error_code ignored;
+    fs::remove(fs::temp_directory_path() / "nuf_acid_pre_a.nuf", ignored);
+    fs::remove(fs::temp_directory_path() / "nuf_acid_pre_b.nuf", ignored);
+}

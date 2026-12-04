@@ -33,6 +33,7 @@
 #include <nuf/sketch/Annotations.hpp>
 #include <nuf/geometry/Measure.hpp>
 #include <nuf/io/NufFile.hpp>
+#include <nuf/io/DocumentFile.hpp>
 #include <nuf/render/Viewport.hpp>
 
 #include <QAction>
@@ -1006,6 +1007,9 @@ void MainWindow::finishTool(bool accepted)
         }
     }
     std::unique_ptr<document::Feature> feature = accepted && !recipe ? tool_->make() : nullptr;
+    // Lo que la vista previa ya calculó de esta misma operación (M1): el documento lo instala sin recalcular solo si nada
+    // cambió desde entonces; si no, recalcula como siempre.
+    std::optional<document::Precomputed> precomputed = feature ? tool_->takePrecomputed() : std::nullopt;
     const std::optional<document::FeatureId> editing = tool_->editing();
     const document::FeatureId id = tool_->featureId();
     tool_->stopPreview();
@@ -1030,11 +1034,15 @@ void MainWindow::finishTool(bool accepted)
     if (recipe) {
         commands_.push(std::move(recipe));
     } else if (feature) {
+        // La huella de lo que se acepta (la operación serializada entera): el documento solo instala lo previsualizado si es la misma.
+        feature->setId(editing ? *editing : id);
+        if (precomputed) {
+            precomputed->acceptedFingerprint = io::featureFingerprint(*feature);
+        }
         if (editing) {
-            commands_.push(std::make_unique<commands::EditFeature>(*editing, std::move(feature)));
+            commands_.push(std::make_unique<commands::EditFeature>(*editing, std::move(feature), std::string{}, std::move(precomputed)));
         } else {
-            feature->setId(id);
-            commands_.push(std::make_unique<commands::AddFeature>(std::move(feature)));
+            commands_.push(std::make_unique<commands::AddFeature>(std::move(feature), std::nullopt, std::move(precomputed)));
         }
     }
     refreshModel();

@@ -49,6 +49,12 @@ struct SavePlan {
     std::shared_ptr<const Impl> impl;
 };
 
+// Huella exacta de una operación: la misma serialización que se guarda en el archivo (tipo, id, supresión, expresiones,
+// origen y todos sus parámetros: referencias, perfiles, opciones, números), sin el nombre. Dos operaciones con la misma
+// huella se guardan igual y, sobre el mismo modelo, se calculan igual. Sirve para saber si lo que se acepta es idéntico a lo
+// que se previsualizó (Aceptar sin recalcular, MD3). Es de texto opaco: solo se compara.
+std::string featureFingerprint(const document::Feature& feature);
+
 SavePlan prepareSave(const document::Document& document, const ViewState& view, const std::string& thumbnailPng = {});
 // Escribe un plan con las mismas garantías que saveDocument. Lanza NufError.
 void writeSave(const std::filesystem::path& path, const SavePlan& plan);
