@@ -19,6 +19,15 @@ En `feature/md2-gizmo` (sin fusionar).
 
 ---
 
+## Aceptar sin recalcular lo que la vista previa ya calculó (M1) y validez de la booleana (M6) (4 dic. 2026, rama `feature/md3-aceptar`)
+En `feature/md3-aceptar` (sin fusionar).
+- **M1:** al pulsar Aceptar en una herramienta (Extruir, Redondeo, Rosca…) el documento instala el resultado que la vista previa ya calculó, en vez de calcularlo otra vez, **solo si** la revisión del documento es la misma, no hay un cálculo en segundo plano pendiente, la posición es la misma y la huella de la operación (`document::fingerprint`: tipo, id, supresión, expresiones, origen, dependencias y campos numéricos bit a bit) coincide; si algo difiere, recalcula como siempre. Tras instalar, lo que sigue en el historial se recalcula. La herramienta guarda el resultado solo si la vista previa terminó sin que nada cambiara (`updatePreview` lo invalida). Deshacer/rehacer recalculan como antes (el resultado es de un solo uso). Los generadores NO lo usan (su vista previa es un documento aparte con ids distintos y las piezas generadas pueden cortar lo que ya hay).
+- **M6:** sin cambios: `boolean()` comprueba la topología una vez sobre el sólido unificado (la segunda comprobación, del sólido sin unificar, solo corre si la primera falla y es de otra forma); el `isValid()` completo de `Modeling.cpp` va una vez por operación y ninguna llamada lo repite sobre el resultado de `boolean()`.
+- **Archivos:** `Document.hpp/.cpp` (`Precomputed`, `fingerprint`, `computationCount`, `claim`), `FeatureCommands.hpp/.cpp`, `FeatureTools.hpp/.cpp`, `MainWindow.cpp` (`finishTool`), `tests/test_accept_reuse.cpp`, `tests/test_acid.cpp`.
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`.
+
+---
+
 ## Engranajes: corrección de perfil en Interno y Cremallera, helicoidal más rápido (4 dic. 2026, rama `feature/md1-engranajes`)
 
 - **Corrección de perfil automática (E3/E7):** con pocos dientes (menos de 17 a 20°) el piñón de **Engranaje interno** y la rueda de **Cremallera** llevan la corrección recomendada (`recommendedProfileShift`, punta de al menos 0,4 módulos de ancho). En el interno la corona lleva la **misma** x (su hueco se ensancha lo que engruesa el diente del piñón; en un par exterior serían opuestas), así los ejes siguen a `m·(z corona − z piñón)/2`; en la cremallera la barra se aleja `x·m` de la rueda. `GearSpec::profileShift` ahora vale también para la corona (antes se rechazaba). Aviso nuevo con `minimumInternalTeethDifference` (8 dientes de diferencia, 9 con un piñón de 10 u 11 dientes, 12 con uno de 9, 16 con uno de 8; con menos de 8 dientes avisa siempre que el piñón se pisa: hallazgo de la revisión, medido con 48 fases por paso) en el resumen del generador y en el panel del Engranaje (corona y piñón cercanos). Archivos: `Modeling.cpp/.hpp` (gearSolid, `minimumInternalTeethDifference`), `Generators.cpp` (`InternalGear`, `RackAndPinion`), `FeatureToolsConstruct.cpp` (`GearTool`). Volver atrás: revertir la rama.

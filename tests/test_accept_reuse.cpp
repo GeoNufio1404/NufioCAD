@@ -550,4 +550,34 @@ TEST_CASE("Tiempo de Aceptar con y sin lo de la vista previa", "[.accept-time]")
     std::printf("\nrosca M12x1 de 30 mm: vista previa %.1f ms | Aceptar con lo de la vista previa %.1f ms | Aceptar recalculando %.1f ms\n",
                 ms(t1 - t0), ms(t2 - t1), ms(t3 - t2));
     CHECK(describe(fast) == describe(slow));
+
+    // Un engranaje helicoidal de 60 dientes.
+    Document gdoc;
+    const FeatureId gid = gdoc.reserveId();
+    auto gear = std::make_unique<GearFeature>();
+    gear->base.origin = OriginPlane::XY;
+    gear->setId(gid);
+    for (auto& field : gear->numericFields()) {
+        if (field.key == "teeth") {
+            field.set(60.0);
+        } else if (field.key == "helix") {
+            field.set(20.0);
+        } else if (field.key == "thickness") {
+            field.set(15.0);
+        }
+    }
+    const auto g0 = Clock::now();
+    const Precomputed gpre = previewOf(gdoc, *gear, gdoc.marker());
+    const auto g1 = Clock::now();
+    Document gfast;
+    REQUIRE(gfast.reserveId() == gid);
+    gfast.addFeature(gear->clone(), gpre);
+    const auto g2 = Clock::now();
+    Document gslow;
+    REQUIRE(gslow.reserveId() == gid);
+    gslow.addFeature(gear->clone());
+    const auto g3 = Clock::now();
+    std::printf("engranaje helicoidal 60 dientes: vista previa %.1f ms | Aceptar con lo de la vista previa %.1f ms | Aceptar recalculando %.1f ms\n",
+                ms(g1 - g0), ms(g2 - g1), ms(g3 - g2));
+    CHECK(describe(gfast) == describe(gslow));
 }
