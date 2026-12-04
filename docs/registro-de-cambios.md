@@ -10,6 +10,13 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 4 dic. 2026 — MD8: los generadores crean sus piezas en un sitio libre
+En `feature/md8-sitio-libre` (sin fusionar).
+- **Qué cambia:** si el diseño ya tiene cuerpos y lo que va a generar pisaría su huella en planta (XY), el generador lo corre a la derecha de lo que hay (+X) con un margen de 10 mm o el 10 % del tamaño de lo generado, el mayor; si alguna operación no se puede correr en X (un engranaje sobre un plano lateral, como la corona cónica), lo corre hacia +Y. Así el hueco de una caja ya no agujerea una pieza del usuario. Con el diseño vacío, o sin pisarse, todo queda exactamente como antes (misma receta y mismas respuestas guardadas).
+- **Cómo:** `Generator::make` ahora es común y llama a `build` (la receta alrededor del origen que arma cada generador, antes `make`); `placeClear` mide lo generado en un documento aparte y suma el desplazamiento a las posiciones (`x`/`y`/`z`, o a su expresión) de cajas, cilindros, engranajes y roscas, a las curvas del boceto del Letrero y a sus perfiles. El sitio se guarda con las respuestas (cuatro números `colocar_x0…`: la caja de lo ocupado al crear), de modo que guardar/abrir, deshacer/rehacer y reabrir dan el mismo sitio. El formulario dice «Colocado en X = … mm para no pisar lo que ya hay» y las flechas de medida se corren igual.
+- **Archivos:** `src/document/src/Generators.cpp` y `include/nuf/document/Generators.hpp` (colocación común; los 10 generadores solo cambian de nombre `make` a `build`), `src/app/src/GeneratorTool.cpp`/`.hpp` (`values`, `recipe`, `inputsText`, flechas), nuevo `tests/test_generator_placement.cpp`.
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`.
+
 ## 4 dic. 2026 — MD2: gizmo de tamaño constante y ajuste del movimiento a otros cuerpos
 En `feature/md2-gizmo` (sin fusionar).
 - **Gizmo de tamaño constante:** las flechas y los anillos se dibujan una sola vez en unidades de píxel con `Graphic3d_TMF_ZoomPers` (punto fijo = su centro), así que miden lo mismo en pantalla a cualquier zoom y ya no desaparecen ni se rehacen (antes: se quitaban al cambiar el zoom y volvían a los 900 ms). Mover el gizmo es mover el punto fijo (`Viewport::Impl::placeGizmoShape`). Se quitan el temporizador y el estado de «rehacer por zoom» (`ViewportHandles.cpp`, `ViewportImpl.hpp`). Nuevo `Viewport::worldToPixel` (proyección de un punto del modelo, para las pruebas).

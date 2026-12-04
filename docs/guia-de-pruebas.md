@@ -1126,6 +1126,9 @@ Código: **GRE**.
 | GRE.8 | Abre un generador (Caja con tapa, Lightbox, Letrero), cambia varios valores y acepta; abre el mismo generador otra vez | El formulario parte de lo último que aceptaste |
 | GRE.9 | Pulsa **Restablecer valores** (al final del formulario) | Todas las respuestas vuelven a las de fábrica y la vista previa se actualiza |
 | GRE.10 | Cancela, y abre el generador otra vez | Parte de los valores de fábrica (se olvidó lo recordado) |
+| GEN.39 | Con una caja de 60 × 60 × 60 en el origen, abre **Caja con tapa** (o Lightbox, Par de engranajes…) con los valores de fábrica | La vista previa sale **a la derecha** de tu caja, sin tocarla (X de lo generado mayor que el borde de tu caja más 10 mm), y el formulario dice «Colocado en X = … mm para no pisar lo que ya hay» (el texto puede aparecer tras la primera edición) |
+| GEN.40 | Acepta y mira el volumen de tu caja (Medir o propiedades del cuerpo); luego Ctrl+Z y Ctrl+Y | Tu caja conserva su volumen exacto (216 000 mm³): el hueco que corta el generador solo afecta a lo generado; deshacer quita lo generado y rehacer lo pone en el mismo sitio |
+| GEN.41 | Guarda, cierra y abre el archivo; reabre el generador (clic derecho › Reabrir…) | La pieza sigue en el mismo sitio (no salta al origen ni más lejos); cambiar una medida la rehace allí. Con el diseño **vacío**, o con cuerpos que no pisan el origen (por ejemplo, a 500 mm), el generador sale en el origen como siempre y el formulario no dice nada |
 
 ---
 
