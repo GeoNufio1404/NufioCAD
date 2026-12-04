@@ -36,6 +36,7 @@ add_executable(nuf_tests
     test_sketch_text_info.cpp
     test_svg.cpp
     test_assembly.cpp
+    test_motion_link_expression.cpp
     test_generators_audit.cpp
     test_generator_placement.cpp
     test_acid.cpp
