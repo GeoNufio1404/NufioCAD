@@ -752,6 +752,11 @@ private:
     double snapTolerance_ = 0.0;                 // a cuántos mm se pega (8 px) …
     double snapHold_ = 0.0;                      // … y a cuántos se despega (el «softblock»)
     std::optional<std::pair<double, QString>> heldSnap_;
+    bool snapBlockedByTurns_ = false;            // el cuerpo ya está girado: sin ajuste (y la barra lo dice)
+    // El valor exacto de cada posición cuando viene de un ajuste (o de una operación guardada): los cuadros solo guardan
+    // 2 decimales. Vale mientras el cuadro siga mostrando ese valor redondeado; si el usuario lo edita, manda el cuadro.
+    std::array<std::optional<double>, 3> exact_{};
+    double positionValue(std::size_t axis) const;
     std::array<double, 3> dragPosition_{};
     std::array<double, 3> dragTurns_{};
     // Las teclas de ahora; la prueba de interfaz las fija aquí (el sistema no deja simular Alt o Ctrl).

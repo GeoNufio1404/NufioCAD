@@ -301,6 +301,7 @@ void MoveTool::createFields(QFormLayout* form)
         x_->setValue(m->translation.x);
         y_->setValue(m->translation.y);
         z_->setValue(m->translation.z);
+        exact_ = {m->translation.x, m->translation.y, m->translation.z};
         rx_->setValue(m->rotation.x / kDegree);
         ry_->setValue(m->rotation.y / kDegree);
         rz_->setValue(m->rotation.z / kDegree);
@@ -388,7 +389,17 @@ void MoveTool::createFields(QFormLayout* form)
 
 std::array<double, 3> MoveTool::positionValues() const
 {
-    return {x_->value(), y_->value(), z_->value()};
+    return {positionValue(0), positionValue(1), positionValue(2)};
+}
+
+double MoveTool::positionValue(std::size_t axis) const
+{
+    const QDoubleSpinBox* const boxes[3] = {x_, y_, z_};
+    const double shown = boxes[axis]->value();
+    if (exact_[axis] && std::abs(shown - std::round(*exact_[axis] * 100.0) / 100.0) < 1e-9) {
+        return *exact_[axis];
+    }
+    return shown;
 }
 
 std::array<double, 3> MoveTool::turnValues() const
@@ -490,8 +501,10 @@ void MoveTool::collectSnapTargets(int axis)
 {
     snapTargets_.clear();
     heldSnap_.reset();
+    snapBlockedByTurns_ = false;
     // Girado, las caras extremas ya no son las de la caja: sin ajuste (el cuadro numérico sigue valiendo).
     if (std::ranges::any_of(dragTurns_, [](double t) { return std::abs(t) > 1e-9; })) {
+        snapBlockedByTurns_ = true;
         return;
     }
     const std::vector<std::string> keys = chosen();
@@ -633,11 +646,16 @@ void MoveTool::gizmoDragged(int axis, double amount)
         }
         if (stuck) {
             position[std::size_t(axis)] = dragPosition_[std::size_t(axis)] + stuck->first;
+            exact_[std::size_t(axis)] = position[std::size_t(axis)];  // exacto: el cuadro solo guarda 2 decimales
         } else {
+            exact_[std::size_t(axis)].reset();
             position[std::size_t(axis)] = grid ? std::round(raw / step) * step : std::round(raw * 100.0) / 100.0;
         }
         QString hint = grid ? QStringLiteral("  (rejilla; suelta Ctrl para mover libre)")
                             : QStringLiteral("  (Ctrl: pegar a la rejilla; Alt: sin pegar a otros cuerpos)");
+        if (snapBlockedByTurns_ && !grid) {
+            hint = QStringLiteral("  (sin ajuste a otros cuerpos: el cuerpo está girado)");
+        }
         if (stuck) {
             hint = QStringLiteral("  (pegado a %1; Alt: sin ajuste)").arg(stuck->second);
         }
@@ -681,7 +699,8 @@ void MoveTool::gizmoDragged(int axis, double amount)
     const std::array<QDoubleSpinBox*, 6> boxes{x_, y_, z_, rx_, ry_, rz_};
     const std::array<double, 6> values{position[0], position[1], position[2], turns[0], turns[1], turns[2]};
     for (std::size_t i = 0; i < boxes.size(); ++i) {
-        if (std::abs(boxes[i]->value() - values[i]) > 1e-9) {
+        const double shown = i < 3 ? std::round(values[i] * 100.0) / 100.0 : values[i];  // los cuadros guardan 2 decimales
+        if (std::abs(boxes[i]->value() - shown) > 1e-9) {
             boxes[i]->setValue(values[i]);
         }
     }
@@ -765,7 +784,7 @@ std::unique_ptr<document::Feature> MoveTool::build() const
     }
     f->body = body_;
     f->alsoMove = alsoMove_;
-    f->translation = {x_->value(), y_->value(), z_->value()};
+    f->translation = {positionValue(0), positionValue(1), positionValue(2)};
     f->rotation = {rx_->value() * kDegree, ry_->value() * kDegree, rz_->value() * kDegree};
     if (legacyAxis_) {
         if (axis_->currentIndex() >= 3) {

@@ -339,4 +339,67 @@ NUF_EXTRA_STEP(MoveSnapsToBodies, "Mover: la flecha se pega a la cara de otro cu
     check.undoAll();
 }
 
+NUF_EXTRA_STEP(MoveSnapExactValue, "Mover: el ajuste guarda el valor exacto (4 decimales), también al reabrir la operación")
+{
+    MainWindow& w = check.window_;
+    render::Viewport* viewport = w.viewport_;
+    const auto addBox = [&](double x, double size) {
+        auto box = std::make_unique<document::BoxFeature>();
+        box->base.origin = document::OriginPlane::XY;
+        box->x = x;
+        box->width = size;
+        box->depth = size;
+        box->height = size;
+        w.commands_.push(std::make_unique<commands::AddFeature>(std::move(box)));
+    };
+    addBox(0.0, 40.0);
+    addBox(100.1234, 40.0);  // su cara está en una coordenada con 4 decimales
+    check.waitIdle();
+    if (w.document_.result().bodies.size() != 2) {
+        check.expect(false, QStringLiteral("no hay dos cuerpos"));
+        check.undoAll();
+        return;
+    }
+    viewport->fitAll();
+    check.settle(300);
+    const std::size_t features0 = w.document_.featureCount();
+    check.blocking(QStringLiteral("abrir Mover"), [&] { w.moveAction_->trigger(); });
+    check.waitIdle();
+    auto* tool = dynamic_cast<MoveTool*>(w.tool_.get());
+    check.expect(tool != nullptr, QStringLiteral("no se abrió Mover"));
+    if (tool == nullptr) {
+        check.undoAll();
+        return;
+    }
+    const double gap = 60.1234;
+    emit viewport->gizmoPressed(0);
+    emit viewport->gizmoDragged(0, gap - 3.0 * viewport->sketchPixelSize());
+    emit viewport->gizmoReleased(0);
+    check.waitIdle();
+    check.blocking(QStringLiteral("aceptar Mover"), [&] { w.finishTool(true); });
+    check.waitIdle();
+    check.expect(w.document_.featureCount() == features0 + 1, QStringLiteral("el Mover no fue una sola operación"));
+    const auto face = [&] { return w.document_.result().bodies.front().shape.tightBounds().max.x; };
+    check.expect(std::abs(face() - 100.1234) < 1e-6, QStringLiteral("la cara quedó en %1, no en 100,1234").arg(face(), 0, 'f', 6));
+    const document::Feature* saved = features0 < w.document_.featureCount() ? &w.document_.feature(features0) : nullptr;
+    const auto* move = dynamic_cast<const document::MoveFeature*>(saved);
+    check.expect(move != nullptr && std::abs(move->translation.x - gap) < 1e-6,
+                 QStringLiteral("la operación guardó X = %1").arg(move != nullptr ? move->translation.x : 0.0, 0, 'f', 6));
+    // Reabrir la operación y aceptar sin tocar nada: el valor exacto se conserva.
+    if (saved != nullptr) {
+        const document::FeatureId id = saved->id();
+        check.blocking(QStringLiteral("reabrir Mover"), [&] { w.activateFeature(id); });
+        check.waitIdle();
+        check.blocking(QStringLiteral("aceptar"), [&] { w.finishTool(true); });
+        check.waitIdle();
+        check.expect(std::abs(face() - 100.1234) < 1e-6, QStringLiteral("al reabrir y aceptar la cara quedó en %1").arg(face(), 0, 'f', 6));
+    }
+    // Un deshacer devuelve el cuerpo (una sola operación).
+    while (w.document_.featureCount() > features0) {
+        w.commands_.undo();
+        check.waitIdle();
+    }
+    check.undoAll();
+}
+
 } // namespace nuf::app
