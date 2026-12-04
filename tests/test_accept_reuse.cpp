@@ -6,6 +6,7 @@
 #include <nuf/commands/FeatureCommands.hpp>
 #include <nuf/document/Document.hpp>
 #include <nuf/document/Features.hpp>
+#include <nuf/geometry/Shape.hpp>
 #include <nuf/io/DocumentFile.hpp>
 #include <nuf/sketch/Profiles.hpp>
 
@@ -73,7 +74,15 @@ std::unique_ptr<FilletFeature> fillet(const Document& doc, double radius)
 Precomputed previewOf(const Document& doc, const Feature& feature, std::size_t index)
 {
     Preview p = preview(doc, feature, index);
-    return {doc.revision(), index, fingerprint(feature), std::move(p.state), std::move(p.status)};
+    // Por omisión se acepta la misma operación; «accepting» pone la huella de otra.
+    return {doc.revision(), index, io::featureFingerprint(feature), io::featureFingerprint(feature), std::move(p.state), std::move(p.status)};
+}
+
+// Lo que hace Aceptar: la huella de lo que realmente se acepta.
+Precomputed accepting(Precomputed pre, const Feature& accepted)
+{
+    pre.acceptedFingerprint = io::featureFingerprint(accepted);
+    return pre;
 }
 
 // Todo lo observable del resultado: cuerpos, caras con su nombre, volumen y estados.
@@ -265,7 +274,7 @@ TEST_CASE("Si la operación aceptada no es idéntica a la previsualizada se reca
         auto accepted = fillet(doc, 2.0);
         accepted->setId(id);
         const std::uint64_t before = computationCount();
-        doc.addFeature(accepted->clone(), pre);
+        doc.addFeature(accepted->clone(), accepting(pre, *accepted));
         CHECK(computationCount() == before + 1);
         CHECK(describe(doc) == expected(*accepted));
     }
@@ -274,7 +283,7 @@ TEST_CASE("Si la operación aceptada no es idéntica a la previsualizada se reca
         auto accepted = fillet(doc, std::nextafter(1.0, 2.0));
         accepted->setId(id);
         const std::uint64_t before = computationCount();
-        doc.addFeature(accepted->clone(), pre);
+        doc.addFeature(accepted->clone(), accepting(pre, *accepted));
         CHECK(computationCount() == before + 1);
         CHECK(describe(doc) == expected(*accepted));
     }
@@ -286,7 +295,7 @@ TEST_CASE("Si la operación aceptada no es idéntica a la previsualizada se reca
         accepted->setId(id);
         accepted->expressions["size"] = "r";  // el valor es el mismo; la operación no
         const std::uint64_t before = computationCount();
-        doc.addFeature(accepted->clone(), fresh);
+        doc.addFeature(accepted->clone(), accepting(fresh, *accepted));
         CHECK(computationCount() == before + 1);
         CHECK(doc.status(id).health == Health::Ok);
         CHECK(doc.feature(*doc.indexOf(id)).expressions.at("size") == "r");
@@ -297,7 +306,7 @@ TEST_CASE("Si la operación aceptada no es idéntica a la previsualizada se reca
         accepted->setId(id);
         accepted->setSuppressed(true);
         const std::uint64_t before = computationCount();
-        doc.addFeature(accepted->clone(), pre);
+        doc.addFeature(accepted->clone(), accepting(pre, *accepted));
         CHECK(computationCount() == before);  // suprimida: no se calcula nada
         CHECK(doc.status(id).health == Health::Suppressed);
         CHECK(doc.result().bodies.front().shape.volume() == Catch::Approx(1000.0));
@@ -316,14 +325,14 @@ TEST_CASE("Si la operación aceptada no es idéntica a la previsualizada se reca
         other->edges = verticalEdges(doc);
         other->setId(id);
         const std::uint64_t before = computationCount();
-        doc.addFeature(other->clone(), pre);
+        doc.addFeature(other->clone(), accepting(pre, *other));
         CHECK(computationCount() == before + 1);
         CHECK(doc.status(id).health == Health::Ok);
         CHECK(doc.result().bodies.front().shape.volume() == Catch::Approx(1000.0 - 4 * 0.5 * 5.0).epsilon(1e-6));  // chaflán de 1: 0,5 de área por arista
     }
 }
 
-TEST_CASE("Una vista previa con error se instala igual que se recalcularía", "[accept][m1]")
+TEST_CASE("Una vista previa con error (tiene mensaje) se recalcula y queda igual", "[accept][m1]")
 {
     Document reused = plate();
     Document recomputed = plate();
@@ -335,7 +344,7 @@ TEST_CASE("Una vista previa con error se instala igual que se recalcularía", "[
     REQUIRE(pre.status.health == Health::Error);
     const std::uint64_t before = computationCount();
     reused.addFeature(feature->clone(), pre);
-    CHECK(computationCount() == before);
+    CHECK(computationCount() == before + 1);  // con mensaje no se reutiliza (el texto puede nombrar la operación)
     recomputed.addFeature(feature->clone());
     CHECK(describe(reused) == describe(recomputed));
 }
@@ -580,4 +589,271 @@ TEST_CASE("Tiempo de Aceptar con y sin lo de la vista previa", "[.accept-time]")
     std::printf("engranaje helicoidal 60 dientes: vista previa %.1f ms | Aceptar con lo de la vista previa %.1f ms | Aceptar recalculando %.1f ms\n",
                 ms(g1 - g0), ms(g2 - g1), ms(g3 - g2));
     CHECK(describe(gfast) == describe(gslow));
+}
+
+// --- Vuelta 2 (H1/H3): la huella es la operación serializada entera ------------------------------------------------
+
+namespace {
+
+// Una extrusión de la placa (el mismo perfil), con la operación y el ahuecamiento dados.
+std::unique_ptr<ExtrudeFeature> extrusionOf(const Document& doc, FeatureId id, Operation op, double taper)
+{
+    auto f = std::unique_ptr<ExtrudeFeature>(static_cast<ExtrudeFeature*>(doc.feature(1).clone().release()));
+    f->setId(id);
+    f->setName({});
+    f->operation = op;
+    f->spec.side1.distance = 2.0;
+    f->spec.side1.taper = taper;
+    return f;
+}
+
+} // namespace
+
+TEST_CASE("Aceptar con otra operación o con otro ahusado instala el resultado de lo aceptado, no el de la vista previa", "[accept][m1]")
+{
+    Document doc = plate();
+    const FeatureId id = doc.reserveId();
+    Document reference = plate();
+    REQUIRE(reference.reserveId() == id);
+
+    const auto run = [&](const ExtrudeFeature& previewed, const ExtrudeFeature& accepted, double expectedVolume) {
+        const Precomputed pre = previewOf(doc, previewed, doc.marker());
+        const std::uint64_t before = computationCount();
+        doc.addFeature(accepted.clone(), accepting(pre, accepted));
+        CHECK(computationCount() == before + 1);  // no se reutilizó
+        reference.addFeature(accepted.clone());
+        CHECK(describe(doc) == describe(reference));
+        CHECK(doc.result().bodies.front().shape.volume() == Catch::Approx(expectedVolume).epsilon(1e-3));
+    };
+
+    SECTION("Unir previsualizado, Cortar aceptado (el mismo número)")
+    {
+        const auto join = extrusionOf(doc, id, Operation::Join, 0.0);
+        const auto cut = extrusionOf(doc, id, Operation::Cut, 0.0);
+        run(*join, *cut, 600.0);
+    }
+    SECTION("ahusado 0 previsualizado, 0,2 aceptado")
+    {
+        const auto straight = extrusionOf(doc, id, Operation::Join, 0.0);
+        const auto tapered = extrusionOf(doc, id, Operation::Join, 0.2);
+        run(*straight, *tapered, 1024.76);  // y no los 1000 de la vista previa sin ahusado
+    }
+}
+
+TEST_CASE("Si la vista previa dejó un aviso, Aceptar recalcula (el aviso puede nombrar la operación)", "[accept][m1]")
+{
+    Document doc = plate();
+    const FeatureId id = doc.reserveId();
+    auto twice = extrusionOf(doc, id, Operation::Join, 0.0);
+    twice->profiles.push_back(twice->profiles.front());  // el mismo perfil dos veces
+    const Precomputed pre = previewOf(doc, *twice, doc.marker());
+    REQUIRE(pre.status.health == Health::Warning);
+    REQUIRE_FALSE(pre.status.message.empty());
+
+    Document reference = plate();
+    REQUIRE(reference.reserveId() == id);
+    reference.addFeature(twice->clone());
+
+    const std::uint64_t before = computationCount();
+    doc.addFeature(twice->clone(), pre);
+    CHECK(computationCount() == before + 1);
+    CHECK(describe(doc) == describe(reference));  // incluido el texto del aviso
+}
+
+namespace {
+
+using Mutation = std::pair<std::string, std::function<void(Feature&)>>;
+
+template <typename T>
+Mutation change(std::string label, std::function<void(T&)> mutate)
+{
+    return {std::move(label), [mutate = std::move(mutate)](Feature& f) { mutate(static_cast<T&>(f)); }};
+}
+
+struct KindCase {
+    FeatureKind kind;
+    std::function<std::unique_ptr<Feature>()> make;
+    std::vector<Mutation> mutations;
+};
+
+geometry::ElementRef ref(const char* name) { return {name, 0}; }
+
+std::vector<KindCase> allKinds()
+{
+    std::vector<KindCase> all;
+    all.push_back({FeatureKind::Sketch, [] {
+                       sketch::Sketch s;
+                       s.addLine({0, 0}, {10, 0});
+                       return std::make_unique<SketchFeature>(std::move(s), SketchAttachment{});
+                   },
+                   {change<SketchFeature>("figura", [](SketchFeature& f) {
+                        sketch::Sketch s = f.sketch();
+                        s.addLine({0, 0}, {0, 5});
+                        f.setSketch(std::move(s));
+                    }),
+                    change<SketchFeature>("plano", [](SketchFeature& f) {
+                        SketchAttachment a = f.attachment();
+                        a.origin = OriginPlane::XZ;
+                        f.setAttachment(a);
+                    }),
+                    change<SketchFeature>("cara", [](SketchFeature& f) {
+                        SketchAttachment a = f.attachment();
+                        a.origin.reset();
+                        a.face = ref("f1:cara");
+                        f.setAttachment(a);
+                    })}});
+    all.push_back({FeatureKind::Extrude, [] { return std::make_unique<ExtrudeFeature>(); },
+                   {change<ExtrudeFeature>("distancia", [](ExtrudeFeature& f) { f.spec.side1.distance = 3; }),
+                    change<ExtrudeFeature>("ahusado", [](ExtrudeFeature& f) { f.spec.side1.taper = 0.2; }),
+                    change<ExtrudeFeature>("operación", [](ExtrudeFeature& f) { f.operation = Operation::Cut; }),
+                    change<ExtrudeFeature>("dirección", [](ExtrudeFeature& f) { f.spec.direction = geometry::ExtrudeDirection::Symmetric; }),
+                    change<ExtrudeFeature>("perfil", [](ExtrudeFeature& f) { f.profiles.push_back(ProfileRef{7, {1, 2}, false, {}, 0, {}}); }),
+                    change<ExtrudeFeature>("cara", [](ExtrudeFeature& f) { f.face = ref("f1:cara"); })}});
+    all.push_back({FeatureKind::Revolve, [] { return std::make_unique<RevolveFeature>(); },
+                   {change<RevolveFeature>("ángulo", [](RevolveFeature& f) { f.spec.angle1 = 1.0; }),
+                    change<RevolveFeature>("operación", [](RevolveFeature& f) { f.operation = Operation::Join; }),
+                    change<RevolveFeature>("eje", [](RevolveFeature& f) { f.axis.kind = AxisRef::Kind::OriginX; }),
+                    change<RevolveFeature>("arista del eje", [](RevolveFeature& f) { f.axis.edge = ref("f1:arista"); }),
+                    change<RevolveFeature>("perfil", [](RevolveFeature& f) { f.profiles.push_back(ProfileRef{7, {1}, false, {}, 0, {}}); })}});
+    all.push_back({FeatureKind::Fillet, [] { return std::make_unique<FilletFeature>(); },
+                   {change<FilletFeature>("radio", [](FilletFeature& f) { f.size = 2.5; }),
+                    change<FilletFeature>("variable", [](FilletFeature& f) { f.variable = true; }),
+                    change<FilletFeature>("arista", [](FilletFeature& f) { f.edges.push_back(ref("f1:arista")); })}});
+    all.push_back({FeatureKind::Chamfer, [] { return std::make_unique<ChamferFeature>(); },
+                   {change<ChamferFeature>("distancia", [](ChamferFeature& f) { f.size = 2.5; }),
+                    change<ChamferFeature>("estilo", [](ChamferFeature& f) { f.style = geometry::ChamferStyle::TwoDistances; }),
+                    change<ChamferFeature>("arista", [](ChamferFeature& f) { f.edges.push_back(ref("f1:arista")); })}});
+    all.push_back({FeatureKind::Shell, [] { return std::make_unique<ShellFeature>(); },
+                   {change<ShellFeature>("espesor", [](ShellFeature& f) { f.thickness = 2.0; }),
+                    change<ShellFeature>("hacia fuera", [](ShellFeature& f) { f.outward = true; }),
+                    change<ShellFeature>("cara", [](ShellFeature& f) { f.faces.push_back(ref("f1:cara")); })}});
+    all.push_back({FeatureKind::Hole, [] { auto f = std::make_unique<HoleFeature>(); f->onFace = true; return f; },
+                   {change<HoleFeature>("diámetro", [](HoleFeature& f) { f.spec.diameter = 6.0; }),
+                    change<HoleFeature>("pasante", [](HoleFeature& f) { f.spec.throughAll = true; }),
+                    change<HoleFeature>("sketch", [](HoleFeature& f) { f.sketch = 4; }),
+                    change<HoleFeature>("posición", [](HoleFeature& f) { f.x = 3.0; }),
+                    change<HoleFeature>("cara", [](HoleFeature& f) { f.base.origin.reset(); f.base.face = ref("f1:cara"); })}});
+    all.push_back({FeatureKind::Mirror, [] { return std::make_unique<MirrorFeature>(); },
+                   {change<MirrorFeature>("cuerpo", [](MirrorFeature& f) { f.body = "f3"; }),
+                    change<MirrorFeature>("operación", [](MirrorFeature& f) { f.operation = Operation::NewBody; }),
+                    change<MirrorFeature>("otros cuerpos", [](MirrorFeature& f) { f.alsoBodies.push_back("f4"); }),
+                    change<MirrorFeature>("plano", [](MirrorFeature& f) { f.plane.origin = OriginPlane::XZ; })}});
+    all.push_back({FeatureKind::Pattern, [] { auto f = std::make_unique<PatternFeature>(); f->layout = PatternLayout::Path; return f; },
+                   {change<PatternFeature>("separación", [](PatternFeature& f) { f.spacing = 12.0; }),
+                    change<PatternFeature>("disposición", [](PatternFeature& f) { f.layout = PatternLayout::Circular; }),
+                    change<PatternFeature>("cuerpo", [](PatternFeature& f) { f.body = "f3"; }),
+                    change<PatternFeature>("cantidad", [](PatternFeature& f) { f.count = 5; }),
+                    change<PatternFeature>("seguir", [](PatternFeature& f) { f.followPath = true; })}});
+    all.push_back({FeatureKind::ConstructionPlane, [] { return std::make_unique<ConstructionPlaneFeature>(); },
+                   {change<ConstructionPlaneFeature>("desfase", [](ConstructionPlaneFeature& f) { f.offset = 11.0; }),
+                    change<ConstructionPlaneFeature>("eje del giro", [](ConstructionPlaneFeature& f) { f.angleAxis = 1; }),
+                    change<ConstructionPlaneFeature>("base", [](ConstructionPlaneFeature& f) { f.base.origin = OriginPlane::YZ; })}});
+    all.push_back({FeatureKind::ConstructionAxis, [] { return std::make_unique<ConstructionAxisFeature>(); },
+                   {change<ConstructionAxisFeature>("segundo plano", [](ConstructionAxisFeature& f) { f.useSecond = false; }),
+                    change<ConstructionAxisFeature>("primero", [](ConstructionAxisFeature& f) { f.first.origin = OriginPlane::XZ; }),
+                    change<ConstructionAxisFeature>("cara", [](ConstructionAxisFeature& f) { f.second.origin.reset(); f.second.face = ref("f1:cara"); })}});
+    all.push_back({FeatureKind::Gear, [] { return std::make_unique<GearFeature>(); },
+                   {change<GearFeature>("módulo", [](GearFeature& f) { f.spec.module = 3.0; }),
+                    change<GearFeature>("dientes", [](GearFeature& f) { f.spec.teeth = 30; }),
+                    change<GearFeature>("operación", [](GearFeature& f) { f.operation = Operation::Join; }),
+                    change<GearFeature>("posición", [](GearFeature& f) { f.x = 4.0; }),
+                    change<GearFeature>("cara", [](GearFeature& f) { f.base.origin.reset(); f.base.face = ref("f1:cara"); })}});
+    all.push_back({FeatureKind::Thread, [] { return std::make_unique<ThreadFeature>(); },
+                   {change<ThreadFeature>("diámetro", [](ThreadFeature& f) { f.spec.diameter = 10.0; }),
+                    change<ThreadFeature>("a izquierdas", [](ThreadFeature& f) { f.spec.leftHanded = true; }),
+                    change<ThreadFeature>("operación", [](ThreadFeature& f) { f.operation = Operation::Cut; }),
+                    change<ThreadFeature>("cara cilíndrica", [](ThreadFeature& f) { f.onCylinder = true; f.cylinderFace = ref("f1:cara"); })}});
+    all.push_back({FeatureKind::Sweep, [] { return std::make_unique<SweepFeature>(); },
+                   {change<SweepFeature>("escala", [](SweepFeature& f) { f.spec.endScale = 0.5; }),
+                    change<SweepFeature>("seguir", [](SweepFeature& f) { f.spec.followPath = false; }),
+                    change<SweepFeature>("operación", [](SweepFeature& f) { f.operation = Operation::Join; }),
+                    change<SweepFeature>("trayectoria", [](SweepFeature& f) { f.pathSketch = 3; f.path.push_back(2); }),
+                    change<SweepFeature>("perfil", [](SweepFeature& f) { f.profiles.push_back(ProfileRef{7, {1}, false, {}, 0, {}}); })}});
+    all.push_back({FeatureKind::Loft, [] { return std::make_unique<LoftFeature>(); },
+                   {change<LoftFeature>("reglado", [](LoftFeature& f) { f.ruled = true; }),
+                    change<LoftFeature>("operación", [](LoftFeature& f) { f.operation = Operation::Join; }),
+                    change<LoftFeature>("perfil", [](LoftFeature& f) { f.profiles.push_back(ProfileRef{7, {1}, false, {}, 0, {}}); })}});
+    all.push_back({FeatureKind::Move, [] { return std::make_unique<MoveFeature>(); },
+                   {change<MoveFeature>("desplazamiento", [](MoveFeature& f) { f.translation.x = 5.0; }),
+                    change<MoveFeature>("copiar", [](MoveFeature& f) { f.copy = true; }),
+                    change<MoveFeature>("cuerpo", [](MoveFeature& f) { f.body = "f3"; }),
+                    change<MoveFeature>("otros", [](MoveFeature& f) { f.alsoMove.push_back("f4"); }),
+                    change<MoveFeature>("giro", [](MoveFeature& f) { f.rotation.z = 0.5; })}});
+    all.push_back({FeatureKind::Combine, [] { return std::make_unique<CombineFeature>(); },
+                   {change<CombineFeature>("operación", [](CombineFeature& f) { f.operation = Operation::Cut; }),
+                    change<CombineFeature>("conservar", [](CombineFeature& f) { f.keepTools = true; }),
+                    change<CombineFeature>("destino", [](CombineFeature& f) { f.target = "f3"; }),
+                    change<CombineFeature>("herramientas", [](CombineFeature& f) { f.tools.push_back("f4"); })}});
+    all.push_back({FeatureKind::Joint, [] { return std::make_unique<JointFeature>(); },
+                   {change<JointFeature>("separación", [](JointFeature& f) { f.offset = 2.0; }),
+                    change<JointFeature>("tipo", [](JointFeature& f) { f.type = JointType::Revolute; }),
+                    change<JointFeature>("cara fija", [](JointFeature& f) { f.fixedFace = ref("f1:cara"); }),
+                    change<JointFeature>("invertir", [](JointFeature& f) { f.flip = true; }),
+                    change<JointFeature>("límite", [](JointFeature& f) { f.limitAngle = true; })}});
+    all.push_back({FeatureKind::Box, [] { return std::make_unique<BoxFeature>(); },
+                   {change<BoxFeature>("ancho", [](BoxFeature& f) { f.width = 12.0; }),
+                    change<BoxFeature>("centrada", [](BoxFeature& f) { f.centered = true; }),
+                    change<BoxFeature>("operación", [](BoxFeature& f) { f.operation = Operation::Cut; }),
+                    change<BoxFeature>("cara", [](BoxFeature& f) { f.base.origin.reset(); f.base.face = ref("f1:cara"); })}});
+    all.push_back({FeatureKind::Cylinder, [] { return std::make_unique<CylinderFeature>(); },
+                   {change<CylinderFeature>("diámetro", [](CylinderFeature& f) { f.diameter = 12.0; }),
+                    change<CylinderFeature>("simétrico", [](CylinderFeature& f) { f.symmetric = true; }),
+                    change<CylinderFeature>("operación", [](CylinderFeature& f) { f.operation = Operation::Cut; }),
+                    change<CylinderFeature>("cara", [](CylinderFeature& f) { f.base.origin.reset(); f.base.face = ref("f1:cara"); })}});
+    all.push_back({FeatureKind::Split, [] { auto f = std::make_unique<SplitFeature>(); f->byFace = true; return f; },
+                   {change<SplitFeature>("desfase", [](SplitFeature& f) { f.offset = 3.0; }),
+                    change<SplitFeature>("por cara", [](SplitFeature& f) { f.byFace = false; }),
+                    change<SplitFeature>("cuerpo", [](SplitFeature& f) { f.body = "f3"; }),
+                    change<SplitFeature>("cara cortadora", [](SplitFeature& f) { f.toolFace = ref("f1:cara"); })}});
+    all.push_back({FeatureKind::Align, [] { return std::make_unique<AlignFeature>(); },
+                   {change<AlignFeature>("ángulo", [](AlignFeature& f) { f.angle = 0.5; }),
+                    change<AlignFeature>("invertir", [](AlignFeature& f) { f.flip = true; }),
+                    change<AlignFeature>("cara que se mueve", [](AlignFeature& f) { f.moving.ref = ref("f1:cara"); }),
+                    change<AlignFeature>("arista de destino", [](AlignFeature& f) { f.target.edge = true; })}});
+    all.push_back({FeatureKind::MotionLink, [] { return std::make_unique<MotionLinkFeature>(); },
+                   {change<MotionLinkFeature>("posición", [](MotionLinkFeature& f) { f.position = 0.5; }),
+                    change<MotionLinkFeature>("miembro", [](MotionLinkFeature& f) { f.members.push_back({4, 2.0}); })}});
+    all.push_back({FeatureKind::Import, [] {
+                       auto f = std::make_unique<ImportFeature>();
+                       f->brep = std::make_shared<const std::string>("brep-uno");
+                       return f;
+                   },
+                   {change<ImportFeature>("origen", [](ImportFeature& f) { f.source = "otro.step"; }),
+                    change<ImportFeature>("sólido", [](ImportFeature& f) { f.brep = std::make_shared<const std::string>("brep-dos"); })}});
+    return all;
+}
+
+} // namespace
+
+TEST_CASE("La huella de cada tipo de operación cambia con cualquier campo que se guarda", "[accept][m1]")
+{
+    const std::vector<KindCase> all = allKinds();
+    // Ningún tipo se queda sin probar (si se añade uno al enum, esta prueba lo pide).
+    for (int k = 0; k <= int(FeatureKind::MotionLink); ++k) {
+        CAPTURE(k);
+        CHECK(std::ranges::any_of(all, [&](const KindCase& c) { return int(c.kind) == k; }));
+    }
+    for (const KindCase& c : all) {
+        const std::unique_ptr<Feature> base = c.make();
+        REQUIRE(base->kind() == c.kind);
+        base->setId(5);
+        const std::string print = io::featureFingerprint(*base);
+        CHECK(io::featureFingerprint(*base->clone()) == print);  // estable
+        for (const auto& [label, mutate] : c.mutations) {
+            INFO("tipo " << int(c.kind) << ", campo: " << label);
+            const std::unique_ptr<Feature> changed = base->clone();
+            mutate(*changed);
+            CHECK(io::featureFingerprint(*changed) != print);
+        }
+        // Lo que no es de los parámetros también cuenta: id, supresión, expresión.
+        const std::unique_ptr<Feature> other = base->clone();
+        other->setId(6);
+        CHECK(io::featureFingerprint(*other) != print);
+        const std::unique_ptr<Feature> suppressed = base->clone();
+        suppressed->setSuppressed(true);
+        CHECK(io::featureFingerprint(*suppressed) != print);
+        const std::unique_ptr<Feature> bound = base->clone();
+        bound->expressions["x"] = "a+1";
+        CHECK(io::featureFingerprint(*bound) != print);
+    }
 }

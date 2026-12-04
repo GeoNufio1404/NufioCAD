@@ -36,18 +36,16 @@ struct BodyInfo {
 // El documento solo lo usa si TODO coincide: la revisión sobre la que se calculó (nada cambió desde entonces, ni un
 // cálculo en segundo plano que terminara), el lugar, y la huella exacta de la operación; si algo difiere, recalcula como
 // siempre. Se instala una copia: lo que queda en el documento no comparte estado mutable con quien lo calculó.
+// Las huellas son texto opaco que calcula quien llama (la operación serializada entera, io::featureFingerprint: el
+// documento no puede depender de io): la de la operación previsualizada y la de la que se acepta.
 struct Precomputed {
     std::uint64_t revision = 0;  // Document::revision() cuando empezó a calcularse
     std::size_t index = 0;       // la posición del historial donde se calculó
-    std::string fingerprint;     // fingerprint() de la operación calculada
+    std::string fingerprint;     // huella de la operación previsualizada
+    std::string acceptedFingerprint;  // huella de la operación que se acepta (la pone quien acepta, al entregarlo)
     ModelState state;            // el modelo tras la operación
     FeatureStatus status;
 };
-// Huella de una operación: su tipo, id, supresión, expresiones, origen, dependencias y todos sus campos numéricos
-// (exactos, bit a bit). Dos operaciones con la misma huella dan el mismo resultado sobre el mismo modelo, salvo en los
-// campos no numéricos (referencias a caras, listas de perfiles, opciones): de esos no puede responder una función
-// genérica, y quien ofrece el resultado debe garantizar que no cambiaron (ver FeatureTool).
-std::string fingerprint(const Feature& feature);
 // Cuántas operaciones se han calculado en este proceso (vistas previas y recálculos): gancho para las pruebas.
 std::uint64_t computationCount() noexcept;
 

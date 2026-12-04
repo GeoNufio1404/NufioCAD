@@ -5,6 +5,7 @@
 #include "Units.hpp"
 
 #include <nuf/geometry/Modeling.hpp>
+#include <nuf/io/DocumentFile.hpp>
 #include <nuf/render/Viewport.hpp>
 
 #include <QApplication>
@@ -559,7 +560,7 @@ void FeatureTool::updatePreview()
             if (panel_ && !updating_) {
                 if (settled && serial == previewSerial_ && revision == document_.revision() && !document_.computing()
                     && calculation->result.status.health != document::Health::Error) {
-                    precomputed_ = document::Precomputed{revision, index_, document::fingerprint(*calculation->feature),
+                    precomputed_ = document::Precomputed{revision, index_, io::featureFingerprint(*calculation->feature), {},
                                                          calculation->result.state, calculation->result.status};
                 }
                 showPreview(*calculation->feature, calculation->result, calculation->tool);

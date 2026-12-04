@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <bit>
 #include <cctype>
 #include <set>
 #include <stdexcept>
@@ -116,48 +115,11 @@ std::pair<ModelState, FeatureStatus> computeOn(const ModelState& before, const F
     }
 }
 
-void appendField(std::string& out, const std::string& text)
-{
-    out += std::to_string(text.size());
-    out += ':';
-    out += text;
-    out += ';';
-}
-
 } // namespace
 
 std::uint64_t computationCount() noexcept
 {
     return g_computations.load(std::memory_order_relaxed);
-}
-
-std::string fingerprint(const Feature& feature)
-{
-    std::string out;
-    appendField(out, std::to_string(int(feature.kind())));
-    appendField(out, std::to_string(feature.id()));
-    appendField(out, feature.suppressed() ? "s" : "a");
-    for (const auto& [key, text] : feature.expressions) {
-        appendField(out, key);
-        appendField(out, text);
-    }
-    appendField(out, "|origen");
-    appendField(out, feature.origin.generator);
-    appendField(out, feature.origin.suffix);
-    appendField(out, feature.origin.values);
-    appendField(out, std::to_string(feature.origin.lead));
-    appendField(out, "|dependencias");
-    for (const FeatureId dep : feature.dependencies()) {
-        appendField(out, std::to_string(dep));
-    }
-    appendField(out, "|numeros");
-    // numericFields() no es const (sus get/set apuntan a la operación): se mide sobre una copia.
-    const std::unique_ptr<Feature> copy = feature.clone();
-    for (const Feature::NumericField& field : copy->numericFields()) {
-        appendField(out, field.key);
-        appendField(out, std::to_string(std::bit_cast<std::uint64_t>(field.get())));
-    }
-    return out;
 }
 
 // --- ModelState y referencias --------------------------------------------
@@ -295,7 +257,10 @@ std::optional<Document::Reused> Document::claim(std::optional<Precomputed>& prec
     // Todo o nada: si algo difiere en lo más mínimo, se recalcula como siempre (aceptar en silencio un resultado
     // equivocado es peor que tardar). Nunca se reutiliza lo de otro momento: la revisión sube con cualquier cambio.
     if (!precomputed || job_ != nullptr || dirty_ || precomputed->revision != revision_ || precomputed->index != index
-        || feature.suppressed() || precomputed->fingerprint != fingerprint(feature)) {
+        || feature.suppressed() || precomputed->fingerprint.empty() || precomputed->fingerprint != precomputed->acceptedFingerprint
+        // Un aviso o mensaje puede nombrar la operación (la vista previa la calcula sin nombre): se recalcula para que el
+        // texto sea el de siempre.
+        || !precomputed->status.message.empty()) {
         return std::nullopt;
     }
     // Lo que se instala es una copia: quien lo calculó (la herramienta) no comparte estado con el documento.

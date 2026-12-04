@@ -358,7 +358,8 @@ TEST_CASE("Consistencia: un resultado precalculado que ya no vale no se instala;
     auto next = cylinder(4.0, 30.0);
     next->setId(id);
     document::Preview p = document::preview(stale, *next, stale.marker());
-    document::Precomputed old{stale.revision(), stale.marker(), document::fingerprint(*next), std::move(p.state), std::move(p.status)};
+    const std::string print = io::featureFingerprint(*next);
+    document::Precomputed old{stale.revision(), stale.marker(), print, print, std::move(p.state), std::move(p.status)};
 
     // Entre la vista previa y aceptar cambia lo de debajo (el cilindro pasa de 10 a 20 de diámetro).
     auto wider = cylinder(20.0);

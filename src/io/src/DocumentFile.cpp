@@ -1296,6 +1296,17 @@ struct SavePlan::Impl {
     int schemaVersion = 1;
 };
 
+std::string featureFingerprint(const Feature& feature)
+{
+    const FeatureRow row = rowOf(feature);
+    std::string print = std::to_string(row.id) + '|' + row.type + '|' + (row.suppressed ? "s" : "a") + '|' + row.params;
+    // El sólido de una importación no va en los parámetros (se guarda aparte): se añade su contenido.
+    if (const auto* imported = dynamic_cast<const ImportFeature*>(&feature); imported != nullptr && imported->brep) {
+        print += '|' + std::to_string(imported->brep->size()) + ':' + std::to_string(std::hash<std::string>{}(*imported->brep));
+    }
+    return print;
+}
+
 SavePlan prepareSave(const Document& document, const ViewState& view, const std::string& thumbnailPng)
 {
     auto plan = std::make_shared<SavePlan::Impl>();

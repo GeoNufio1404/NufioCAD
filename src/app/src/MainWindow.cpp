@@ -33,6 +33,7 @@
 #include <nuf/sketch/Annotations.hpp>
 #include <nuf/geometry/Measure.hpp>
 #include <nuf/io/NufFile.hpp>
+#include <nuf/io/DocumentFile.hpp>
 #include <nuf/render/Viewport.hpp>
 
 #include <QAction>
@@ -1033,10 +1034,14 @@ void MainWindow::finishTool(bool accepted)
     if (recipe) {
         commands_.push(std::move(recipe));
     } else if (feature) {
+        // La huella de lo que se acepta (la operación serializada entera): el documento solo instala lo previsualizado si es la misma.
+        feature->setId(editing ? *editing : id);
+        if (precomputed) {
+            precomputed->acceptedFingerprint = io::featureFingerprint(*feature);
+        }
         if (editing) {
             commands_.push(std::make_unique<commands::EditFeature>(*editing, std::move(feature), std::string{}, std::move(precomputed)));
         } else {
-            feature->setId(id);
             commands_.push(std::make_unique<commands::AddFeature>(std::move(feature), std::nullopt, std::move(precomputed)));
         }
     }
