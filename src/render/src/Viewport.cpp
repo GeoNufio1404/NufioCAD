@@ -380,6 +380,17 @@ void Viewport::setGizmoAxes(int mask)
     }
 }
 
+std::optional<QPointF> Viewport::worldToPixel(const sketch::Vec3& point) const
+{
+    if (impl_->view.IsNull() || impl_->view->Window().IsNull()) {
+        return std::nullopt;
+    }
+    int px = 0, py = 0;
+    impl_->view->Convert(point.x, point.y, point.z, px, py);
+    const qreal ratio = devicePixelRatioF();
+    return QPointF(px / ratio, py / ratio);
+}
+
 void Viewport::hideGizmo()
 {
     impl_->hideGizmo();
@@ -1003,6 +1014,9 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
     const qreal ratio = devicePixelRatioF();
     const Vec2i point(int(event->position().x() * ratio), int(event->position().y() * ratio));
     if (impl_->gizmoActive >= 0) {
+        if (event->modifiers() & Qt::AltModifier) {
+            impl_->dragUsedAlt = true;  // Alt desactiva el ajuste a otros cuerpos: al soltarlo no debe abrirse el menú de Windows
+        }
         if (const auto amount = impl_->gizmoDragAmount(point)) {
             // El ratón manda eventos más deprisa de lo que se dibuja: se agrupan (a unos 40 por segundo) y vale el último.
             impl_->gizmoPending = *amount;

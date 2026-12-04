@@ -10,6 +10,15 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 4 dic. 2026 — MD2: gizmo de tamaño constante y ajuste del movimiento a otros cuerpos
+En `feature/md2-gizmo` (sin fusionar).
+- **Gizmo de tamaño constante:** las flechas y los anillos se dibujan una sola vez en unidades de píxel con `Graphic3d_TMF_ZoomPers` (punto fijo = su centro), así que miden lo mismo en pantalla a cualquier zoom y ya no desaparecen ni se rehacen (antes: se quitaban al cambiar el zoom y volvían a los 900 ms). Mover el gizmo es mover el punto fijo (`Viewport::Impl::placeGizmoShape`). Se quitan el temporizador y el estado de «rehacer por zoom» (`ViewportHandles.cpp`, `ViewportImpl.hpp`). Nuevo `Viewport::worldToPixel` (proyección de un punto del modelo, para las pruebas).
+- **Ajuste a otros cuerpos (U8):** al arrastrar una flecha de Mover, las caras extremas del cuerpo (en el eje, con `Shape::tightBounds`) se pegan a las caras planas perpendiculares de otros cuerpos y a su caja (mínimo, centro, máximo) si quedan a menos de 8 px; con «softblock» (se despega a los 18 px) y la barra de estado dice a qué se pegó. `Alt` lo desactiva; `Ctrl` (rejilla) manda sobre él. Los candidatos se reúnen una vez al agarrar la flecha (`MoveTool::collectSnapTargets`). Sin ajuste si el cuerpo tiene giros. Soltar `Alt` tras un arrastre del gizmo ya no abre el menú de Windows.
+- **Archivos:** `src/render/src/ViewportHandles.cpp`, `ViewportImpl.hpp`, `Viewport.cpp`, `include/nuf/render/Viewport.hpp`, `src/app/src/FeatureToolsMore.cpp` y `FeatureTools.hpp` (solo `MoveTool`), nuevo `InterfaceCheck_md2.cpp` (2 pasos de interfaz).
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`.
+
+---
+
 ## Engranajes: corrección de perfil en Interno y Cremallera, helicoidal más rápido (4 dic. 2026, rama `feature/md1-engranajes`)
 
 - **Corrección de perfil automática (E3/E7):** con pocos dientes (menos de 17 a 20°) el piñón de **Engranaje interno** y la rueda de **Cremallera** llevan la corrección recomendada (`recommendedProfileShift`, punta de al menos 0,4 módulos de ancho). En el interno la corona lleva la **misma** x (su hueco se ensancha lo que engruesa el diente del piñón; en un par exterior serían opuestas), así los ejes siguen a `m·(z corona − z piñón)/2`; en la cremallera la barra se aleja `x·m` de la rueda. `GearSpec::profileShift` ahora vale también para la corona (antes se rechazaba). Aviso nuevo con `minimumInternalTeethDifference` (8 dientes de diferencia, 9 con un piñón de 10 u 11 dientes, 12 con uno de 9, 16 con uno de 8; con menos de 8 dientes avisa siempre que el piñón se pisa: hallazgo de la revisión, medido con 48 fases por paso) en el resumen del generador y en el panel del Engranaje (corona y piñón cercanos). Archivos: `Modeling.cpp/.hpp` (gearSolid, `minimumInternalTeethDifference`), `Generators.cpp` (`InternalGear`, `RackAndPinion`), `FeatureToolsConstruct.cpp` (`GearTool`). Volver atrás: revertir la rama.

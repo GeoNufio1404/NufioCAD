@@ -199,6 +199,9 @@ public:
     // Colocar un cuerpo nuevo solo usa X e Y.
     void setGizmoAxes(int mask);
     void hideGizmo();
+    // Dónde cae en la ventana (píxeles lógicos del widget) un punto del modelo con la vista de ahora; nada si no se puede.
+    // Lo usan las pruebas del gizmo para comprobar su tamaño en pantalla.
+    std::optional<QPointF> worldToPixel(const sketch::Vec3& point) const;
     // Deja solo la flecha o el anillo «axis» (0 = X, 1 = Y, 2 = Z) y quita los otros dos, para ver el efecto sin
     // estorbos mientras se arrastra uno; con -1 vuelven todos.
     void isolateGizmo(int axis);

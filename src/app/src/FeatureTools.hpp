@@ -714,6 +714,17 @@ private:
     void moveGhost(const std::array<double, 3>& position, const std::array<double, 3>& turns);
     std::array<double, 3> positionValues() const;
     std::array<double, 3> turnValues() const;  // grados
+    // Ajuste a otros cuerpos (U8): al agarrar una flecha se reúnen una vez las caras planas perpendiculares al eje (y la caja:
+    // mínimo, centro y máximo) de los demás cuerpos; en cada paso del arrastre se busca la más cercana a las caras extremas
+    // del que se mueve. Con Ctrl manda la rejilla y con Alt no se ajusta.
+    struct SnapTarget {
+        double at = 0.0;  // coordenada en el eje del arrastre
+        QString what;     // «la cara de arriba de «Cuerpo 2»»
+    };
+    void collectSnapTargets(int axis);
+    // El desplazamiento ajustado (con su descripción) si alguna cara extrema queda a menos de la tolerancia de un objetivo.
+    std::optional<std::pair<double, QString>> snapAmount(double amount);
+    Qt::KeyboardModifiers modifiers() const;
 
     std::string body_;
     std::vector<std::string> alsoMove_;         // los que se mueven y giran junto con «body_»
@@ -736,8 +747,21 @@ private:
     bool dragging_ = false;
     // «Softblock»: la marca a la que está pegado el giro (se queda en ella hasta que el cursor se aleja claramente).
     std::optional<double> heldMark_;
+    std::vector<SnapTarget> snapTargets_;
+    std::array<double, 2> movingFaces_{};        // las caras extremas (mínimo y máximo) de lo que se mueve, en el eje
+    double snapTolerance_ = 0.0;                 // a cuántos mm se pega (8 px) …
+    double snapHold_ = 0.0;                      // … y a cuántos se despega (el «softblock»)
+    std::optional<std::pair<double, QString>> heldSnap_;
+    bool snapBlockedByTurns_ = false;            // el cuerpo ya está girado: sin ajuste (y la barra lo dice)
+    // El valor exacto de cada posición cuando viene de un ajuste (o de una operación guardada): los cuadros solo guardan
+    // 2 decimales. Vale mientras el cuadro siga mostrando ese valor redondeado; si el usuario lo edita, manda el cuadro.
+    std::array<std::optional<double>, 3> exact_{};
+    double positionValue(std::size_t axis) const;
     std::array<double, 3> dragPosition_{};
     std::array<double, 3> dragTurns_{};
+    // Las teclas de ahora; la prueba de interfaz las fija aquí (el sistema no deja simular Alt o Ctrl).
+    std::optional<Qt::KeyboardModifiers> modifiersForTest_;
+    friend struct InterfaceCheckSteps;  // los pasos extra (InterfaceCheck_md2.cpp)
 };
 
 // Combinar cuerpos: destino, herramientas (casillas) y operación.

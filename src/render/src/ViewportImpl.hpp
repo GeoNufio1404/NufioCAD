@@ -205,7 +205,6 @@ public:
     int gizmoMask = 7;  // los ejes que se dibujan (bit k = eje k)
     bool gizmoBuilt() const { return !gizmoShapes[0].IsNull() || !gizmoShapes[1].IsNull() || !gizmoShapes[2].IsNull(); }
     gp_Pnt gizmoOrigin;
-    double gizmoBuiltSize = 0.0;
     // Arrastrar piezas (Fase 21)
     bool bodyDragEnabled = true;  // siempre activo, como en Fusion (sin herramienta abierta)
     std::function<bool(const std::string&)> bodyDragFilter;
@@ -240,19 +239,20 @@ public:
     gp_Pnt gizmoDragOrigin;  // dónde estaba el centro al agarrar (el arrastre se mide desde ahí)
     double gizmoGrab = 0.0;  // mover: parámetro sobre el eje al agarrar; girar: ángulo anterior
     double gizmoTotal = 0.0;
-    bool gizmoHiddenForZoom = false;
-    double gizmoLastPixel = 0.0;
-    QTimer* gizmoSettle = nullptr;
     Handle(AIS_Shape) ghost;
 
     void clearGizmoShapes();
 
     void hideGizmo();
 
-    // Las flechas y los anillos guardan su tamaño en pantalla, pero rehacerlos a cada cuadro de un zoom (decenas de
-    // sólidos) deja la vista a 1 imagen por segundo: al cambiar el zoom se quitan y se vuelven a dibujar cuando la
-    // vista lleva un momento quieta.
-    void updateGizmoForZoom();
+    // Tamaño del gizmo en píxeles de pantalla: se dibuja en esas unidades y «Graphic3d_TMF_ZoomPers» lo escala a cada
+    // cuadro para que mida lo mismo a cualquier zoom, sin rehacerlo.
+    static constexpr double kGizmoPixels = 90.0;
+    // Pone una forma del gizmo con su centro en «at».
+    void placeGizmoShape(const Handle(AIS_Shape)& shape, const gp_Pnt& at);
+    // Ya no hace falta rehacer el gizmo al cambiar el zoom: queda vacío solo porque handleViewRedraw (ViewportScene.cpp, fuera
+    // del encargo de MD2) todavía lo llama; quitar esa llamada y esta línea.
+    void updateGizmoForZoom() {}
 
     void showGizmo(Viewport::GizmoKind kind, const sketch::Vec3& origin);
 
