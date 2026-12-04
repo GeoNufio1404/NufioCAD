@@ -10,6 +10,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 4 dic. 2026 — MD4: navegador incremental y vista previa sin destello
+En `feature/md4-dibujo` (sin fusionar).
+- **Navegador incremental (M8):** `NavigatorWidget::refresh` ya no vacía el árbol: arma el árbol que se quiere (`buildNavigatorModel`), lo compara con el que hay (`navdiff::planChildren`, función pura sin Qt) y solo da de alta, de baja, actualiza o mueve lo que cambió. Se conserva lo desplegado, lo elegido, el desplazamiento y los objetos de los elementos que no cambiaron. Medido con 215 operaciones (Qt offscreen, `refresh` + diseño): antes 4,1–4,4 ms de media por refresco, ahora 2,4 ms; la comparación sola cuesta ~0,35 ms.
+- **`activateBody` fuera del hilo de la interfaz (investigado, sin cambio):** preparar la selección de caras y aristas de un engranaje de 80 dientes cuesta 2–3 ms (+6 ms de BVH) y la de una rosca M20×60 1 ms (+24 ms de BVH), contra 120–400 ms del mallado, que ya va en segundo plano. `SelectMgr`/`AIS` no son seguros entre hilos, así que no compensa moverlo.
+- **Sin destello (C):** `showToolPreview` quitaba la vista previa anterior antes de que la malla de la nueva estuviera lista: con un sólido pesado la pieza desaparecía unos cuadros en cada paso de un arrastre. Ahora la anterior se ve hasta que la nueva está lista y se cambia en la misma llamada (`showPendingTool`). Los cuerpos del modelo (`showBodies`) ya cambiaban de golpe.
+- **Archivos:** nuevo `src/app/src/NavigatorDiff.hpp`, `ModelPanels.cpp`/`.hpp` (solo `NavigatorWidget`), `src/render/src/ViewportBodies.cpp` y `ViewportImpl.hpp` (vista previa de herramientas), nuevo `InterfaceCheck_md4.cpp` (3 pasos), `tests/test_navigator_diff.cpp`.
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`.
+
 ## 4 dic. 2026 — MD8: los generadores crean sus piezas en un sitio libre
 En `feature/md8-sitio-libre` (sin fusionar).
 - **Qué cambia:** si el diseño ya tiene cuerpos y lo que va a generar pisaría su huella en planta (XY), el generador lo corre a la derecha de lo que hay (+X) con un margen de 10 mm o el 10 % del tamaño de lo generado, el mayor; si alguna operación no se puede correr en X (un engranaje sobre un plano lateral, como la corona cónica), lo corre hacia +Y. Así el hueco de una caja ya no agujerea una pieza del usuario. Con el diseño vacío, o sin pisarse, todo queda exactamente como antes (misma receta y mismas respuestas guardadas).
