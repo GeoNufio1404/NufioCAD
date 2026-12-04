@@ -37,6 +37,7 @@ add_executable(nuf_tests
     test_svg.cpp
     test_assembly.cpp
     test_generators_audit.cpp
+    test_generator_placement.cpp
     test_acid.cpp
     test_profile_ref.cpp)
 

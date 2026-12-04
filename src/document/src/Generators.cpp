@@ -187,7 +187,7 @@ public:
                 {"canal_pared", wallThick}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto v = [&](const char* key) { return values.at(key); };
         const bool round = v("forma") >= 0.5;
@@ -572,7 +572,7 @@ public:
              }, [hinged](const GeneratorValues& v) { return hinged(v) ? answer(v, "clip_chaflan") : -answer(v, "clip_chaflan"); })}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const bool screws = values.at("cierre") >= 0.5;
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
@@ -1126,7 +1126,7 @@ public:
                 {"anilla", ring}, {"agujero", hole}, {"altura_texto", textHeight}, {"interlinea_pct", spacing}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto v = [&](const char* key) { return values.at(key); };
         const bool keychain = v("tipo") >= 0.5;
@@ -1530,7 +1530,7 @@ public:
         return {{"presion", pressure}, {"helice", helix}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), z1 = p("dientes_1"), z2 = p("dientes_2"), presion = p("presion"),
@@ -1690,7 +1690,7 @@ public:
         return all;
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), zc = p("dientes_corona"), zp = p("dientes_pinon"), presion = p("presion"),
@@ -1824,7 +1824,7 @@ public:
         return all;
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), zs = p("dientes_sol"), zp = p("dientes_planeta"), zr = p("dientes_corona"),
@@ -2090,7 +2090,7 @@ public:
         return all;
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), z = p("dientes_rueda"), n = p("dientes_cremallera"), presion = p("presion"),
@@ -2236,7 +2236,7 @@ public:
                 {"agujero_rueda", centeredArrow(0)}, {"diam_tornillo", screw}, {"largo_tornillo", {1, 'x', false}}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), n = p("entradas"), z = p("dientes_rueda"), diam = p("diam_tornillo"),
@@ -2359,7 +2359,7 @@ public:
                 {"ancho_cara", face}};
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const auto p = [&](const char* name) { return std::string(name) + suffix; };
         const std::string modulo = p("modulo"), z1 = p("dientes_1"), z2 = p("dientes_2"), presion = p("presion"),
@@ -2405,6 +2405,38 @@ public:
 };
 
 } // namespace
+
+namespace {
+
+constexpr const char* kOccupiedKeys[4] = {"colocar_x0", "colocar_y0", "colocar_x1", "colocar_y1"};
+
+} // namespace
+
+void setOccupied(GeneratorValues& values, const std::vector<Body>& bodies)
+{
+    (void)values;
+    (void)bodies;
+}
+
+void copyOccupied(GeneratorValues& values, const GeneratorValues& from)
+{
+    (void)values;
+    (void)from;
+}
+
+bool placeClear(Recipe& recipe, const GeneratorValues& values)
+{
+    (void)recipe;
+    (void)values;
+    return false;
+}
+
+Recipe Generator::make(const GeneratorValues& values, const std::string& suffix) const
+{
+    Recipe recipe = build(values, suffix);
+    placeClear(recipe, values);
+    return recipe;
+}
 
 GeneratorValues Generator::defaults() const
 {
@@ -2662,7 +2694,7 @@ public:
         }
     }
 
-    Recipe make(const GeneratorValues& values, const std::string& suffix) const override
+    Recipe build(const GeneratorValues& values, const std::string& suffix) const override
     {
         const bool round = values.at("forma") < 0.5;
         const bool bayonet = round && values.at("cierre") >= 0.5;
