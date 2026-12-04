@@ -244,3 +244,36 @@ TEST_CASE("Memoria al exportar una malla grande", "[.memory]")
     REQUIRE(triangles > 0);
 }
 #endif
+
+TEST_CASE("Unir y cortar con una rosca: tiempo en Release (R1)", "[.][perf]")
+{
+    // Casilla R1 de la hoja de ruta: en Debug costaba ~2 s. Se mide crear la rosca y unirla o restarla a un bloque que la rodea.
+    const auto ms = [](Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); };
+    struct Case {
+        double diameter, pitch, length;
+    };
+    for (const Case c : {Case{8.0, 1.25, 10.0}, Case{8.0, 1.25, 30.0}, Case{20.0, 2.5, 60.0}}) {
+        const double side = c.diameter * 2.5;
+        const auto base = sketch::Plane::fromPointAndNormal({0, 0, 0}, {0, 0, 1});
+        const geometry::Shape block = geometry::box("b", base, side, side, c.length - 2.0, true, 0.0);
+        geometry::ThreadSpec spec;
+        spec.diameter = c.diameter;
+        spec.pitch = c.pitch;
+        spec.length = c.length;
+        auto plane = sketch::Plane::fromPointAndNormal({0, 0, -1}, {0, 0, 1});
+        plane.origin = {0, 0, -1};
+        auto start = Clock::now();
+        const geometry::Shape rod = geometry::thread("t", plane, spec);
+        const double make = ms(start);
+        start = Clock::now();
+        const geometry::Shape cut = geometry::boolean(geometry::BooleanOp::Cut, block, rod);
+        const double cutMs = ms(start);
+        start = Clock::now();
+        const geometry::Shape fused = geometry::boolean(geometry::BooleanOp::Fuse, block, rod);
+        const double fuseMs = ms(start);
+        std::printf("Rosca M%g x %g (paso %g): crear %.0f ms, cortar %.0f ms, unir %.0f ms\n", c.diameter, c.length, c.pitch, make, cutMs,
+                    fuseMs);
+        REQUIRE(cut.solidCount() == 1);
+        REQUIRE(fused.solidCount() == 1);
+    }
+}

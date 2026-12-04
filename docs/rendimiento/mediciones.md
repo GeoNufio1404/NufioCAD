@@ -209,3 +209,16 @@ mientras corre la operación.
 
 Cada triángulo ocupaba 72 bytes en un vector (tres puntos de tres `double`); ya no se guardan. Lo que queda es la malla de
 OpenCASCADE de la forma, que se necesita para recorrerla. El tiempo no cambia (el OBJ varía entre ejecuciones por el disco).
+
+## Unir y cortar con una rosca en Release (R1, 4 dic. 2026)
+
+Prueba oculta `Unir y cortar con una rosca: tiempo en Release (R1)` (`tests/test_perf.cpp`, `[.][perf]`), en Release, con un bloque que rodea
+la rosca y la deja asomar 1 mm por cada lado:
+
+| Rosca | Crear | Cortar | Unir |
+|---|---|---|---|
+| M8 × 10 (paso 1,25) | 122 ms (incluye el arranque) | 576 ms | 225 ms |
+| M8 × 30 (paso 1,25) | 66 ms | 308 ms | 288 ms |
+| M20 × 60 (paso 2,5) | 44 ms | 367 ms | 325 ms |
+
+En Debug costaba ~2 s; en Release queda entre 0,2 y 0,6 s y se calcula en segundo plano con Cancelar. **No hace falta la rosca de 4 caras.**
