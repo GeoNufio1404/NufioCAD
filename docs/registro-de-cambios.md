@@ -10,6 +10,13 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Engranajes: corrección de perfil en Interno y Cremallera, helicoidal más rápido (4 dic. 2026, rama `feature/md1-engranajes`)
+
+- **Corrección de perfil automática (E3/E7):** con pocos dientes (menos de 17 a 20°) el piñón de **Engranaje interno** y la rueda de **Cremallera** llevan la corrección recomendada (`recommendedProfileShift`, punta de al menos 0,4 módulos de ancho). En el interno la corona lleva la **misma** x (su hueco se ensancha lo que engruesa el diente del piñón; en un par exterior serían opuestas), así los ejes siguen a `m·(z corona − z piñón)/2`; en la cremallera la barra se aleja `x·m` de la rueda. `GearSpec::profileShift` ahora vale también para la corona (antes se rechazaba). Aviso nuevo con `minimumInternalTeethDifference` (8 dientes de diferencia, 9 con un piñón de 10 u 11 dientes) en el resumen del generador y en el panel del Engranaje (corona y piñón cercanos). Archivos: `Modeling.cpp/.hpp` (gearSolid, `minimumInternalTeethDifference`), `Generators.cpp` (`InternalGear`, `RackAndPinion`), `FeatureToolsConstruct.cpp` (`GearTool`). Volver atrás: revertir la rama.
+- **Engranaje helicoidal más rápido (E8):** `gearSolid` hace el loft de UN diente (tramo abierto del contorno) y repite sus caras giradas, en vez de un loft del contorno entero: 35 a 49 % menos de tiempo (20 dientes 220 → 119 ms, 40 dientes 482 → 248 ms, 80 dientes 755 → 493 ms) con el mismo volumen, las mismas caras y los mismos nombres.
+
+---
+
 ## Versión 0.2.3: mejoras pequeñas y arreglos de la prueba manual (3 dic. 2026)
 
 Resumen para quien la instala (las notas completas están en la Release de GitHub):

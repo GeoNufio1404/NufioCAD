@@ -629,6 +629,7 @@ TEST_CASE("La cremallera con una rueda de pocos dientes la corrige y aleja la ba
 #include <chrono>
 #include <cstdio>
 #include <set>
+#include <vector>
 
 namespace {
 
@@ -652,6 +653,57 @@ geometry::GearSpec helical(int teeth)
 
 } // namespace
 
+// Los nombres que deben llevar las caras de un engranaje exterior helicoidal (dientes y tapas), con el mismo esquema que los rectos.
+std::set<std::string> expectedHelicalNames(const geometry::GearSpec& spec, bool herringbone)
+{
+    const double rp = spec.module * spec.teeth / 2.0;
+    const bool radial = rp * std::cos(spec.pressureAngle) > rp - 1.25 * spec.module + 1e-9;
+    std::set<std::string> names{"g:inicio", "g:fin"};
+    if (spec.bore > 0.0) {
+        names.insert("g:lado:agujero");
+    }
+    std::vector<std::string> parts{"flanco_d", "cabeza", "flanco_i", "raiz"};
+    if (radial) {
+        parts.insert(parts.begin(), "rad_d");
+        parts.insert(parts.begin() + 4, "rad_i");
+    }
+    for (int tooth = 1; tooth <= spec.teeth; ++tooth) {
+        for (const std::string& part : parts) {
+            names.insert("g:lado:d" + std::to_string(tooth) + ":" + part);
+            if (herringbone) {
+                names.insert("g:lado:d" + std::to_string(tooth) + ":" + part + ":m2");
+            }
+        }
+    }
+    return names;
+}
+
+TEST_CASE("El engranaje helicoidal hecho con un solo diente repetido es válido, con el mismo volumen y los mismos nombres de cara", "[gear][perf]")
+{
+    // Volúmenes que daba el engranaje helicoidal cuando se hacía el loft del contorno entero (módulo 2, ancho 10, agujero 5, hélice 20°).
+    struct Known {
+        int teeth;
+        double volume;
+    };
+    for (const Known known : {Known{20, 12064.690089}, Known{40, 49632.556774}, Known{80, 200144.167644}}) {
+        INFO("dientes " << known.teeth);
+        const geometry::GearSpec spec = helical(known.teeth);
+        const geometry::Shape shape = geometry::gear("g", xy(), spec);
+        REQUIRE(shape.isValid());
+        CHECK(shape.volume() == Catch::Approx(known.volume).epsilon(0.005));
+        CHECK(faceNameSet(shape) == expectedHelicalNames(spec, false));
+        CHECK(shape.faceCount() == int(expectedHelicalNames(spec, false).size()));  // ninguna cara sin nombre ni repetida
+    }
+    // Espina de pescado: dos mitades, las de la segunda con «:m2».
+    geometry::GearSpec fish = helical(24);
+    fish.herringbone = true;
+    const geometry::Shape shape = geometry::gear("g", xy(), fish);
+    REQUIRE(shape.isValid());
+    CHECK(faceNameSet(shape) == expectedHelicalNames(fish, true));
+    // Con la misma hélice, el volumen de la espina es el del helicoidal de una pieza.
+    CHECK(shape.volume() == Catch::Approx(geometry::gear("g", xy(), helical(24)).volume()).epsilon(0.005));
+}
+
 // Medida (no se corre sola): «nuf_tests "[.medir-helicoidal]"». Imprime el mejor de 3 tiempos, el volumen y el número de caras.
 TEST_CASE("Medida del tiempo del engranaje helicoidal", "[.medir-helicoidal]")
 {
@@ -669,6 +721,49 @@ TEST_CASE("Medida del tiempo del engranaje helicoidal", "[.medir-helicoidal]")
         }
         std::printf("MEDIDA dientes=%d tiempo=%.0f ms volumen=%.6f caras=%d nombres=%zu\n", teeth, best, last.volume(), last.faceCount(),
                     faceNameSet(last).size());
+    }
+}
+
+TEST_CASE("La diferencia mínima de dientes del engranaje interno separa los pares que se pisan de los que engranan", "[gear][shift]")
+{
+    CHECK(geometry::minimumInternalTeethDifference(24) == 8);
+    CHECK(geometry::minimumInternalTeethDifference(17) == 8);
+    CHECK(geometry::minimumInternalTeethDifference(12) == 8);
+    CHECK(geometry::minimumInternalTeethDifference(10) == 9);
+    for (int z = 6; z < 40; ++z) {
+        CHECK(geometry::minimumInternalTeethDifference(z) >= geometry::minimumInternalTeethDifference(z + 1));
+    }
+    // Con los sólidos reales (módulo 2, 20°, corrección recomendada en piñón y corona, ejes casi a la distancia nominal):
+    // en la diferencia mínima no se pisan y con tres dientes menos sí.
+    for (const int pinionTeeth : {10, 12, 17}) {
+        INFO("piñón de " << pinionTeeth << " dientes");
+        const int needed = geometry::minimumInternalTeethDifference(pinionTeeth);
+        // La regla pide 8 con margen: lo que de verdad se pisa empieza 2 o 3 dientes por debajo (6 con 17 dientes, 8 con 12).
+        for (const int delta : {needed, needed - 3}) {
+            geometry::GearSpec pinionSpec;
+            pinionSpec.module = 2.0;
+            pinionSpec.teeth = pinionTeeth;
+            pinionSpec.thickness = 4.0;
+            pinionSpec.profileShift = geometry::recommendedProfileShift(pinionTeeth, pinionSpec.pressureAngle);
+            geometry::GearSpec ringSpec = pinionSpec;
+            ringSpec.type = geometry::GearType::Internal;
+            ringSpec.teeth = pinionTeeth + delta;
+            ringSpec.rim = 4.0;
+            const geometry::Shape pinion = geometry::gear("p", xy(), pinionSpec);
+            const geometry::Shape ring = geometry::gear("r", xy(), ringSpec);
+            double worst = 0.0;
+            for (int k = 0; k < 8; ++k) {
+                const double phi = k / 8.0 * 2.0 * kPiMd1 / pinionTeeth;
+                worst = std::max(worst, sharedVolume(turnedAround(ring, 0.0, 0.0, phi * pinionTeeth / ringSpec.teeth),
+                                                     turnedAround(pinion, double(delta) - 0.02, 0.0, phi)));
+            }
+            INFO("diferencia " << delta << ": volumen común " << worst);
+            if (delta == needed) {
+                CHECK(worst < 0.5);
+            } else {
+                CHECK(worst > 1.0);
+            }
+        }
     }
 }
 

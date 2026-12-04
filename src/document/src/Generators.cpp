@@ -1639,7 +1639,7 @@ public:
         using K = GeneratorField::Kind;
         return withGroups({gearField(K::Length, "modulo", "Módulo", 2.0, 0.3, 20.0, "El tamaño del diente: igual en la corona y el piñón"),
                 gearField(K::Count, "dientes_corona", "Dientes de la corona", 36.0, 20.0, 300.0,
-                          "Mejor con bastantes más que el piñón (unos 8 a 20°; si no, los dientes se estorban)"),
+                          "Mejor con bastantes más que el piñón (al menos 8, y más si el piñón es pequeño: 9 con 10 dientes; si no, los dientes se estorban)"),
                 gearField(K::Count, "dientes_pinon", "Dientes del piñón", 12.0, 6.0, 300.0),
                 gearField(K::Angle, "presion", "Ángulo de presión", 20.0, 5.0, 35.0, "Igual en los dos (20° es lo normal)"),
                 gearField(K::Length, "ancho_rueda", "Ancho", 8.0, 1.0, 200.0, "A lo largo del eje"),
@@ -1657,11 +1657,10 @@ public:
     std::string summary(const GeneratorValues& values) const override
     {
         const double m = values.at("modulo"), zc = values.at("dientes_corona"), zp = values.at("dientes_pinon");
-        constexpr double kPi = 3.14159265358979323846;
-        const int minDifference = geometry::minimumInternalTeethDifference(values.at("presion") * kPi / 180.0);
+        const int minDifference = geometry::minimumInternalTeethDifference(int(zp));
         char warning[160] = "";
         if (zc - zp < minDifference) {
-            std::snprintf(warning, sizeof warning, " · AVISO: con menos de %d dientes de diferencia (a ese ángulo de presión) los dientes se estorban",
+            std::snprintf(warning, sizeof warning, " · AVISO: con menos de %d dientes de diferencia (para ese piñón) los dientes se estorban",
                           minDifference);
         }
         char text[420];

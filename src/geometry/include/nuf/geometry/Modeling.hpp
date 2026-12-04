@@ -177,10 +177,12 @@ enum class GearType { External, Internal, Rack, Worm, Bevel };
 // La punta que deja mide al menos 0,2 módulos de semiancho (0,4 de ancho entero, sin contar el juego).
 double recommendedProfileShift(int teeth, double pressureAngle);
 
-// Engranaje interno (corona + piñón): menor diferencia de dientes (corona − piñón) con la que el piñón no pisa la corona
-// por la punta (interferencia entre la punta de los dientes de uno y la raíz del otro). Regla: ≥ 0,9/sen²α, redondeada
-// hacia arriba (8 a 20°, 15 a 14,5°, 6 a 25°): la misma familia que el 2/sen²α del socavado del piñón.
-int minimumInternalTeethDifference(double pressureAngle);
+// Engranaje interno (corona + piñón): menor diferencia de dientes (corona − piñón) con la que un piñón de «pinionTeeth»
+// dientes (con su corrección recomendada y la misma en la corona) no pisa la corona por la punta. Regla medida con los
+// sólidos reales (volumen común de piñón y corona, módulo 2, de 14,5° a 25°, que casi no cambia el resultado): a
+// partir de 17 dientes de piñón se engrana sin pisarse con 6 de diferencia; se pide 8 (la regla clásica, con margen) y
+// 0,4 más por cada diente que le falte a 17 al piñón (9 con 10 dientes, 8 con 12).
+int minimumInternalTeethDifference(int pinionTeeth);
 
 struct GearSpec {
     GearType type = GearType::External;

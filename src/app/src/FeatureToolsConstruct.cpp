@@ -1008,9 +1008,9 @@ QString GearTool::inputsText() const
             if (internalPair) {
                 const int ringTeeth = thisIsRing ? int(std::lround(teeth_->value())) : other->spec.teeth;
                 const int pinionTeeth = thisIsRing ? other->spec.teeth : int(std::lround(teeth_->value()));
-                const int needed = geometry::minimumInternalTeethDifference(pressure_->value() * kDegree);
+                const int needed = geometry::minimumInternalTeethDifference(pinionTeeth);
                 if (ringTeeth - pinionTeeth < needed) {
-                    problems << QStringLiteral("la corona tiene solo %1 dientes más que el piñón y a este ángulo de presión hacen falta al menos %2 "
+                    problems << QStringLiteral("la corona tiene solo %1 dientes más que el piñón y con ese piñón hacen falta al menos %2 "
                                                "(si no, la punta de los dientes se pisa): usa menos dientes en el piñón o más en la corona")
                                     .arg(ringTeeth - pinionTeeth)
                                     .arg(needed);

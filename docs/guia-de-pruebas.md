@@ -48,6 +48,7 @@ Va en el mismo orden que el programa: **1. General**, **2. Sketch**, **3. Sólid
 | 4.2 Caja con tapa | `CAJ` |
 | 4.3 Letrero o llavero | `LET` |
 | 4.4 Par de engranajes | `PAR` |
+| 4.4.1 Corrección de perfil en Interno y Cremallera, helicoidal más rápido | `ENG` |
 | 4.5 Todos los generadores: reabrir, recordar y restablecer | `GRE` |
 | 4.6 Familias de herramientas y largo de la cremallera | `CRE` |
 | 5.4 Vigilante de paradas (`NUF_VIGILANTE`) | `VIG` |
@@ -1081,6 +1082,13 @@ Código: **PAR**.
 | PAR.44 | Par de engranajes › **Dientes helicoidales: Espina de pescado**, hélice 20°, y en «Ajustes de impresión» **Surco central** `1` | Cada rueda lleva un surco de 1 mm en el medio, entre la raíz y la cabeza de los dientes, donde se juntan las dos mitades; con «Una hélice» el surco no cuenta |
 | PAR.45 | Lo mismo con **Engranaje interno** (la corona) y con **Cremallera** | En la corona, un anillo ranurado a media altura sobre los dientes; en la barra, una ranura a lo largo de todos los dientes, a media altura. Ninguno se parte en dos piezas |
 | PAR.46 | Par de engranajes › **Colocación de las ruedas: Separadas, para imprimir** | La rueda 2 queda al lado de la 1, sin tocarla (unos 5 mm entre las puntas); con «Engranadas» vuelven a encajar |
+| ENG.1 | Herramientas › **Engranaje interno** con **piñón de 11 dientes**, corona de 40 (el resto por defecto) y mira el piñón de cerca | El piñón sale más grueso y sin socavar (con 12 dientes, el diente no se ve «cortado» en la raíz) y engrana con la corona sin pisarla al girar la vista de un lado a otro; la distancia entre ejes sigue siendo `módulo·(40 − 11)/2` menos el juego |
+| ENG.2 | Lo mismo con piñón de 20 dientes | Sale como antes (sin corrección): el cuerpo no cambia |
+| ENG.3 | Engranaje interno con piñón de 10 y corona de 14 | El resumen de arriba avisa de que hay que dejar al menos 9 dientes de diferencia; pon 25 y el aviso desaparece |
+| ENG.4 | Herramientas › **Cremallera** con rueda de **10 u 11 dientes** | La rueda sale con corrección y la barra queda un poco más lejos del centro que `módulo·dientes/2` (x·módulo); el diente de la rueda cae en un hueco de la barra sin tocarla |
+| ENG.5 | Sólido › **Engranaje**, tipo **Interno**: abre el panel | Aparece «Corrección de perfil (x)»; pon 0,3: el hueco de la corona se ensancha y el aro crece 0,3·módulo hacia fuera |
+| ENG.6 | Con un piñón exterior de 12 dientes puesto y otra corona de 15 dientes colocada alrededor (tipo Interno), módulo y ángulo iguales | El panel avisa «No engranará bien…: la corona tiene solo 3 dientes más que el piñón y con ese piñón hacen falta al menos 8»; con 40 dientes no avisa |
+| ENG.7 | Sólido › Engranaje con **ángulo de hélice 20°** y 80 dientes; cambia los dientes de 20 a 80 | La vista previa tarda alrededor de la mitad que antes; al aceptar, el engranaje se ve igual y se pueden elegir sus caras (flancos, cabeza, raíz) |
 | PAR.43 | Crea con las herramientas sueltas una Caja, un Cilindro, una Extrusión y un Engranaje | Los cuerpos se llaman «Caja 1», «Cilindro 1», «Extrusión 1», «Engranaje 1» (en lugar de «Cuerpo1», «Cuerpo2»…), y la segunda caja «Caja 2» |
 | GEN.31 | Sketch › **Importar DXF o SVG…** y elige un SVG con un logotipo hecho de trazados (con curvas) | El dibujo aparece en el primer cuadrante, con el tamaño en mm del archivo y el eje Y hacia arriba; las curvas son splines; el mensaje dice cuántas entidades y qué se omitió (texto, imágenes) |
 | GEN.32 | Con ese dibujo cerrado: Extruir | Sale el sólido con la forma del logotipo; un SVG con esquinas redondeadas o círculos sale con arcos y círculos reales |
