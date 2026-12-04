@@ -250,9 +250,6 @@ public:
     static constexpr double kGizmoPixels = 90.0;
     // Pone una forma del gizmo con su centro en «at».
     void placeGizmoShape(const Handle(AIS_Shape)& shape, const gp_Pnt& at);
-    // Ya no hace falta rehacer el gizmo al cambiar el zoom: queda vacío solo porque handleViewRedraw (ViewportScene.cpp, fuera
-    // del encargo de MD2) todavía lo llama; quitar esa llamada y esta línea.
-    void updateGizmoForZoom() {}
 
     void showGizmo(Viewport::GizmoKind kind, const sketch::Vec3& origin);
 
