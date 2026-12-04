@@ -109,6 +109,8 @@ NUF_EXTRA_STEP(GizmoConstantSize, "Gizmo de Mover: tamaño constante al hacer zo
     if (xBox == nullptr) {
         return;
     }
+    // Vista estándar: un paso anterior puede dejar la cámara desde arriba (los anillos X e Y se ven de canto y no se cuentan).
+    check.blocking(QStringLiteral("vista estándar"), [&] { viewport->resetView(); });
     viewport->fitAll();
     check.settle(1300);  // con el gizmo rehecho por zoom, vuelve tras 900 ms; con el de tamaño constante ya estaba
     const sketch::Vec3 home{20.0, 20.0, 20.0};  // el centro de la caja: de ahí salen las flechas
@@ -175,6 +177,9 @@ NUF_EXTRA_STEP(GizmoConstantSize, "Gizmo de Mover: tamaño constante al hacer zo
         check.settle(200);
     }
     // Los anillos de Girar también se quedan al hacer zoom: se ven los tres justo después de acercar.
+    // Los tres arrastres dejan la caja ~400 px a la derecha al acercar ×2: con una vista estrecha los anillos saldrían de la pantalla.
+    check.blocking(QStringLiteral("volver X a 0"), [&] { xBox->setValue(0.0); });
+    check.waitIdle();
     if (QPushButton* turn = check.button(QStringLiteral("Girar"))) {
         turn->click();
         check.waitIdle();
