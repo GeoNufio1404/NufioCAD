@@ -2,6 +2,8 @@
 
 // Paneles del modelo: el timeline (abajo) y el navegador (izquierda).
 
+#include "NavigatorDiff.hpp"
+
 #include <nuf/document/Document.hpp>
 
 #include <QScrollBar>
@@ -109,8 +111,8 @@ class NavigatorWidget final : public QTreeWidget {
 public:
     explicit NavigatorWidget(QWidget* parent = nullptr);
 
-    // Vuelve a llenar el árbol con lo que hay en «state» (y los sketches del
-    // documento antes de «upTo»).
+    // Pone al día el árbol con lo que hay en «state» (y los sketches del documento antes de «upTo»): solo da de alta, de
+    // baja o actualiza lo que cambió, y conserva lo desplegado, la selección y el desplazamiento (MD4).
     void refresh(const document::Document& document, const document::ModelState& state, std::size_t upTo,
                  const std::set<std::string>& hiddenBodies, const std::set<document::FeatureId>& visibleSketches,
                  bool originVisible, bool groundVisible, const std::set<document::FeatureId>& hiddenPlanes);
@@ -139,6 +141,7 @@ protected:
 
 private:
     bool refreshing_ = false;
+    navdiff::Node shown_;  // lo que hay en pantalla, para compararlo con lo nuevo (no se rehace el árbol entero)
     std::set<std::string> fixed_;  // los cuerpos fijos (para el texto del menú)
     std::map<std::string, bool> inComponent_;
 };

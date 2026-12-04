@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <map>
 
 namespace nuf::app {
 
@@ -96,7 +97,111 @@ QString statusText(const document::FeatureStatus& status)
 }
 
 enum Role { KindRole = Qt::UserRole, KeyRole };
-enum ItemKind { OriginItem = 1, BodyItem, SketchItem, GroundItem, PlaneItem, ComponentItem };
+enum ItemKind { OriginItem = 1, BodyItem, SketchItem, GroundItem, PlaneItem, ComponentItem, FolderItem };
+
+// Lo que debe mostrar el árbol: la raíz es el propio diseño, con su nombre (U5), como en Fusion 360. Función sin widgets: la
+// comparación con lo que ya hay en pantalla la hace navdiff.
+navdiff::Node buildNavigatorModel(const document::Document& document, const document::ModelState& state, std::size_t upTo,
+                                  const std::set<std::string>& hiddenBodies,
+                                  const std::set<document::FeatureId>& visibleSketches, bool originVisible,
+                                  bool groundVisible, const std::set<document::FeatureId>& hiddenPlanes)
+{
+    using navdiff::Node;
+    const auto leaf = [](int kind, std::string key, std::string text, bool checked) {
+        Node n;
+        n.kind = kind;
+        n.key = std::move(key);
+        n.text = std::move(text);
+        n.checkable = true;
+        n.checked = checked;
+        return n;
+    };
+    const auto folderNode = [](const std::string& name) {
+        Node n;
+        n.kind = FolderItem;
+        n.key = name;
+        n.text = name;
+        return n;
+    };
+    const std::size_t limit = std::min(upTo, document.featureCount());
+
+    Node root;
+    root.kind = -1;
+    root.text = document.name().empty() ? std::string("Sin título") : document.name();
+    root.bold = true;
+    root.children.push_back(leaf(OriginItem, {}, "Origen", originVisible));
+    root.children.push_back(leaf(GroundItem, {}, "Rejilla del suelo", groundVisible));
+
+    const auto addConstruction = [&](document::FeatureKind kind, bool isPlane, const char* title) {
+        Node group = folderNode(title);
+        for (std::size_t i = 0; i < limit; ++i) {
+            const document::Feature& f = document.feature(i);
+            const bool known = isPlane ? state.planes.contains(f.id()) : state.axes.contains(f.id());
+            if (f.kind() != kind || !known) {
+                continue;
+            }
+            group.children.push_back(leaf(PlaneItem, std::to_string(f.id()), f.name(), !hiddenPlanes.contains(f.id())));
+        }
+        if (!group.children.empty()) {
+            root.children.push_back(std::move(group));
+        }
+    };
+    addConstruction(document::FeatureKind::ConstructionPlane, true, "Planos de construcción");
+    addConstruction(document::FeatureKind::ConstructionAxis, false, "Ejes de construcción");
+
+    Node bodies = folderNode("Cuerpos");
+    std::vector<Node> components;  // en el orden en que aparece su primer cuerpo
+    for (const document::Body& body : state.bodies) {
+        Node* parent = &bodies;
+        const std::string component = document.componentOf(body.key);
+        if (!component.empty()) {
+            auto it = std::ranges::find_if(components, [&](const Node& c) { return c.key == component; });
+            if (it == components.end()) {
+                Node node;
+                node.kind = ComponentItem;
+                node.key = component;
+                node.text = component;
+                node.checkable = true;
+                components.push_back(std::move(node));
+                it = components.end() - 1;
+            }
+            parent = &*it;
+        }
+        Node item = leaf(BodyItem, body.key, body.name, !hiddenBodies.contains(body.key));
+        if (document.isFixed(body.key)) {
+            // Un candado marca el cuerpo fijo: no se mueve con Alinear, Unión ni arrastrando.
+            item.locked = true;
+            item.tooltip = "Fijo: no se mueve (clic derecho › Soltar)";
+        }
+        parent->children.push_back(std::move(item));
+    }
+    // Con todos los cuerpos dentro de componentes la carpeta «Cuerpos» quedaría vacía: se quita (sin cuerpos sigue ahí).
+    if (state.bodies.empty() || !bodies.children.empty()) {
+        root.children.push_back(std::move(bodies));
+    }
+    // Cada componente se muestra u oculta de una vez (marcado si todos sus cuerpos se ven).
+    for (Node& node : components) {
+        node.checked = std::ranges::all_of(node.children, [](const Node& c) { return c.checked; });
+        root.children.push_back(std::move(node));
+    }
+
+    Node sketches = folderNode("Sketches");
+    for (std::size_t i = 0; i < limit; ++i) {
+        const document::Feature& f = document.feature(i);
+        if (f.kind() != document::FeatureKind::Sketch) {
+            continue;
+        }
+        Node item = leaf(SketchItem, std::to_string(f.id()), f.name(), visibleSketches.contains(f.id()));
+        const document::FeatureStatus& status = document.status(f.id());
+        if (status.health == document::Health::Warning || status.health == document::Health::Error) {
+            item.tooltip = Units::instance().localize(QString::fromStdString(status.message)).toStdString();
+            item.warning = true;
+        }
+        sketches.children.push_back(std::move(item));
+    }
+    root.children.push_back(std::move(sketches));
+    return root;
+}
 
 } // namespace
 
@@ -766,113 +871,133 @@ NavigatorWidget::NavigatorWidget(QWidget* parent)
     });
 }
 
+namespace {
+
+// Los datos que lleva cada elemento para que las señales sepan de quién hablan.
+void setItemIdentity(QTreeWidgetItem* item, const navdiff::Node& node)
+{
+    item->setData(0, KindRole, node.kind);
+    switch (node.kind) {
+    case SketchItem:
+    case PlaneItem:
+        item->setData(0, KeyRole, QVariant::fromValue<qulonglong>(std::stoull(node.key)));
+        break;
+    case BodyItem:
+    case ComponentItem:
+        item->setData(0, KeyRole, QString::fromStdString(node.key));
+        break;
+    default:
+        break;
+    }
+}
+
+// El aspecto de un elemento (texto, casilla, candado, aviso); la identidad no cambia.
+void applyLook(QTreeWidgetItem* item, const navdiff::Node& node)
+{
+    item->setText(0, QString::fromStdString(node.text));
+    item->setToolTip(0, QString::fromStdString(node.tooltip));
+    if (node.checkable) {
+        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        item->setCheckState(0, node.checked ? Qt::Checked : Qt::Unchecked);
+    } else {
+        item->setFlags(item->flags() & ~Qt::ItemFlags(Qt::ItemIsUserCheckable));
+        item->setData(0, Qt::CheckStateRole, QVariant());
+    }
+    item->setIcon(0, node.locked ? uiIcon(QStringLiteral("lock")) : QIcon());
+    if (node.warning) {
+        item->setForeground(0, QColor(toneColor(Tone::Warning)));
+    } else {
+        item->setData(0, Qt::ForegroundRole, QVariant());
+    }
+    QFont font = item->font(0);
+    if (font.bold() != node.bold) {
+        font.setBold(node.bold);
+        item->setFont(0, font);
+    }
+}
+
+// Crea un elemento nuevo con todo su subárbol, desplegado, en la posición «index» del padre.
+void createItem(QTreeWidgetItem* parent, int index, const navdiff::Node& node)
+{
+    auto* item = new QTreeWidgetItem();
+    setItemIdentity(item, node);
+    applyLook(item, node);
+    parent->insertChild(index, item);
+    for (std::size_t i = 0; i < node.children.size(); ++i) {
+        createItem(item, int(i), node.children[i]);
+    }
+    item->setExpanded(true);
+}
+
+// Lleva los hijos de «parent» de «before» a «after» tocando solo lo que cambió: lo que se conserva es el mismo objeto
+// (con su selección y lo desplegado), no uno nuevo igual.
+void syncChildren(QTreeWidgetItem* parent, const navdiff::Node& before, const navdiff::Node& after)
+{
+    const navdiff::ChildPlan plan = navdiff::planChildren(before.children, after.children);
+    std::vector<QTreeWidgetItem*> oldItems(before.children.size());
+    for (std::size_t i = 0; i < oldItems.size(); ++i) {
+        oldItems[i] = parent->child(int(i));
+    }
+    for (const std::size_t i : plan.removed) {
+        delete parent->takeChild(int(i));
+    }
+    // Lo que cambia de lugar se saca primero (recordando su estado); lo demás ya está en el orden relativo bueno.
+    struct Lifted {
+        bool expanded = false;
+        bool selected = false;
+    };
+    std::map<QTreeWidgetItem*, Lifted> lifted;
+    for (std::size_t i = 0; i < after.children.size(); ++i) {
+        if (plan.oldOf[i] >= 0 && plan.moved[i]) {
+            QTreeWidgetItem* item = oldItems[std::size_t(plan.oldOf[i])];
+            lifted[item] = {item->isExpanded(), item->isSelected()};
+            parent->takeChild(parent->indexOfChild(item));
+        }
+    }
+    for (std::size_t i = 0; i < after.children.size(); ++i) {
+        const navdiff::Node& now = after.children[i];
+        if (plan.oldOf[i] < 0) {
+            createItem(parent, int(i), now);
+            continue;
+        }
+        const std::size_t was = std::size_t(plan.oldOf[i]);
+        QTreeWidgetItem* item = oldItems[was];
+        if (plan.moved[i]) {
+            parent->insertChild(int(i), item);
+            item->setExpanded(lifted[item].expanded);
+            item->setSelected(lifted[item].selected);
+        }
+        if (!navdiff::sameLook(before.children[was], now)) {
+            applyLook(item, now);
+        }
+        syncChildren(item, before.children[was], now);
+    }
+}
+
+} // namespace
+
 void NavigatorWidget::refresh(const document::Document& document, const document::ModelState& state,
                               std::size_t upTo, const std::set<std::string>& hiddenBodies,
                               const std::set<document::FeatureId>& visibleSketches, bool originVisible,
                               bool groundVisible, const std::set<document::FeatureId>& hiddenPlanes)
 {
     refreshing_ = true;
-    clear();
     fixed_.clear();
     inComponent_.clear();
-    const auto checkable = [](QTreeWidgetItem* item, bool on, int kind, const QVariant& key) {
-        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-        item->setCheckState(0, on ? Qt::Checked : Qt::Unchecked);
-        item->setData(0, KindRole, kind);
-        item->setData(0, KeyRole, key);
-    };
-
-    // La raíz es el propio diseño, con su nombre (U5), como en Fusion 360.
-    const QString title = QString::fromStdString(document.name()).isEmpty() ? QStringLiteral("Sin título")
-                                                                            : QString::fromStdString(document.name());
-    auto* root = new QTreeWidgetItem(this, {title});
-    root->setData(0, KindRole, -1);
-    QFont rootFont = root->font(0);
-    rootFont.setBold(true);
-    root->setFont(0, rootFont);
-    auto* origin = new QTreeWidgetItem(root, {QStringLiteral("Origen")});
-    checkable(origin, originVisible, OriginItem, {});
-    auto* ground = new QTreeWidgetItem(root, {QStringLiteral("Rejilla del suelo")});
-    checkable(ground, groundVisible, GroundItem, {});
-
-    QTreeWidgetItem* planes = nullptr;
-    for (std::size_t i = 0; i < std::min(upTo, document.featureCount()); ++i) {
-        const document::Feature& f = document.feature(i);
-        if (f.kind() != document::FeatureKind::ConstructionPlane || !state.planes.contains(f.id())) {
-            continue;
-        }
-        if (planes == nullptr) {
-            planes = new QTreeWidgetItem(root, {QStringLiteral("Planos de construcción")});
-        }
-        auto* item = new QTreeWidgetItem(planes, {QString::fromStdString(f.name())});
-        checkable(item, !hiddenPlanes.contains(f.id()), PlaneItem, QVariant::fromValue<qulonglong>(f.id()));
-    }
-
-    QTreeWidgetItem* axes = nullptr;
-    for (std::size_t i = 0; i < std::min(upTo, document.featureCount()); ++i) {
-        const document::Feature& f = document.feature(i);
-        if (f.kind() != document::FeatureKind::ConstructionAxis || !state.axes.contains(f.id())) {
-            continue;
-        }
-        if (axes == nullptr) {
-            axes = new QTreeWidgetItem(root, {QStringLiteral("Ejes de construcción")});
-        }
-        auto* item = new QTreeWidgetItem(axes, {QString::fromStdString(f.name())});
-        checkable(item, !hiddenPlanes.contains(f.id()), PlaneItem, QVariant::fromValue<qulonglong>(f.id()));
-    }
-
-    auto* bodies = new QTreeWidgetItem(root, {QStringLiteral("Cuerpos")});
-    std::map<std::string, QTreeWidgetItem*> components;
     for (const document::Body& body : state.bodies) {
-        QTreeWidgetItem* parent = bodies;
-        const std::string component = document.componentOf(body.key);
-        if (!component.empty()) {
-            auto& node = components[component];
-            if (node == nullptr) {
-                node = new QTreeWidgetItem(root, {QString::fromStdString(component)});
-                node->setIcon(0, QIcon());
-            }
-            parent = node;
-        }
-        auto* item = new QTreeWidgetItem(parent, {QString::fromStdString(body.name)});
-        checkable(item, !hiddenBodies.contains(body.key), BodyItem, QString::fromStdString(body.key));
-        inComponent_[body.key] = !component.empty();
+        inComponent_[body.key] = !document.componentOf(body.key).empty();
         if (document.isFixed(body.key)) {
-            // Un candado marca el cuerpo fijo: no se mueve con Alinear, Unión ni arrastrando.
             fixed_.insert(body.key);
-            item->setIcon(0, uiIcon(QStringLiteral("lock")));
-            item->setToolTip(0, QStringLiteral("Fijo: no se mueve (clic derecho › Soltar)"));
         }
     }
-    // Con todos los cuerpos dentro de componentes la carpeta «Cuerpos» quedaría vacía: se quita (sin cuerpos sigue ahí).
-    if (!state.bodies.empty() && bodies->childCount() == 0) {
-        delete bodies;
-        bodies = nullptr;
-    }
-    // Cada componente se muestra u oculta de una vez (marcado si todos sus cuerpos se ven).
-    for (auto& [name, node] : components) {
-        bool allShown = true;
-        for (int i = 0; i < node->childCount(); ++i) {
-            allShown = allShown && node->child(i)->checkState(0) == Qt::Checked;
-        }
-        checkable(node, allShown, ComponentItem, QString::fromStdString(name));
-    }
-
-    auto* sketches = new QTreeWidgetItem(root, {QStringLiteral("Sketches")});
-    for (std::size_t i = 0; i < std::min(upTo, document.featureCount()); ++i) {
-        const document::Feature& f = document.feature(i);
-        if (f.kind() != document::FeatureKind::Sketch) {
-            continue;
-        }
-        auto* item = new QTreeWidgetItem(sketches, {QString::fromStdString(f.name())});
-        checkable(item, visibleSketches.contains(f.id()), SketchItem, QVariant::fromValue<qulonglong>(f.id()));
-        const document::FeatureStatus& status = document.status(f.id());
-        if (status.health == document::Health::Warning || status.health == document::Health::Error) {
-            item->setToolTip(0, Units::instance().localize(QString::fromStdString(status.message)));
-            item->setForeground(0, QColor(toneColor(Tone::Warning)));
-        }
-    }
-    expandAll();
+    // Se compara con lo que ya hay y solo se tocan los elementos que cambiaron: no se pierde lo desplegado, la selección ni el
+    // desplazamiento, y con historiales largos cuesta lo que cambió, no el árbol entero (MD4).
+    navdiff::Node wanted;
+    wanted.kind = -2;  // el nodo invisible que contiene a la raíz del diseño
+    wanted.children.push_back(
+        buildNavigatorModel(document, state, upTo, hiddenBodies, visibleSketches, originVisible, groundVisible, hiddenPlanes));
+    syncChildren(invisibleRootItem(), shown_, wanted);
+    shown_ = std::move(wanted);
     refreshing_ = false;
 }
 
