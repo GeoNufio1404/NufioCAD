@@ -375,6 +375,17 @@ void Viewport::setGizmoAxes(int mask)
     }
 }
 
+std::optional<QPointF> Viewport::worldToPixel(const sketch::Vec3& point) const
+{
+    if (impl_->view.IsNull() || impl_->view->Window().IsNull()) {
+        return std::nullopt;
+    }
+    int px = 0, py = 0;
+    impl_->view->Convert(point.x, point.y, point.z, px, py);
+    const qreal ratio = devicePixelRatioF();
+    return QPointF(px / ratio, py / ratio);
+}
+
 void Viewport::hideGizmo()
 {
     impl_->hideGizmo();

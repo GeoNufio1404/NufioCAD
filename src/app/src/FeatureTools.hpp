@@ -738,6 +738,9 @@ private:
     std::optional<double> heldMark_;
     std::array<double, 3> dragPosition_{};
     std::array<double, 3> dragTurns_{};
+    // Las teclas de ahora; la prueba de interfaz las fija aquí (el sistema no deja simular Alt o Ctrl).
+    std::optional<Qt::KeyboardModifiers> modifiersForTest_;
+    friend struct InterfaceCheckSteps;  // los pasos extra (InterfaceCheck_md2.cpp)
 };
 
 // Combinar cuerpos: destino, herramientas (casillas) y operación.
