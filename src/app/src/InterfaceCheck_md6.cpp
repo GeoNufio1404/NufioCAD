@@ -23,17 +23,6 @@ namespace nuf::app {
 
 namespace {
 
-void addBox(MainWindow& w, double size)
-{
-    auto box = std::make_unique<document::BoxFeature>();
-    box->base.origin = document::OriginPlane::XY;
-    box->x = 0.0;
-    box->width = size;
-    box->depth = size;
-    box->height = size;
-    w.commands_.push(std::make_unique<commands::AddFeature>(std::move(box)));
-}
-
 // Cuántos píxeles de la vista son distintos de los de otra imagen (de la misma vista, con la misma cámara).
 long differingPixels(const QImage& a, const QImage& b)
 {
@@ -49,26 +38,34 @@ long differingPixels(const QImage& a, const QImage& b)
     return different;
 }
 
-// Deja la ventana como estaba: sin sección, sin diseño y sin cambios pendientes.
-void resetWindow(MainWindow& w)
-{
-    if (w.sectionAction_->isChecked()) {
-        w.sectionAction_->setChecked(false);
-        w.toggleSection(false);
-    }
-    w.sectionFromView(io::ViewState{});
-    w.viewDirty_ = false;
-    w.commands_.markSaved();
-    w.newDocument();
-}
-
 } // namespace
 
 NUF_EXTRA_STEP(SectionTwoCuts, "Sección (MD6): dos cortes quitan un cuarto, no tocan el modelo y dejan cambios sin guardar")
 {
     MainWindow& w = check.window_;
     render::Viewport* viewport = w.viewport_;
-    addBox(w, 40.0);
+    // (Lambdas y no funciones sueltas: solo el cuerpo de un paso es «friend» de MainWindow.)
+    const auto addBox = [&](double size) {
+        auto box = std::make_unique<document::BoxFeature>();
+        box->base.origin = document::OriginPlane::XY;
+        box->x = 0.0;
+        box->width = size;
+        box->depth = size;
+        box->height = size;
+        w.commands_.push(std::make_unique<commands::AddFeature>(std::move(box)));
+    };
+    // Deja la ventana como estaba: sin sección, sin diseño y sin cambios pendientes.
+    const auto resetWindow = [&] {
+        if (w.sectionAction_->isChecked()) {
+            w.sectionAction_->setChecked(false);
+            w.toggleSection(false);
+        }
+        w.sectionFromView(io::ViewState{});
+        w.viewDirty_ = false;
+        w.commands_.markSaved();
+        w.newDocument();
+    };
+    addBox(40.0);
     check.waitIdle();
     check.blocking(QStringLiteral("vista estándar"), [&] { viewport->resetView(); });
     viewport->fitAll();
@@ -130,17 +127,38 @@ NUF_EXTRA_STEP(SectionTwoCuts, "Sección (MD6): dos cortes quitan un cuarto, no 
     check.expect(viewport->sectionPlaneCount() == 1, QStringLiteral("al quitar un corte debía quedar 1 plano (hay %1)").arg(viewport->sectionPlaneCount()));
     check.blocking(QStringLiteral("apagar la sección"), [&] { w.sectionAction_->trigger(); });
     check.expect(viewport->sectionPlaneCount() == 0, QStringLiteral("al apagar la sección quedaron planos puestos"));
-    resetWindow(w);
+    resetWindow();
 }
 
 NUF_EXTRA_STEP(SectionSavedInFile, "Sección (MD6): se guarda en el archivo y vuelve al abrirlo")
 {
     MainWindow& w = check.window_;
     render::Viewport* viewport = w.viewport_;
+    // (Lambdas y no funciones sueltas: solo el cuerpo de un paso es «friend» de MainWindow.)
+    const auto addBox = [&](double size) {
+        auto box = std::make_unique<document::BoxFeature>();
+        box->base.origin = document::OriginPlane::XY;
+        box->x = 0.0;
+        box->width = size;
+        box->depth = size;
+        box->height = size;
+        w.commands_.push(std::make_unique<commands::AddFeature>(std::move(box)));
+    };
+    // Deja la ventana como estaba: sin sección, sin diseño y sin cambios pendientes.
+    const auto resetWindow = [&] {
+        if (w.sectionAction_->isChecked()) {
+            w.sectionAction_->setChecked(false);
+            w.toggleSection(false);
+        }
+        w.sectionFromView(io::ViewState{});
+        w.viewDirty_ = false;
+        w.commands_.markSaved();
+        w.newDocument();
+    };
     QTemporaryDir dir;
     check.expect(dir.isValid(), QStringLiteral("no hay carpeta temporal"));
     const std::filesystem::path file = std::filesystem::path((dir.path() + QStringLiteral("/seccion.nuf")).toStdU16String());
-    addBox(w, 40.0);
+    addBox(40.0);
     check.waitIdle();
     check.blocking(QStringLiteral("activar la sección"), [&] { w.sectionAction_->trigger(); });
     check.blocking(QStringLiteral("añadir un corte"), [&] { w.sectionAdd_->click(); });
@@ -154,7 +172,7 @@ NUF_EXTRA_STEP(SectionSavedInFile, "Sección (MD6): se guarda en el archivo y vu
     io::saveDocument(file, w.document_, view);
 
     // Se cierra todo y se abre el archivo: la sección vuelve activa y con los mismos cortes.
-    resetWindow(w);
+    resetWindow();
     check.waitIdle();
     check.expect(!w.sectionAction_->isChecked() && viewport->sectionPlaneCount() == 0, QStringLiteral("tras cerrar quedó la sección puesta"));
     check.blocking(QStringLiteral("abrir el archivo"), [&] { w.openPath(file); });
@@ -165,7 +183,7 @@ NUF_EXTRA_STEP(SectionSavedInFile, "Sección (MD6): se guarda en el archivo y vu
     check.expect(w.sectionCuts_ == cuts, QStringLiteral("los cortes que volvieron no son los guardados"));
     check.expect(!w.hasUnsavedWork(), QStringLiteral("abrir el archivo lo dejó con cambios sin guardar"));
 
-    resetWindow(w);
+    resetWindow();
     check.waitIdle();
 }
 

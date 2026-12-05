@@ -1287,7 +1287,7 @@ Automática: `nuf_tests "[section]"` (sin ventana). Pasos de la prueba de interf
 | `SEC.3` | Elige otro corte en la lista, cambia su plano, su posición y «Ver el otro lado» | Solo ese corte cambia; los demás siguen donde estaban. |
 | `SEC.4` | Pulsa **−** en un corte intermedio | Quedan los otros y se renumeran (Corte 1, Corte 2). |
 | `SEC.5` | Con dos cortes, el título de la ventana | Aparece el punto de «cambios sin guardar»; en Editar › Deshacer no hay nada nuevo (la sección no es una operación). |
-| `SEC.6` | Guarda (Ctrl+G), cierra el diseño y ábrelo | La sección vuelve activa, con los mismos cortes y posiciones, y el diseño abierto no figura con cambios. |
+| `SEC.6` | Guarda, cierra el diseño y ábrelo | La sección vuelve activa, con los mismos cortes y posiciones, y el diseño abierto no figura con cambios. |
 | `SEC.7` | Apaga la sección (Esc), guarda y abre | Se abre sin sección (los cortes siguen guardados: al encenderla vuelven). |
 | `SEC.8` | Abre un archivo hecho antes de esta versión | Se abre sin sección, sin avisos. |
 | `SEC.9` | Con la sección puesta, empieza un sketch | La sección se apaga sola, sin dejar el diseño con cambios nuevos. |
