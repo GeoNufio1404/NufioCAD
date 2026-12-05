@@ -181,3 +181,27 @@ TEST_CASE("Un archivo con una sección dañada se abre igual, sin sección", "[i
     REQUIRE(ok.sections.size() == 1);
     REQUIRE(ok.sections.front().kind == 1);
 }
+
+TEST_CASE("Un corte con un plano degenerado o no finito se rechaza y el archivo se abre igual", "[io][section]")
+{
+    io::ViewState view;
+    // Normal nula: gp_Dir lanzaría al activar la sección.
+    io::readSection("{\"active\":true,\"cuts\":[{\"kind\":3,\"offset\":0.0,\"flip\":false,\"origin\":[0,0,0],\"normal\":[0,0,0]}]}", view);
+    REQUIRE(view.sections.empty());
+    REQUIRE_FALSE(view.sectionActive);
+    // Normal casi nula.
+    io::readSection("{\"active\":true,\"cuts\":[{\"kind\":3,\"offset\":0.0,\"origin\":[0,0,0],\"normal\":[1e-12,0,0]}]}", view);
+    REQUIRE(view.sections.empty());
+    // Origen no finito (1e999 se lee como infinito).
+    io::readSection("{\"active\":true,\"cuts\":[{\"kind\":3,\"offset\":0.0,\"origin\":[1e999,0,0],\"normal\":[0,0,1]}]}", view);
+    REQUIRE(view.sections.empty());
+    // Un plano válido sí pasa.
+    io::readSection("{\"active\":true,\"cuts\":[{\"kind\":3,\"offset\":0.0,\"origin\":[0,0,5],\"normal\":[0,0,1]}]}", view);
+    REQUIRE(view.sections.size() == 1);
+    // Defensa en profundidad: aunque llegara uno degenerado, no tiene plano (la ventana lo salta).
+    io::SectionCut bad;
+    bad.kind = 3;
+    bad.hasCustom = true;
+    bad.normal = {0.0, 0.0, 0.0};
+    REQUIRE_FALSE(io::sectionPlaneOf(bad).has_value());
+}

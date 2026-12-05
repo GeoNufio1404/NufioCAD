@@ -1140,11 +1140,24 @@ std::unique_ptr<Feature> featureOf(const FeatureRow& row, const NufFile& file)
 
 } // namespace
 
+// true si el plano guardado de un corte se puede usar: valores finitos y una normal que no sea (casi) nula.
+static bool validPlane(const SectionCut& cut)
+{
+    double norm = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        if (!std::isfinite(cut.origin[k]) || !std::isfinite(cut.normal[k])) {
+            return false;
+        }
+        norm += cut.normal[k] * cut.normal[k];
+    }
+    return std::sqrt(norm) >= 1e-9;
+}
+
 std::optional<SectionPlane> sectionPlaneOf(const SectionCut& cut)
 {
     const double flipSign = cut.flip ? -1.0 : 1.0;
     if (cut.kind >= 3) {
-        if (!cut.hasCustom) {
+        if (!cut.hasCustom || !validPlane(cut) || !std::isfinite(cut.offset)) {
             return std::nullopt;
         }
         // La normal de la cara apunta hacia fuera del sólido: se quita el lado de fuera y la posición mete el corte hacia dentro.
@@ -1201,6 +1214,9 @@ void readSection(const std::string& json, ViewState& view)
                 cut.origin = item.at("origin").get<std::array<double, 3>>();
                 cut.normal = item.at("normal").get<std::array<double, 3>>();
                 cut.hasCustom = true;
+                if (!validPlane(cut)) {
+                    return;  // un plano roto (no finito, normal nula): se rechaza la sección entera, el diseño se abre igual
+                }
             }
             cuts.push_back(cut);
             if (cuts.size() == kMaxSectionCuts) {

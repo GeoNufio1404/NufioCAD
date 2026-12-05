@@ -125,6 +125,7 @@ void MainWindow::updateExportAction()
         }
         sectionAction_->setEnabled(!sketch_ && !tool_ && !viewport_->isPickingSketchPlane() &&
                                    !document_.result().bodies.empty());
+        resumeSection();  // MD6: una sección activa del archivo que esperaba a que termine la herramienta o haya cuerpos
     }
     if (measureAction_ != nullptr) {
         if ((sketch_ || tool_) && measureAction_->isChecked()) {
@@ -437,8 +438,9 @@ void MainWindow::updateSection()
 void MainWindow::sectionToView(io::ViewState& view) const
 {
     view.sections = sectionCuts_;
-    view.sectionActive = sectionAction_ != nullptr && sectionAction_->isChecked();
-    if (view.sectionActive && sectionCurrent_ >= 0 && std::size_t(sectionCurrent_) < view.sections.size() && sectionOffset_ != nullptr) {
+    // «Activa» también si el archivo la traía activa y aún no se pudo poner (modelo sin calcular, herramienta en curso): guardar no la pierde.
+    view.sectionActive = (sectionAction_ != nullptr && sectionAction_->isChecked()) || sectionPending_;
+    if (sectionAction_ != nullptr && sectionAction_->isChecked() && sectionCurrent_ >= 0 && std::size_t(sectionCurrent_) < view.sections.size() && sectionOffset_ != nullptr) {
         view.sections[std::size_t(sectionCurrent_)].offset = sectionOffset_->value();
         view.sections[std::size_t(sectionCurrent_)].flip = sectionFlip_->isChecked();
     }
@@ -465,10 +467,15 @@ void MainWindow::resumeSection()
     if (!sectionPending_ || sectionAction_ == nullptr) {
         return;
     }
-    sectionPending_ = false;
-    if (sketch_ || tool_ || viewport_->isPickingSketchPlane() || document_.result().bodies.empty() || sectionAction_->isChecked()) {
+    if (sectionAction_->isChecked()) {
+        sectionPending_ = false;
         return;
     }
+    // Si aún no se puede (herramienta en curso, sin cuerpos), se queda pendiente: se reintenta en updateExportAction.
+    if (sketch_ || tool_ || viewport_->isPickingSketchPlane() || document_.result().bodies.empty()) {
+        return;
+    }
+    sectionPending_ = false;
     sectionAction_->setChecked(true);
     toggleSection(true);
 }
