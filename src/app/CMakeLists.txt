@@ -44,6 +44,7 @@ add_executable(nuf_app
     src/InterfaceCheck_md2.cpp
     src/InterfaceCheck_md4.cpp
     src/InterfaceCheck_md6.cpp
+    src/InterfaceCheck_md7.cpp
     src/InterfaceCheck_bocetos.cpp
     src/InterfaceCheck_or2.cpp
     src/InterfaceCheck_pk2.cpp
