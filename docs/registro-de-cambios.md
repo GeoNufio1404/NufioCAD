@@ -10,6 +10,15 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 4 dic. 2026 — MD7: flecha arrastrable del largo en Rosca y Engranaje
+En `feature/md7-flecha` (sin fusionar; sin probar a mano: pasos de interfaz «MD7 flecha del largo…» y filas ROS.1, ROS.2, ENG.8 y ENG.9 de la guía).
+- **Qué cambia:** Rosca (largo) y Engranaje (ancho de cara) sacan en la vista la misma flecha naranja de Extruir, sobre el eje de la pieza y con la punta en el valor con signo. Al arrastrarla, el cuadro sigue al cursor (décimas, un valor por cuadro), cruzar el plano cambia el signo, la vista previa se calcula al soltar y aceptar es un solo paso de deshacer.
+- **Cómo:** ayudante común `FeatureTool::enableDistanceArrow` (el mecanismo de Extruir, que queda intacto) que la herramienta llama una vez con su cuadro y una función que da el eje; la flecha se recoloca sola tras cada vista previa (`syncDistanceArrow`) y `updatePreview` no recalcula mientras se arrastra. Con una cara cilíndrica elegida en Rosca no hay flecha.
+- **Archivos:** `FeatureTools.hpp/.cpp`, `FeatureToolsConstruct.cpp` (`GearTool`), `FeatureToolsMore.cpp` (`ThreadTool`), `InterfaceCheck_md7.cpp`, `src/app/CMakeLists.txt`.
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`; quitar la llamada `enableDistanceArrow` de las dos herramientas basta para desactivar la flecha.
+
+---
+
 ## 4 dic. 2026 — MD5: enlaces de movimiento con una expresión
 En `feature/md5-enlaces` (sin fusionar).
 - **Qué cambia:** cada miembro de un enlace de movimiento puede llevar, en vez de la razón, una expresión de `p` (la posición del enlace en grados) y de los parámetros del diseño (`0.5*sin(p)`, `paso/360*p`); el resultado va en grados si la unión gira y en mm si desliza. `p` manda sobre un parámetro llamado igual. Sin expresión, todo igual que antes. Errores (vacía, mal escrita, parámetro inexistente, división entre cero): «Enlace, miembro N: …» y el modelo queda como antes.
