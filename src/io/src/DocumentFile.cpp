@@ -1138,6 +1138,43 @@ std::unique_ptr<Feature> featureOf(const FeatureRow& row, const NufFile& file)
 // Vista y metadatos
 // ---------------------------------------------------------------------------
 
+} // namespace
+
+std::optional<SectionPlane> sectionPlaneOf(const SectionCut& cut)
+{
+    const double flipSign = cut.flip ? -1.0 : 1.0;
+    if (cut.kind >= 3) {
+        if (!cut.hasCustom) {
+            return std::nullopt;
+        }
+        // La normal de la cara apunta hacia fuera del sólido: se quita el lado de fuera y la posición mete el corte hacia dentro.
+        const auto& n = cut.normal;
+        return SectionPlane{{cut.origin[0] - n[0] * cut.offset, cut.origin[1] - n[1] * cut.offset, cut.origin[2] - n[2] * cut.offset},
+                            {-n[0] * flipSign, -n[1] * flipSign, -n[2] * flipSign}};
+    }
+    // Por defecto se quita el lado que da a la cámara isométrica (arriba, delante, derecha) para que el corte se vea.
+    const double sign = (cut.kind == 1 ? 1.0 : -1.0) * flipSign;
+    SectionPlane plane{{0.0, 0.0, 0.0}, {0.0, 0.0, sign}};
+    if (cut.kind == 0) {
+        plane.origin[2] = cut.offset;
+    } else if (cut.kind == 1) {
+        plane.origin[1] = cut.offset;
+        plane.normal = {0.0, sign, 0.0};
+    } else {
+        plane.origin[0] = cut.offset;
+        plane.normal = {sign, 0.0, 0.0};
+    }
+    return plane;
+}
+
+void readSection(const std::string& json, ViewState& view)
+{
+    view.sections.clear();
+    view.sectionActive = false;
+}
+
+namespace {
+
 Json toJson(const ViewState& v)
 {
     Json sketches = Json::object();

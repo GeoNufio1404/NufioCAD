@@ -8,6 +8,7 @@
 #include <nuf/geometry/Shape.hpp>
 #include <nuf/io/NufFile.hpp>
 
+#include <array>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -17,6 +18,28 @@
 #include <vector>
 
 namespace nuf::io {
+
+// Un corte de la sección (MD6): cómo se eligió, no solo el plano resultante, para que al abrir el panel se vea igual.
+// kind: 0 = plano XY, 1 = XZ, 2 = YZ (a la «posición» dada) y 3 = una cara plana o un plano de construcción, cuyo plano va
+// guardado tal cual en origin/normal (la referencia a la cara puede cambiar con el modelo; el plano que se vio, no).
+struct SectionCut {
+    int kind = 0;
+    double offset = 0.0;  // posición del corte (en el eje, o hacia dentro desde la cara)
+    bool flip = false;    // «ver el otro lado»
+    bool hasCustom = false;
+    std::array<double, 3> origin{0.0, 0.0, 0.0};  // solo con kind 3
+    std::array<double, 3> normal{0.0, 0.0, 1.0};  // solo con kind 3: la normal de la cara (hacia fuera del sólido)
+
+    friend bool operator==(const SectionCut&, const SectionCut&) = default;
+};
+
+// El plano de corte en el mundo: punto y normal de la parte que se QUITA (lo que queda es el otro lado). nullopt si el corte no
+// tiene plano (una cara elegida que no se guardó).
+struct SectionPlane {
+    std::array<double, 3> origin;
+    std::array<double, 3> normal;
+};
+std::optional<SectionPlane> sectionPlaneOf(const SectionCut& cut);
 
 // Lo que el usuario dejó a la vista; no afecta al modelo pero se recuerda.
 struct ViewState {
@@ -30,15 +53,26 @@ struct ViewState {
     // La cámara al guardar (O6): ojo (3), centro (3), arriba (3), escala y 1 si es ortogonal; vacía en los archivos anteriores. Es de
     // visualización: no cuenta para decidir si hay cambios sin guardar.
     std::vector<double> camera;
+    // La sección (MD6): hasta kMaxSectionCuts cortes que se suman (se ve lo que queda dentro de todos) y si estaba activa. Es un dato de
+    // vista: no toca el modelo, el historial ni la huella de las operaciones, pero sí cuenta como cambio sin guardar. Los archivos
+    // anteriores no la llevan (sin cortes, inactiva) y un lector antiguo ignora la clave nueva.
+    std::vector<SectionCut> sections;
+    bool sectionActive = false;
     // Solo al abrir: un aviso para quien lo abre (el contenido no coincide con su huella). No se guarda ni cuenta como cambio.
     std::string warning;
 
     friend bool operator==(const ViewState& a, const ViewState& b)
     {
         return a.hiddenBodies == b.hiddenBodies && a.sketchVisibility == b.sketchVisibility &&
-               a.originVisible == b.originVisible && a.groundVisible == b.groundVisible;
+               a.originVisible == b.originVisible && a.groundVisible == b.groundVisible && a.sections == b.sections &&
+               a.sectionActive == b.sectionActive;
     }
 };
+
+inline constexpr std::size_t kMaxSectionCuts = 3;
+
+// Lee la sección de su JSON a `view`; lo que no se entiende (texto roto, un tipo ajeno) deja la sección vacía e inactiva: nunca lanza.
+void readSection(const std::string& json, ViewState& view);
 
 // Todo lo que se escribe en un archivo, ya armado (JSON de cada operación, parámetros y los BREP importados, que se
 // comparten sin copiar). Se arma en el hilo que tiene el documento (es rápido) y se escribe en cualquier otro: así
