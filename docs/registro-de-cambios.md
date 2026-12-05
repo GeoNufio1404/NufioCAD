@@ -10,6 +10,15 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 5 dic. 2026 — GZ1: gizmo de Mover y Girar, parte 1 (cuadrados de plano, giro libre en pantalla y valor junto al cursor)
+En `feature/gizmo-avanzado-1` (sin fusionar; sin probar a mano: pasos de interfaz «Gizmo: arrastrar el cuadrado del plano XY…», «Gizmo: el giro libre en pantalla…» y «Gizmo: mientras se arrastra, el valor sale junto al cursor…», y filas GIZ.8 a GIZ.12 de la guía).
+- **Qué cambia:** al mover, un cuadradito entre cada par de flechas (XY, XZ, YZ) mueve en ese plano a la vez, con el ajuste a otros cuerpos de MD2 (cada eje por separado) y la rejilla con `Ctrl`; al girar, un anillo exterior gris que siempre mira a la cámara gira alrededor de la dirección de la vista (`Ctrl`: pasos de 15°); y mientras se arrastra una flecha, un cuadrado o un anillo, el valor (mm o grados, con signo) sale en una etiqueta junto al cursor y desaparece al soltar.
+- **Cómo:** `Viewport` guarda 7 formas de gizmo (0-2 flechas o anillos, 3-5 cuadrados, 6 anillo de pantalla con `Graphic3d_TMF_ZoomRotatePers`); señales nuevas `gizmoPlaneDragged(plano, a, b)` y `gizmoPressed(3..6)`, `gizmoScreenAxis()` y `setGizmoValueText()`. La matemática pura (corte rayo-plano, ángulo envuelto, giro de Rodrigues) está en `nuf/render/GizmoMath.hpp` con pruebas sin ventana. **Cómo se guarda el giro libre:** `MoveFeature` solo guarda tres giros X, Y, Z, así que el giro alrededor de la dirección de la vista se compone con la orientación de antes y se convierte a esos tres giros (`toTurns`), igual que ya hacían los anillos; no cambia el formato del archivo. Los cuadrados y el anillo de pantalla solo se dibujan con los tres ejes (Colocar un cuerpo nuevo, con X e Y, no cambia). El ajuste a cuerpos pasó de un solo juego de objetivos a uno por eje (`SnapSet`) para que un cuadrado ajuste dos ejes a la vez.
+- **Archivos:** `render/include/nuf/render/GizmoMath.hpp` (nuevo), `Viewport.hpp`, `Viewport.cpp`, `ViewportImpl.hpp`, `ViewportHandles.cpp`, `app/src/FeatureTools.hpp` y `FeatureToolsMore.cpp` (`MoveTool`), `InterfaceCheck_gz1.cpp` (nuevo) y su línea en `src/app/CMakeLists.txt`, `tests/test_gizmo_math.cpp` y su línea en `tests/CMakeLists.txt`.
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`.
+
+---
+
 ## 4 dic. 2026 — MD7: flecha arrastrable del largo en Rosca y Engranaje
 En `feature/md7-flecha` (sin fusionar; sin probar a mano: pasos de interfaz «MD7 flecha del largo…» y filas ROS.1, ROS.2, ENG.8 y ENG.9 de la guía).
 - **Qué cambia:** Rosca (largo) y Engranaje (ancho de cara) sacan en la vista la misma flecha naranja de Extruir, sobre el eje de la pieza y con la punta en el valor con signo. Al arrastrarla, el cuadro sigue al cursor (décimas, un valor por cuadro), cruzar el plano cambia el signo, la vista previa se calcula al soltar y aceptar es un solo paso de deshacer.
