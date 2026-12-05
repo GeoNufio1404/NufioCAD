@@ -50,6 +50,7 @@
 #include <QScreen>
 #include <QResizeEvent>
 #include <QDockWidget>
+#include <QTabBar>
 #include <QEvent>
 #include <QFileDialog>
 #include <QInputDialog>
@@ -90,9 +91,14 @@
 
 namespace nuf::app {
 
-MainWindow::MainWindow(QWidget* parent)
-    : QMainWindow(parent)
+MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
+    : QMainWindow(parent, flags)
 {
+    // QMainWindow siempre se construye como ventana (agrega Qt::Window a las banderas): para vivir dentro de otro widget hay que
+    // quitárselo después, y antes de mostrarla.
+    if (parent != nullptr && (flags & Qt::WindowType_Mask) == Qt::Widget) {
+        setWindowFlags(Qt::Widget | (flags & ~Qt::WindowType_Mask));
+    }
     // La barra de estado propia (con el spinner de carga a la izquierda del mensaje) se pone antes de que nadie pida la normal.
     statusBanner_ = new StatusBanner(this);
     setStatusBar(statusBanner_);
@@ -314,6 +320,7 @@ MainWindow::MainWindow(QWidget* parent)
         refreshModel();
     });
     commands_.changed.connect([this] {
+        closed_ = false;  // el documento cambió: si el anfitrión no la cerró al final, vuelve a tener copia
         updateUndoActions();
         updateTitle();
     });
@@ -340,7 +347,9 @@ MainWindow::MainWindow(QWidget* parent)
     // Recuerda tamaño de la ventana y distribución de paneles entre sesiones.
     defaultLayout_ = saveState(kLayoutVersion);
     const QSettings settings;
-    restoreGeometry(settings.value(QStringLiteral("ui/geometry")).toByteArray());
+    if (isWindow()) {
+        restoreGeometry(settings.value(QStringLiteral("ui/geometry")).toByteArray());  // dentro de otro widget manda el anfitrión
+    }
     // Si cambian las barras o los paneles, kLayoutVersion sube y la
     // distribución guardada (que ya no encaja) se descarta.
     restoreState(settings.value(QStringLiteral("ui/layout")).toByteArray(), kLayoutVersion);
@@ -357,6 +366,7 @@ MainWindow::MainWindow(QWidget* parent)
         const QFontMetrics metrics{QApplication::font()};
         metrics.horizontalAdvance(QStringLiteral("⛔⚠ℹ✓⏳→·…«»°²³"));
     });
+    watchLayout();
 }
 
 MainWindow::~MainWindow()
@@ -369,6 +379,17 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == viewport_ && busyBadge_ != nullptr && event->type() == QEvent::Resize) {
         busyBadge_->move(16, viewport_->height() - busyBadge_->height() - 16);
+    }
+    // Un panel que cambia de tamaño con el botón del ratón apretado es el usuario arrastrando el separador: cuenta como cambio de
+    // la distribución. (Si cambia solo porque cambió la ventana, no: así abrir y cerrar una ventana no toca lo guardado.)
+    const bool isDock = watched == navigatorDock_ || watched == propertiesDock_ || watched == timelineDock_;
+    if (isDock && layoutWatching_ &&
+        ((event->type() == QEvent::Resize && (QApplication::mouseButtons() & Qt::LeftButton)) || event->type() == QEvent::Close ||
+         (event->type() == QEvent::Move && static_cast<QDockWidget*>(watched)->isFloating() && (QApplication::mouseButtons() & Qt::LeftButton)))) {
+        scheduleLayoutSave();  // arrastrar el separador del panel, cerrarlo con su ×, o mover un panel flotante
+    }
+    if (watched == this && event->type() == QEvent::ChildAdded) {
+        QTimer::singleShot(0, this, &MainWindow::watchTabBars);  // las pestañas de paneles agrupados nacen al agrupar
     }
     if (watched == viewport_ && event->type() == QEvent::Resize) {
         placeRecoveryBar();
@@ -539,6 +560,8 @@ void MainWindow::adaptToSize()
     if (navigatorDock_ == nullptr || timelineDock_ == nullptr || ribbon_ == nullptr) {
         return;
     }
+    // Plegar y desplegar paneles por el tamaño no es un cambio de distribución del usuario (no se guarda como tal).
+    adaptingLayout_ = true;
     const bool narrow = width() < 1100;
     const bool low = height() < 640;
     if (narrow && !navigatorDock_->isHidden() && !navigatorAutoHidden_) {
@@ -555,6 +578,7 @@ void MainWindow::adaptToSize()
         timelineDock_->show();
         timelineAutoHidden_ = false;
     }
+    adaptingLayout_ = false;
     ribbon_->setCompact(low);
     // Solo en una ventana muy baja la barra de acceso rápido se esconde (deshacer y guardar siguen en el menú y con sus teclas):
     // hasta 520 px de alto cabe, y guardar y deshacer son lo que más se usa.
@@ -563,28 +587,98 @@ void MainWindow::adaptToSize()
     }
 }
 
-void MainWindow::closeEvent(QCloseEvent* event)
+bool MainWindow::maybeClose()
 {
     if (!maybeSave()) {
+        return false;
+    }
+    recovery_->discard();  // cierre normal: no hace falta la copia (es de esta ventana: la de otra no se toca)
+    closed_ = true;
+    return true;
+}
+
+void MainWindow::closeEvent(QCloseEvent* event)
+{
+    if (!maybeClose()) {
         event->ignore();
         return;
     }
-    recovery_->discard();  // cierre normal: no hace falta la copia
     QSettings settings;
-    // Los paneles que se plegaron solos por el tamaño vuelven a guardarse como visibles.
-    if (navigatorAutoHidden_) {
-        navigatorDock_->show();
-        navigatorAutoHidden_ = false;
+    if (layoutDirty_) {
+        // Quedó un cambio de distribución sin guardar (por ejemplo, hecho con la ventana angosta): los paneles que se plegaron solos
+        // por el tamaño vuelven a guardarse como visibles.
+        if (navigatorAutoHidden_) {
+            navigatorDock_->show();
+            navigatorAutoHidden_ = false;
+        }
+        if (timelineAutoHidden_) {
+            timelineDock_->show();
+            timelineAutoHidden_ = false;
+        }
+        saveLayout();
     }
-    if (timelineAutoHidden_) {
-        timelineDock_->show();
-        timelineAutoHidden_ = false;
+    if (isWindow()) {
+        settings.setValue(QStringLiteral("ui/geometry"), saveGeometry());  // solo una ventana de nivel superior tiene geometría propia
     }
-    settings.setValue(QStringLiteral("ui/geometry"), saveGeometry());
-    settings.setValue(QStringLiteral("ui/layout"), saveState(kLayoutVersion));
     // La ventana desaparece ya: lo que quede calculando se cancela y se espera después, sin que parezca colgada.
     hide();
     QMainWindow::closeEvent(event);
+}
+
+// La distribución de paneles es común a todas las ventanas: se guarda cuando el usuario la cambia (con un pequeño retraso, para no
+// escribir en cada píxel del arrastre) y cada ventana nueva parte de ella. Cerrar una ventana ya no la sobrescribe.
+void MainWindow::watchLayout()
+{
+    layoutTimer_ = new QTimer(this);
+    layoutTimer_->setSingleShot(true);
+    layoutTimer_->setInterval(600);
+    connect(layoutTimer_, &QTimer::timeout, this, &MainWindow::saveLayout);
+    for (QDockWidget* dock : {navigatorDock_, propertiesDock_, timelineDock_}) {
+        dock->installEventFilter(this);
+        connect(dock, &QDockWidget::dockLocationChanged, this, [this] { scheduleLayoutSave(); });
+        connect(dock, &QDockWidget::topLevelChanged, this, [this] { scheduleLayoutSave(); });
+        // Lo que hace el usuario (Ver › Paneles; el botón × del panel llega como evento de cierre, en eventFilter). No se usa
+        // visibilityChanged: también se emite cuando la ventana se muestra u oculta (cambiar de pestaña) y eso no es un cambio.
+        connect(dock->toggleViewAction(), &QAction::triggered, this, [this] { scheduleLayoutSave(); });
+    }
+    installEventFilter(this);
+    watchTabBars();
+    // Lo que pasa mientras se construye la ventana (restaurar la distribución, plegar por tamaño) no es un cambio del usuario.
+    QTimer::singleShot(0, this, [this] { layoutWatching_ = true; });
+}
+
+// Cambiar de pestaña en un grupo de paneles: las barras de pestañas son hijas directas de la ventana.
+void MainWindow::watchTabBars()
+{
+    for (QTabBar* bar : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (!bar->property("nufLayoutWatched").toBool()) {
+            bar->setProperty("nufLayoutWatched", true);
+            connect(bar, &QTabBar::currentChanged, this, [this] {
+                if (QApplication::mouseButtons() & Qt::LeftButton) {
+                    scheduleLayoutSave();
+                }
+            });
+        }
+    }
+}
+
+void MainWindow::scheduleLayoutSave()
+{
+    // Una ventana oculta (cerrándose, o una pestaña que no se ve) o los paneles que plegó adaptToSize no son un cambio del usuario.
+    if (!layoutWatching_ || adaptingLayout_ || !isVisible()) {
+        return;
+    }
+    layoutDirty_ = true;
+    layoutTimer_->start();
+}
+
+void MainWindow::saveLayout()
+{
+    if (navigatorAutoHidden_ || timelineAutoHidden_) {
+        return;  // con paneles plegados por el tamaño no se guarda tal cual: se guarda al cerrar, con ellos visibles
+    }
+    QSettings().setValue(QStringLiteral("ui/layout"), saveState(kLayoutVersion));
+    layoutDirty_ = false;
 }
 
 void MainWindow::createDocks()
@@ -738,6 +832,17 @@ void MainWindow::updateTitle()
     }
     setWindowTitle(name + QStringLiteral("[*]"));
     setWindowModified(hasUnsavedWork());
+    // El anfitrión de pestañas muestra el nombre y el «sin guardar» en la pestaña: se avisa solo cuando cambian.
+    {
+        const QString shown = name.isEmpty() ? QStringLiteral("Sin título") : name;
+        const bool modified = hasUnsavedWork();
+        if (!titlePublished_ || shown != lastTitleName_ || modified != lastTitleModified_) {
+            titlePublished_ = true;
+            lastTitleName_ = shown;
+            lastTitleModified_ = modified;
+            emit titleChanged(shown, modified);
+        }
+    }
     if (docTitle_ != nullptr) {
         docTitle_->setText(name.isEmpty() ? QStringLiteral("Sin título") : name + (hasUnsavedWork() ? QStringLiteral(" •") : QString()));
     }

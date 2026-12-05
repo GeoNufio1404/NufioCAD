@@ -28,6 +28,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
+#include <QMetaMethod>
 #include <QMimeData>
 #include <QPushButton>
 #include <QSettings>
@@ -218,12 +219,81 @@ void MainWindow::newDocument()
 
 void MainWindow::openDocument()
 {
-    if (!maybeSave()) {
-        return;
-    }
     const QString file = QFileDialog::getOpenFileName(this, QStringLiteral("Abrir"), lastDirectory(), fileFilter());
     if (!file.isEmpty()) {
-        openPath(toPath(file));
+        openFile(toPath(file));
+    }
+}
+
+QString MainWindow::displayName() const
+{
+    return lastTitleName_;
+}
+
+bool MainWindow::isBlank() const
+{
+    return document_.featureCount() == 0 && !hasUnsavedWork() && path_.empty() && !isEditing();
+}
+
+// Abrir un archivo desde Abrir, Recientes o arrastrando: una ventana en blanco (o que ya tiene ese mismo archivo) lo abre aquí, tras
+// preguntar si hay cambios; una que tiene otro diseño NO lo sustituye (como antes, que se perdía de vista el trabajo): el archivo se
+// abre en otra ventana. Abrir no destruye nada, así que no hace falta preguntar.
+void MainWindow::openFile(const std::filesystem::path& path)
+{
+    const bool sameFile = docLock_ && docLock_->isFor(path);
+    if (isBlank() || sameFile) {
+        if (maybeSave()) {
+            openPath(path);
+        }
+        return;
+    }
+    openInOtherWindow(path);
+}
+
+void MainWindow::openInOtherWindow(const std::filesystem::path& path)
+{
+    if (isSignalConnected(QMetaMethod::fromSignal(&MainWindow::openInNewWindowRequested))) {
+        emit openInNewWindowRequested(fromPath(path));  // el anfitrión de pestañas lo abre en una pestaña nueva
+        return;
+    }
+    MainWindow* other = createSiblingWindow();
+    other->show();
+    if (!other->openPath(path)) {
+        other->close();  // no se pudo abrir (o se canceló): la ventana en blanco no se queda sobrando
+    }
+}
+
+MainWindow* MainWindow::createSiblingWindow()
+{
+    auto* other = new MainWindow();
+    other->setAttribute(Qt::WA_DeleteOnClose);
+    if (isWindow() && !isMaximized() && !isFullScreen()) {
+        other->move(frameGeometry().topLeft() + QPoint(32, 32));  // en cascada: no tapa justo a la ventana de origen
+    }
+    return other;
+}
+
+void MainWindow::newWindow()
+{
+    if (isSignalConnected(QMetaMethod::fromSignal(&MainWindow::newWindowRequested))) {
+        emit newWindowRequested();
+        return;
+    }
+    createSiblingWindow()->show();
+}
+
+void MainWindow::quit()
+{
+    if (isSignalConnected(QMetaMethod::fromSignal(&MainWindow::quitRequested))) {
+        emit quitRequested();
+        return;
+    }
+    // Solo las MainWindow (no los paneles flotantes, que también son ventanas de nivel superior: cerrarlos antes de guardar la
+    // distribución la dejaría sin ellos). Cada una pregunta si hay cambios; si una cancela, se detiene.
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = qobject_cast<MainWindow*>(widget); window != nullptr && window->isVisible() && !window->close()) {
+            break;
+        }
     }
 }
 
@@ -463,9 +533,7 @@ void MainWindow::openRecent(const QString& path)
         }
         return;
     }
-    if (maybeSave()) {
-        openPath(toPath(path));
-    }
+    openFile(toPath(path));
 }
 
 bool MainWindow::writeTo(const std::filesystem::path& path)
@@ -714,8 +782,8 @@ void MainWindow::dropEvent(QDropEvent* event)
             QMetaObject::invokeMethod(this, [this, file] {
                 if (isStep(file)) {
                     importStepFile(toPath(file));
-                } else if (maybeSave()) {
-                    openPath(toPath(file));
+                } else {
+                    openFile(toPath(file));
                 }
             }, Qt::QueuedConnection);
             return;
@@ -725,6 +793,9 @@ void MainWindow::dropEvent(QDropEvent* event)
 
 void MainWindow::saveRecovery()
 {
+    if (closed_) {
+        return;  // cerrada (puede seguir viva y oculta): lo descartado con «No guardar» no se vuelve a guardar
+    }
     if (hasUnsavedWork()) {
         recovery_->writeAsync(document_, currentView(), QString::fromStdU16String(path_.u16string()));
     } else {

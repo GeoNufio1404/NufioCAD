@@ -10,6 +10,17 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 5 dic. 2026 — PE1: pestañas, pieza 1 (varias ventanas de diseño a la vez, sin pisarse, y empotrables)
+En `feature/pestanas-1` (sin fusionar; sin probar a mano: pasos de interfaz «Pestañas 1.1…1.7» y filas `PES.1…PES.8` de la guía). Prepara `MainWindow` para el anfitrión de pestañas (pieza 2).
+- **Qué cambia:** pueden existir varias `MainWindow` a la vez en el mismo proceso (cada una con su documento, historial, visor, copia de recuperación y bloqueo de archivo) y una `MainWindow` puede vivir dentro de otro widget (`MainWindow(parent, Qt::Widget)`). Nuevo: señal `titleChanged(nombre, sinGuardar)`, `bool maybeClose()` (pregunta si guardar; la usa `closeEvent` y la puede llamar el anfitrión), `displayName()`, `isModified()`. Archivo › **Nueva ventana** (Ctrl+Mayús+N). Abrir un archivo (Abrir, Recientes, arrastrar) estando la ventana con otro diseño ya **no lo sustituye**: lo abre en otra ventana (si la actual está en blanco, lo abre ahí). Salir cierra todas las ventanas (cada una pregunta).
+- **Arreglos de fondo:** (1) la distribución de paneles (`ui/layout`) se guarda al cambiarla el usuario y no al cerrar, así que cerrar una ventana ya no pisa lo que dejó otra; (2) la geometría (`ui/geometry`) solo la restaura y guarda una ventana de nivel superior; (3) el bloqueo de la copia de recuperación se daba por «viejo» a los 30 s (por defecto de `QLockFile`), de modo que otra ventana o instancia que buscaba copias huérfanas podía tomar el de una ventana viva y ofrecer (y al restaurar, borrar) su copia: ahora solo es viejo si su proceso ya no existe (`setStaleLockTime(0)`, como ya hacía `DocumentLock`).
+- **Vuelta 2:** una ventana cerrada con «No guardar» (`closed_`) ya no escribe copia de recuperación; Salir cierra solo las `MainWindow` (no los paneles flotantes); la distribución también se guarda al mover un panel flotante y al cambiar de pestaña en un grupo de paneles.
+- **No se comparte** el controlador gráfico de OpenCASCADE entre visores (ver informe PE1): cada visor sigue con el suyo.
+- **Archivos:** `MainWindow.hpp/.cpp`, `MainWindowFiles.cpp`, `MainWindowMenus.cpp`, `Recovery.cpp`, `InterfaceCheck_pe1.cpp`, `src/app/CMakeLists.txt`, documentación.
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`. Solo lo de abrir en otra ventana: `openFile` en `MainWindowFiles.cpp` (volver a `maybeSave` + `openPath`).
+
+---
+
 ## 5 dic. 2026 — GZ1: gizmo de Mover y Girar, parte 1 (cuadrados de plano, giro libre en pantalla y valor junto al cursor)
 En `feature/gizmo-avanzado-1` (sin fusionar; sin probar a mano: pasos de interfaz «Gizmo: arrastrar el cuadrado del plano XY…», «Gizmo: el giro libre en pantalla…» y «Gizmo: mientras se arrastra, el valor sale junto al cursor…», y filas GIZ.8 a GIZ.12 de la guía).
 - **Qué cambia:** al mover, un cuadradito entre cada par de flechas (XY, XZ, YZ) mueve en ese plano a la vez, con el ajuste a otros cuerpos de MD2 (cada eje por separado) y la rejilla con `Ctrl`; al girar, un anillo exterior gris que siempre mira a la cámara gira alrededor de la dirección de la vista (`Ctrl`: pasos de 15°); y mientras se arrastra una flecha, un cuadrado o un anillo, el valor (mm o grados, con signo) sale en una etiqueta junto al cursor y desaparece al soltar.

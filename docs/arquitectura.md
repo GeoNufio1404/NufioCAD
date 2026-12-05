@@ -110,8 +110,10 @@ flowchart TB
 | `BackgroundRun` | Ejecuta un cálculo en un hilo y avisa al terminar (vistas previas) |
 | `ExpressionSpinBox`, `ValueInput`, `Units` | Cuadros numéricos con expresiones y unidades; valores junto al cursor |
 | `ExportDialog`, `ParametersDialog`, `BodiesDialog`, `SettingsDialog` | Diálogos |
-| `Recovery`, `CrashHandler` | Copia de recuperación cada minuto; informe y volcado si el programa se cierra por un fallo (Windows) |
+| `Recovery`, `CrashHandler` | Copia de recuperación cada minuto (una por ventana, con su archivo de bloqueo), bloqueo de un archivo abierto (`DocumentLock`); informe y volcado si el programa se cierra por un fallo (Windows) |
 | `InterfaceCheck`, `SelfCheck` | Prueba automática de la interfaz (`--prueba-interfaz`) y autoprueba del stack (`--self-check`) |
+
+**Varias ventanas (pestañas, pieza 1).** `MainWindow` no guarda estado global: documento, historial, visor, recuperación y bloqueo son de cada instancia, así que puede haber varias a la vez en el proceso y una puede construirse como hija de otro widget (`MainWindow(parent, Qt::Widget)`). Lo que sí es de todo el proceso, a propósito: `Units` (la unidad elegida y su escala en `sketch`/`geometry::display`), los `QSettings` de preferencias, `TaskPool` y el portapapeles. La distribución de paneles (`ui/layout`) es común: se guarda al cambiarla el usuario, no al cerrar; la geometría (`ui/geometry`) solo la maneja una ventana de nivel superior. Para el anfitrión: `titleChanged(nombre, sinGuardar)`, `maybeClose()` (pregunta si guardar y borra la copia de recuperación; después se destruye la ventana, sin `close()`), y las señales `newWindowRequested`, `openInNewWindowRequested(ruta)` y `quitRequested`: con alguien conectado, él decide; sin nadie, la ventana abre otra de nivel superior o cierra todas. Cada `Viewport` crea su propio controlador gráfico de OpenCASCADE (no se comparte; ver informe PE1).
 
 ---
 
