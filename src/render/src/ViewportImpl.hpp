@@ -113,6 +113,8 @@ public:
     std::uint64_t busyToken = 0;
     geometry::Shape pendingTool;      // el sólido de la vista previa de una herramienta, a la espera de su malla
     bool pendingToolRemoves = false;
+    geometry::Shape toolPreviewShape;  // el sólido de la vista previa que se está viendo ahora (para no rehacerla igual)
+    bool toolPreviewRemoves = false;
 
     void setBusy(bool on);
 

@@ -395,9 +395,18 @@ TopoDS_Shape Viewport::Impl::allBodies() const
 
 void Viewport::Impl::showToolPreview(const geometry::Shape& tool, bool removes)
 {
-    clearToolPreview();
     if (tool.isNull()) {
+        clearToolPreview();
         return;
+    }
+    // La vista previa anterior NO se quita aquí: se sigue viendo hasta que la nueva está lista y se cambia de golpe (MD4 C).
+    // Antes se vaciaba primero y, con un sólido pesado, la pieza desaparecía los instantes que tardaba su malla en segundo
+    // plano (un destello vacío a cada paso de un arrastre).
+    for (Handle(AIS_Shape)* extra : {&toolFaces, &toolEdges}) {
+        if (!extra->IsNull()) {
+            context->Remove(*extra, false);
+            extra->Nullify();
+        }
     }
     pendingTool = tool;
     pendingToolRemoves = removes;
@@ -412,9 +421,13 @@ void Viewport::Impl::showToolPreview(const geometry::Shape& tool, bool removes)
 
 void Viewport::Impl::showPendingTool()
 {
-    if (pendingTool.isNull() || !toolPreview.IsNull() || needsMesh(pendingTool)) {
+    if (pendingTool.isNull() || needsMesh(pendingTool)) {
         return;
     }
+    if (!toolPreview.IsNull() && toolPreviewShape.impl() == pendingTool.impl() && toolPreviewRemoves == pendingToolRemoves) {
+        return;  // la que se ve ya es esta
+    }
+    Handle(AIS_Shape) previous = toolPreview;
     toolPreview = new AIS_Shape(geometry::occtShape(pendingTool));
     toolPreview->SetColor(toolPreviewColor());
     toolPreview->SetTransparency(previewTransparency(0.55));
@@ -427,6 +440,11 @@ void Viewport::Impl::showPendingTool()
         toolPreview->Attributes()->SetAutoTriangulation(false);
     }
     context->Display(toolPreview, AIS_Shaded, -1, false);
+    if (!previous.IsNull()) {
+        context->Remove(previous, false);  // lo antiguo se quita en el mismo cuadro en que sale lo nuevo
+    }
+    toolPreviewShape = pendingTool;
+    toolPreviewRemoves = pendingToolRemoves;
 }
 
 void Viewport::Impl::showToolEdges(const geometry::Shape& body, const std::vector<int>& edges)
@@ -528,6 +546,7 @@ void Viewport::Impl::clearToolPreview()
         context->Remove(toolPreview, false);
         toolPreview.Nullify();
     }
+    toolPreviewShape = geometry::Shape();
 }
 
 ModelSelection Viewport::Impl::modelSelection() const

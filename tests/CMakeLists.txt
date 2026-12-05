@@ -40,9 +40,12 @@ add_executable(nuf_tests
     test_generator_placement.cpp
     test_acid.cpp
     test_accept_reuse.cpp
-    test_profile_ref.cpp)
+    test_profile_ref.cpp
+    test_navigator_diff.cpp)
 
 nuf_set_warnings(nuf_tests)
+# NavigatorDiff.hpp (MD4) es una cabecera pura, sin Qt, que vive junto al navegador.
+target_include_directories(nuf_tests PRIVATE ${CMAKE_SOURCE_DIR}/src/app/src)
 target_compile_definitions(nuf_tests PRIVATE NUF_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
 target_link_libraries(nuf_tests PRIVATE
     nuf::document

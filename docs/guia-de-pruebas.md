@@ -1274,6 +1274,19 @@ Fase 13, F6. Mismos archivos que antes, con menos memoria.
 4. **Impresión 3D**: exporta STL de varias piezas y ábrelas en tu slicer (¿cerradas, en mm, sin caras invertidas?).
 5. **Claridad**: ¿qué cosa te costó descubrir sin ayuda? Eso es feedback de UX muy valioso.
 
+### 5.y Navegador incremental y dibujo sin destello (MD4)
+
+Automática: `nuf_tests "[navigator]"` (sin ventana; `[.nav-bench]` mide). Pasos de la prueba de interfaz (la corre quien integra): `NUF_PRUEBA_SOLO="MD4"`.
+
+| ID | Qué hacer | Qué debe pasar |
+|---|---|---|
+| `DIB.1` | Diseño con varias operaciones: pliega la carpeta «Sketches», elige un cuerpo en el navegador y añade otra operación (por ejemplo una caja). | «Sketches» sigue plegada, el cuerpo sigue elegido y el navegador no salta al principio de la lista. |
+| `DIB.2` | Con muchas operaciones (200) y el navegador desplazado a mitad, añade o borra una. | El navegador no parpadea ni se desplaza; solo aparece o desaparece esa fila. |
+| `DIB.3` | Renombra un cuerpo, ocúltalo con su casilla, fíjalo (clic derecho › Fijar): | La fila cambia de texto, casilla y candado sin que se pierda la elección de las demás. |
+| `DIB.4` | Mueve una operación del historial (arrastrando su ficha) que cambie el orden de los cuerpos. | Los cuerpos del navegador se reordenan; los componentes y lo elegido se conservan. |
+| `DIB.5` | Abre Rosca (M20×60) o un engranaje de 80 dientes y mueve un valor varias veces. | La vista previa antigua se ve hasta que sale la nueva: nunca desaparece la pieza entre medias. |
+| `DIB.6` | Cambia el diámetro de un cilindro con una rosca encima. | Durante el cálculo se sigue viendo la pieza anterior; la nueva la reemplaza de golpe. |
+
 ### 5.x Aceptar sin recalcular (MD3 / M1)
 
 Automática: `nuf_tests "[m1]"` (sin ventana). Manual, con la interfaz:
