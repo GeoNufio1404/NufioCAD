@@ -17,6 +17,7 @@
 #include "FieldMarks.hpp"
 #include <QString>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -139,6 +140,15 @@ protected:
     // Flechas X e Y en la vista para arrastrar la posición de lo que se está colocando (sobre un plano de origen XY): así
     // se aparta el cuerpo nuevo de lo que ya hay en el origen sin escribir números. createPlacement() lo activa.
     void syncPlacementGizmo();
+    // --- MD7: flecha arrastrable del largo (Rosca y Engranaje; Extruir tiene la suya propia) ---
+    // Saca en la vista la misma flecha que Extruir sobre el eje de la pieza, con la punta en el valor de «box» (con signo: el signo
+    // es el sentido). «axis» da el arranque y la dirección (normal) de la flecha con los valores de ahora, o nullopt si no toca
+    // (la herramienta está en un modo sin largo). Se llama una vez desde createFields; la flecha se coloca sola tras cada vista previa.
+    void enableDistanceArrow(QDoubleSpinBox* box, std::function<std::optional<std::pair<sketch::Vec3, sketch::Vec3>>()> axis);
+    // De los píxeles que da el visor al valor del cuadro: el mismo ajuste que Extruir (décimas).
+    static double snapDragDistance(double raw);
+    // Coloca o quita la flecha según lo que dé «axis» (la llama la vista previa al terminar).
+    void syncDistanceArrow();
     // Registra un cuadro numérico como el campo «key» de la operación, para
     // poder ligarlo a parámetros (se llama al crearlo en createFields).
     void field(const char* key, QDoubleSpinBox* box)
@@ -222,6 +232,13 @@ private:
     std::vector<std::pair<std::string, QDoubleSpinBox*>> arrowBoxes_;  // los que tienen flecha
     std::string focusedKey_;                                           // la medida que se edita ahora
     QTimer* previewTimer_ = nullptr;
+    // MD7: la flecha arrastrable del largo (ver enableDistanceArrow).
+    QDoubleSpinBox* arrowDistanceBox_ = nullptr;
+    std::function<std::optional<std::pair<sketch::Vec3, sketch::Vec3>>()> arrowDistanceAxis_;
+    QTimer* arrowDragTimer_ = nullptr;  // agrupa los movimientos del ratón: un valor por cuadro, no uno por evento
+    double arrowPending_ = 0.0;
+    bool arrowDragging_ = false;  // mientras se arrastra no se recalcula la vista previa: se calcula al soltar
+    bool arrowShown_ = false;     // la última vez que se colocó, la flecha estaba en la vista
     // MD3 / M1: el resultado de la última vista previa terminada (ver takePrecomputed) y un contador que sube con cada
     // cambio de la herramienta (updatePreview): un resultado solo se guarda si nadie tocó nada mientras se calculaba.
     std::optional<document::Precomputed> precomputed_;
