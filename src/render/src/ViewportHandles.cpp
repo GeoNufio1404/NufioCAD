@@ -1,5 +1,7 @@
 #include "ViewportImpl.hpp"
 
+#include <nuf/render/GizmoMath.hpp>
+
 #include <BRepMesh_IncrementalMesh.hxx>
 
 #include <algorithm>
@@ -85,7 +87,11 @@ void Viewport::Impl::placeGizmoShape(const Handle(AIS_Shape)& shape, const gp_Pn
 {
     // Con «ZoomPers» las coordenadas de la forma son locales: su origen está en el punto fijo (en píxeles), así que mover el
     // gizmo es mover ese punto, sin ubicación propia.
-    context->SetTransformPersistence(shape, new Graphic3d_TransformPers(Graphic3d_TMF_ZoomPers, at));
+    // GZ1: el anillo de giro en pantalla además se orienta siempre hacia la cámara («ZoomRotatePers»): sus coordenadas
+    // locales son las de la pantalla, así que su eje Z es el de la vista.
+    const bool screenRing = shape == gizmoShapes[6];
+    context->SetTransformPersistence(
+        shape, new Graphic3d_TransformPers(screenRing ? Graphic3d_TMF_ZoomRotatePers : Graphic3d_TMF_ZoomPers, at));
 }
 
 void Viewport::Impl::showGizmo(Viewport::GizmoKind kind, const sketch::Vec3& origin)
@@ -150,6 +156,43 @@ void Viewport::Impl::showGizmo(Viewport::GizmoKind kind, const sketch::Vec3& ori
         context->Display(ais, AIS_Shaded, 0, false);
         gizmoShapes[k] = ais;
     }
+    if (gizmoMask != 7) {
+        return;  // colocar un cuerpo nuevo (solo X e Y) no usa los cuadrados ni el anillo de pantalla
+    }
+    // GZ1: los extras. Cada uno es una sola forma con su propia selección.
+    const auto display = [&](int index, const TopoDS_Shape& shape, const Quantity_Color& color) {
+        Handle(AIS_Shape) ais = new AIS_Shape(shape);
+        ais->SetColor(color);
+        ais->Attributes()->SetFaceBoundaryDraw(false);
+        ais->SetOwnDeviationCoefficient(0.05);
+        ais->SetOwnDeviationAngle(0.6);
+        ais->SetZLayer(Graphic3d_ZLayerId_Topmost);
+        gizmoShapes[index] = ais;
+        placeGizmoShape(ais, gizmoOrigin);
+        context->Display(ais, AIS_Shaded, 0, false);
+    };
+    if (kind == Viewport::GizmoKind::Move) {
+        // Un cuadradito entre cada par de flechas, del color del eje que es normal al plano; fino, pero con grosor para
+        // poder agarrarlo desde cualquier lado.
+        for (int plane = 3; plane <= 5; ++plane) {
+            const std::array<int, 2> in = gizmoPlaneAxes(plane);
+            const int normal = gizmoPlaneNormal(plane);
+            double corner[3] = {0.0, 0.0, 0.0};
+            double extent[3] = {0.0, 0.0, 0.0};
+            for (const int a : in) {
+                corner[a] = 0.28 * size;
+                extent[a] = 0.22 * size;
+            }
+            corner[normal] = -0.01 * size;
+            extent[normal] = 0.02 * size;
+            display(plane, BRepPrimAPI_MakeBox(gp_Pnt(corner[0], corner[1], corner[2]), extent[0], extent[1], extent[2]).Shape(),
+                    colors[normal]);
+        }
+    } else {
+        // El anillo exterior, en el plano de la pantalla (por eso gira alrededor de la dirección de la vista).
+        display(6, BRepPrimAPI_MakeTorus(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 1.1 * size, 0.026 * size).Shape(),
+                rgb(0xD8, 0xDC, 0xE6));
+    }
 }
 
 std::optional<gp_Pnt> Viewport::Impl::dragPlanePoint(const Vec2i& pixel) const
@@ -204,7 +247,7 @@ std::optional<double> Viewport::Impl::gizmoRingAngle(const Vec2i& pixel, const g
 
 void Viewport::Impl::hideOtherGizmoShapes(int keep)
 {
-    for (int k = 0; k < 3; ++k) {
+    for (int k = 0; k < kGizmoShapes; ++k) {
         if (k != keep && !gizmoShapes[k].IsNull() && context->IsDisplayed(gizmoShapes[k])) {
             context->Erase(gizmoShapes[k], false);
         }
@@ -220,11 +263,68 @@ void Viewport::Impl::restoreGizmoShapes()
     }
 }
 
+std::optional<gp_Pnt> Viewport::Impl::gizmoCursorOnPlane(const Vec2i& pixel, const gp_Pnt& point, const gp_Dir& normal) const
+{
+    double x = 0, y = 0, z = 0, dx = 0, dy = 0, dz = 0;
+    view->ConvertWithProj(pixel.x(), pixel.y(), x, y, z, dx, dy, dz);
+    const auto hit = gizmo::rayPlaneHit({x, y, z}, {dx, dy, dz}, {point.X(), point.Y(), point.Z()},
+                                        {normal.X(), normal.Y(), normal.Z()});
+    if (!hit) {
+        return std::nullopt;  // el plano se ve de canto
+    }
+    return gp_Pnt((*hit)[0], (*hit)[1], (*hit)[2]);
+}
+
+std::optional<std::pair<double, double>> Viewport::Impl::gizmoPlaneAmount(const Vec2i& pixel) const
+{
+    const auto hit = gizmoCursorOnPlane(pixel, gizmoDragOrigin, gizmoAxis(gizmoPlaneNormal(gizmoActive)));
+    if (!hit) {
+        return std::nullopt;
+    }
+    const gp_Vec moved(gizmoPlaneGrab, *hit);
+    const std::array<int, 2> in = gizmoPlaneAxes(gizmoActive);
+    return std::make_pair(moved.Dot(gp_Vec(gizmoAxis(in[0]))), moved.Dot(gp_Vec(gizmoAxis(in[1]))));
+}
+
 bool Viewport::Impl::startGizmoDrag(int k, const Vec2i& pixel)
 {
     gizmoDragOrigin = gizmoOrigin;
     gizmoClock.restart();
     gizmoHasPending = false;
+    if (k >= 3 && k <= 5) {
+        // GZ1: un cuadrado de plano: se mide lo que se lleva el cursor sobre ese plano desde el punto agarrado.
+        const auto hit = gizmoCursorOnPlane(pixel, gizmoDragOrigin, gizmoAxis(gizmoPlaneNormal(k)));
+        if (!hit) {
+            return false;
+        }
+        gizmoPlaneGrab = *hit;
+        gizmoActive = k;
+        return true;
+    }
+    if (k == 6) {
+        // GZ1: giro libre en pantalla: el eje es la dirección hacia quien mira (la contraria al rayo del cursor), y los
+        // ángulos se miden desde donde se agarró el anillo, sobre el plano de la pantalla que pasa por el centro.
+        double x = 0, y = 0, z = 0, dx = 0, dy = 0, dz = 0;
+        view->ConvertWithProj(pixel.x(), pixel.y(), x, y, z, dx, dy, dz);
+        const gp_Vec toViewer = -gp_Vec(dx, dy, dz);
+        if (toViewer.Magnitude() < 1e-12) {
+            return false;
+        }
+        gizmoScreenNormal = gp_Dir(toViewer);
+        const auto hit = gizmoCursorOnPlane(pixel, gizmoDragOrigin, gizmoScreenNormal);
+        if (!hit) {
+            return false;
+        }
+        const gp_Vec from(gizmoDragOrigin, *hit);
+        if (from.Magnitude() < 1e-9) {
+            return false;
+        }
+        gizmoScreenRef = gp_Dir(from);
+        gizmoGrab = 0.0;
+        gizmoTotal = 0.0;
+        gizmoActive = k;
+        return true;
+    }
     if (gizmoKind == Viewport::GizmoKind::Move) {
         const auto t = gizmoLineParameter(pixel, gizmoDragOrigin, k);
         if (!t) {
@@ -247,6 +347,20 @@ bool Viewport::Impl::startGizmoDrag(int k, const Vec2i& pixel)
 
 std::optional<double> Viewport::Impl::gizmoDragAmount(const Vec2i& pixel)
 {
+    if (gizmoActive == 6) {
+        // GZ1: el ángulo del cursor alrededor del centro, en el plano de la pantalla, desde donde se agarró; seguido de
+        // forma continua (más de una vuelta sin saltos).
+        const auto hit = gizmoCursorOnPlane(pixel, gizmoDragOrigin, gizmoScreenNormal);
+        if (!hit) {
+            return std::nullopt;
+        }
+        const gp_Vec from(gizmoDragOrigin, *hit);
+        const gp_Vec ref(gizmoScreenRef);
+        const double angle = std::atan2(from.Dot(gp_Vec(gizmoScreenNormal).Crossed(ref)), from.Dot(ref));
+        gizmoTotal += gizmo::wrapAngle(angle - gizmoGrab);
+        gizmoGrab = angle;
+        return gizmoTotal;
+    }
     if (gizmoKind == Viewport::GizmoKind::Move) {
         const auto t = gizmoLineParameter(pixel, gizmoDragOrigin, gizmoActive);
         return t ? std::optional<double>(*t - gizmoGrab) : std::nullopt;

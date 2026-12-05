@@ -1,5 +1,6 @@
 #include <QColor>
 #include <QApplication>
+#include <QLabel>
 #include <QCursor>
 #include <QPainter>
 #include <QPen>
@@ -404,8 +405,72 @@ std::optional<QPointF> Viewport::worldToPixel(const sketch::Vec3& point) const
 void Viewport::hideGizmo()
 {
     impl_->hideGizmo();
+    setGizmoValueText(QString());
     impl_->view->Invalidate();
     update();
+}
+
+sketch::Vec3 Viewport::gizmoScreenAxis() const
+{
+    return {impl_->gizmoScreenNormal.X(), impl_->gizmoScreenNormal.Y(), impl_->gizmoScreenNormal.Z()};
+}
+
+namespace {
+// El valor del arrastre va debajo y a la derecha del cursor; si no cabe, del otro lado (siempre dentro del visor).
+void placeGizmoValueLabel(QLabel* label, const QWidget* viewport, const QPointF& cursor)
+{
+    constexpr int kGap = 18;
+    int x = int(cursor.x()) + kGap;
+    int y = int(cursor.y()) + kGap;
+    if (x + label->width() > viewport->width()) {
+        x = int(cursor.x()) - kGap - label->width();
+    }
+    if (y + label->height() > viewport->height()) {
+        y = int(cursor.y()) - kGap - label->height();
+    }
+    label->move(std::max(0, x), std::max(0, y));
+}
+}
+
+void Viewport::setGizmoValueText(const QString& text)
+{
+    QLabel*& label = impl_->gizmoValueLabel;
+    if (text.isEmpty()) {
+        if (label != nullptr) {
+            label->hide();
+        }
+        return;
+    }
+    if (label == nullptr) {
+        label = new QLabel(this);
+        label->setAttribute(Qt::WA_TransparentForMouseEvents);  // nunca estorba al arrastre
+        label->setStyleSheet(QStringLiteral("QLabel { background: rgba(20, 24, 32, 225); color: #ffffff; "
+                                            "border: 1px solid #3FD0E0; border-radius: 4px; padding: 2px 7px; font-weight: 600; }"));
+    }
+    if (label->text() != text) {
+        label->setText(text);
+        label->adjustSize();
+    }
+    placeGizmoValueLabel(label, this, impl_->gizmoCursor);
+    if (!label->isVisible()) {
+        label->show();
+        label->raise();
+    }
+}
+
+QString Viewport::gizmoValueText() const
+{
+    return impl_->gizmoValueLabel != nullptr ? impl_->gizmoValueLabel->text() : QString();
+}
+
+bool Viewport::gizmoValueVisible() const
+{
+    return impl_->gizmoValueLabel != nullptr && impl_->gizmoValueLabel->isVisible();
+}
+
+QRect Viewport::gizmoValueGeometry() const
+{
+    return impl_->gizmoValueLabel != nullptr ? impl_->gizmoValueLabel->geometry() : QRect();
 }
 
 void Viewport::isolateGizmo(int axis)
@@ -832,7 +897,11 @@ void Viewport::flushGizmoDrag()
     if (impl_->gizmoHasPending && impl_->gizmoActive >= 0) {
         impl_->gizmoHasPending = false;
         impl_->gizmoClock.restart();
-        emit gizmoDragged(impl_->gizmoActive, impl_->gizmoPending);
+        if (impl_->gizmoActive >= 3 && impl_->gizmoActive <= 5) {
+            emit gizmoPlaneDragged(impl_->gizmoActive, impl_->gizmoPending, impl_->gizmoPending2);
+        } else {
+            emit gizmoDragged(impl_->gizmoActive, impl_->gizmoPending);
+        }
     }
 }
 
@@ -849,7 +918,7 @@ void Viewport::mousePressEvent(QMouseEvent* event)
         // ¿Se agarra una flecha o un anillo?
         impl_->context->MoveTo(point.x(), point.y(), impl_->view, false);
         if (impl_->context->HasDetected()) {
-            for (int k = 0; k < 3; ++k) {
+            for (int k = 0; k < Impl::kGizmoShapes; ++k) {
                 if (impl_->context->DetectedInteractive() == impl_->gizmoShapes[k] && impl_->startGizmoDrag(k, point)) {
                     emit gizmoPressed(k);
                     break;
@@ -940,6 +1009,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent* event)
         flushGizmoDrag();  // lo último que se movió llega antes de soltar
         const int axis = impl_->gizmoActive;
         impl_->gizmoActive = -1;
+        setGizmoValueText(QString());  // el valor junto al cursor desaparece al soltar
         emit gizmoReleased(axis);
     } else if (event->button() == Qt::LeftButton && impl_->handleDragging) {
         impl_->handleDragging = false;
@@ -1023,11 +1093,25 @@ void Viewport::mouseMoveEvent(QMouseEvent* event)
 {
     const qreal ratio = devicePixelRatioF();
     const Vec2i point(int(event->position().x() * ratio), int(event->position().y() * ratio));
+    impl_->gizmoCursor = event->position();
     if (impl_->gizmoActive >= 0) {
         if (event->modifiers() & Qt::AltModifier) {
             impl_->dragUsedAlt = true;  // Alt desactiva el ajuste a otros cuerpos: al soltarlo no debe abrirse el menú de Windows
         }
-        if (const auto amount = impl_->gizmoDragAmount(point)) {
+        if (impl_->gizmoValueLabel != nullptr && impl_->gizmoValueLabel->isVisible()) {
+            placeGizmoValueLabel(impl_->gizmoValueLabel, this, impl_->gizmoCursor);  // el valor sigue al cursor
+        }
+        // GZ1: un cuadrado de plano da dos valores; lo demás, uno.
+        std::optional<double> amount;
+        if (impl_->gizmoActive >= 3 && impl_->gizmoActive <= 5) {
+            if (const auto both = impl_->gizmoPlaneAmount(point)) {
+                amount = both->first;
+                impl_->gizmoPending2 = both->second;
+            }
+        } else {
+            amount = impl_->gizmoDragAmount(point);
+        }
+        if (amount) {
             // El ratón manda eventos más deprisa de lo que se dibuja: se agrupan (a unos 40 por segundo) y vale el último.
             impl_->gizmoPending = *amount;
             impl_->gizmoHasPending = true;

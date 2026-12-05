@@ -5,6 +5,7 @@
 #include "Units.hpp"
 
 #include <nuf/geometry/Modeling.hpp>
+#include <nuf/render/GizmoMath.hpp>
 #include <nuf/render/Viewport.hpp>
 
 #include <QButtonGroup>
@@ -20,6 +21,7 @@
 #include <QSpinBox>
 #include <QHeaderView>
 #include <QSignalBlocker>
+#include <QStringList>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -211,6 +213,7 @@ constexpr double kSnapTolerance = 4.0;  // a cuántos grados de una marca se peg
 constexpr double kHoldTolerance = 9.0;  // y a cuántos se despega (el «softblock»: se queda en la marca un buen trecho)
 constexpr double kSnapPixels = 8.0;     // a cuántos píxeles se pega el movimiento a las caras de otros cuerpos
 constexpr double kHoldPixels = 18.0;    // y a cuántos se despega
+constexpr double kScreenStepDegrees = 15.0;  // GZ1: los pasos del giro libre en pantalla con Ctrl
 constexpr std::size_t kMaxFacesScanned = 300;  // los cuerpos con más caras solo ofrecen su caja
 
 // De qué lado está la cara de un eje (mínimo y máximo), como las etiquetas del cubo de vista: «la cara de arriba».
@@ -394,6 +397,7 @@ void MoveTool::createFields(QFormLayout* form)
     connect(moveMode_, &QPushButton::toggled, this, [this] { refreshGizmo(); });
     connect(&viewport_, &render::Viewport::gizmoPressed, this, &MoveTool::gizmoPressed);
     connect(&viewport_, &render::Viewport::gizmoDragged, this, &MoveTool::gizmoDragged);
+    connect(&viewport_, &render::Viewport::gizmoPlaneDragged, this, &MoveTool::gizmoPlaneDragged);
     connect(&viewport_, &render::Viewport::gizmoReleased, this, [this](int) { gizmoReleased(); });
 }
 
@@ -509,8 +513,8 @@ Qt::KeyboardModifiers MoveTool::modifiers() const
 
 void MoveTool::collectSnapTargets(int axis)
 {
-    snapTargets_.clear();
-    heldSnap_.reset();
+    SnapSet& set = snaps_[std::size_t(axis)];
+    set = {};
     snapBlockedByTurns_ = false;
     // Girado, las caras extremas ya no son las de la caja: sin ajuste (el cuadro numérico sigue valiendo).
     if (std::ranges::any_of(dragTurns_, [](double t) { return std::abs(t) > 1e-9; })) {
@@ -532,17 +536,18 @@ void MoveTool::collectSnapTargets(int axis)
     if (low > high) {
         return;
     }
-    movingFaces_ = {low + dragPosition_[std::size_t(axis)], high + dragPosition_[std::size_t(axis)]};
+    set.movingFaces = {low + dragPosition_[std::size_t(axis)], high + dragPosition_[std::size_t(axis)]};
     const double pixel = viewport_.sketchPixelSize();
     snapTolerance_ = kSnapPixels * pixel;
     snapHold_ = kHoldPixels * pixel;
+    std::vector<SnapTarget>& targets = set.targets;
     for (const document::Body& b : before().bodies) {
         if (b.shape.isNull() || std::ranges::find(keys, b.key) != keys.end()) {
             continue;
         }
         const QString name = QStringLiteral("«%1»").arg(QString::fromStdString(b.name));
         const geometry::Box box = b.shape.tightBounds();
-        const std::size_t first = snapTargets_.size();
+        const std::size_t first = targets.size();
         // Las caras planas perpendiculares al eje (con su normal hacia fuera: el lado que miran).
         if (std::size_t(b.shape.faceCount()) <= kMaxFacesScanned) {
             for (int i = 0; i < b.shape.faceCount(); ++i) {
@@ -556,45 +561,46 @@ void MoveTool::collectSnapTargets(int axis)
                 }
                 const double at = along(plane->origin);
                 const QString what = QStringLiteral("la cara %1 de %2").arg(QString::fromUtf8(sideName(axis, facing > 0.0)), name);
-                const bool seen = std::any_of(snapTargets_.begin() + std::ptrdiff_t(first), snapTargets_.end(),
+                const bool seen = std::any_of(targets.begin() + std::ptrdiff_t(first), targets.end(),
                                               [&](const SnapTarget& t) { return std::abs(t.at - at) < 1e-9 && t.what == what; });
                 if (!seen) {
-                    snapTargets_.push_back({at, what});
+                    targets.push_back({at, what});
                 }
             }
         }
         // La caja: el mínimo, el centro y el máximo (el mínimo y el máximo ya están si hay una cara plana ahí).
         const double lowBox = along(box.min), highBox = along(box.max);
         const auto hasFaceAt = [&](double at) {
-            return std::any_of(snapTargets_.begin() + std::ptrdiff_t(first), snapTargets_.end(),
+            return std::any_of(targets.begin() + std::ptrdiff_t(first), targets.end(),
                                [&](const SnapTarget& t) { return std::abs(t.at - at) < 1e-6; });
         };
         if (!hasFaceAt(lowBox)) {
-            snapTargets_.push_back({lowBox, QStringLiteral("el borde %1 de %2").arg(QString::fromUtf8(sideName(axis, false)), name)});
+            targets.push_back({lowBox, QStringLiteral("el borde %1 de %2").arg(QString::fromUtf8(sideName(axis, false)), name)});
         }
         if (!hasFaceAt(highBox)) {
-            snapTargets_.push_back({highBox, QStringLiteral("el borde %1 de %2").arg(QString::fromUtf8(sideName(axis, true)), name)});
+            targets.push_back({highBox, QStringLiteral("el borde %1 de %2").arg(QString::fromUtf8(sideName(axis, true)), name)});
         }
-        snapTargets_.push_back({(lowBox + highBox) / 2.0, QStringLiteral("el centro de %1").arg(name)});
+        targets.push_back({(lowBox + highBox) / 2.0, QStringLiteral("el centro de %1").arg(name)});
     }
 }
 
-std::optional<std::pair<double, QString>> MoveTool::snapAmount(double amount)
+std::optional<std::pair<double, QString>> MoveTool::snapAmount(int axis, double amount)
 {
-    if (snapTargets_.empty()) {
+    SnapSet& set = snaps_[std::size_t(axis)];
+    if (set.targets.empty()) {
         return std::nullopt;
     }
     // «Softblock»: ya pegado, se queda mientras el cursor siga cerca (más de lo que hizo falta para pegarse).
-    if (heldSnap_) {
-        if (std::abs(heldSnap_->first - amount) < snapHold_) {
-            return heldSnap_;
+    if (set.held) {
+        if (std::abs(set.held->first - amount) < snapHold_) {
+            return set.held;
         }
-        heldSnap_.reset();
+        set.held.reset();
     }
     std::optional<std::pair<double, QString>> best;
     double bestDistance = snapTolerance_;
-    for (const double face : movingFaces_) {
-        for (const SnapTarget& target : snapTargets_) {
+    for (const double face : set.movingFaces) {
+        for (const SnapTarget& target : set.targets) {
             const double wanted = target.at - face;  // el desplazamiento con el que las dos caras coinciden
             const double distance = std::abs(wanted - amount);
             if (distance < bestDistance) {
@@ -603,20 +609,49 @@ std::optional<std::pair<double, QString>> MoveTool::snapAmount(double amount)
             }
         }
     }
-    heldSnap_ = best;
+    set.held = best;
     return best;
+}
+
+namespace {
+// Los dos ejes de un cuadrado de plano (3 = XY, 4 = XZ, 5 = YZ), como los numera el visor.
+std::array<int, 2> planeAxes(int plane)
+{
+    return plane == 3 ? std::array<int, 2>{0, 1} : plane == 4 ? std::array<int, 2>{0, 2} : std::array<int, 2>{1, 2};
+}
+
+QString axisName(int axis)
+{
+    return QString(QLatin1Char("XYZ"[axis]));
+}
+
+// «+12,50 mm» o «-3,00 mm»: lo arrastrado, con signo, para el valor junto al cursor.
+QString signedLength(double mm)
+{
+    return (mm > 1e-9 ? QStringLiteral("+") : QString()) + Units::instance().formatWithUnit(mm);
+}
 }
 
 void MoveTool::gizmoPressed(int axis)
 {
     dragging_ = true;
-    viewport_.isolateGizmo(axis);  // los otros dos se quitan mientras se arrastra este
+    viewport_.isolateGizmo(axis);  // los otros se quitan mientras se arrastra este
     heldMark_.reset();
     dragPosition_ = positionValues();
     dragTurns_ = turnValues();
-    snapTargets_.clear();
-    if (moveMode_->isChecked() && axis >= 0 && axis < 3) {
-        collectSnapTargets(axis);  // una sola vez por arrastre: los pasos del ratón solo comparan números
+    snaps_ = {};
+    if (axis == 6) {
+        screenAxis_ = viewport_.gizmoScreenAxis();  // GZ1: el eje del giro libre queda fijo durante todo el arrastre
+    }
+    if (moveMode_->isChecked()) {
+        // Una sola vez por arrastre: los pasos del ratón solo comparan números (un cuadrado de plano ajusta sus dos ejes).
+        if (axis >= 0 && axis < 3) {
+            collectSnapTargets(axis);
+        } else if (axis >= 3 && axis <= 5) {
+            for (const int a : planeAxes(axis)) {
+                collectSnapTargets(a);
+            }
+        }
     }
     // La sombra parte del cuerpo de antes de la operación, con la pose de los cuadros.
     std::vector<geometry::Shape> shapes;
@@ -630,47 +665,147 @@ void MoveTool::gizmoPressed(int axis)
     moveGhost(dragPosition_, dragTurns_);
 }
 
+MoveTool::AxisMove MoveTool::resolveAxisMove(int axis, double amount, bool grid, bool noSnap)
+{
+    // Con Ctrl el movimiento se pega a una rejilla de una unidad entera (1 mm, 1 cm, 1 in…): U8. Si no, y sin Alt, a las
+    // caras y la caja de otros cuerpos.
+    const double raw = dragPosition_[std::size_t(axis)] + amount;
+    const double step = Units::instance().factor();
+    std::optional<std::pair<double, QString>> stuck;
+    if (!grid && !noSnap) {
+        stuck = snapAmount(axis, amount);
+    } else {
+        snaps_[std::size_t(axis)].held.reset();
+    }
+    AxisMove result;
+    if (stuck) {
+        result.position = dragPosition_[std::size_t(axis)] + stuck->first;
+        result.stuckTo = stuck->second;
+        exact_[std::size_t(axis)] = result.position;  // exacto: el cuadro solo guarda 2 decimales
+    } else {
+        exact_[std::size_t(axis)].reset();
+        result.position = grid ? std::round(raw / step) * step : std::round(raw * 100.0) / 100.0;
+    }
+    return result;
+}
+
+void MoveTool::applyDrag(const std::array<double, 3>& position, const std::array<double, 3>& turns, const QString& status,
+                         const QString& valueNearCursor)
+{
+    // Los cuadros siguen al arrastre, sin pedir una vista previa a cada paso (y solo se tocan los que cambian: cada
+    // uno reformatea su texto y avisa a quien lo escucha).
+    updating_ = true;
+    const std::array<QDoubleSpinBox*, 6> boxes{x_, y_, z_, rx_, ry_, rz_};
+    const std::array<double, 6> values{position[0], position[1], position[2], turns[0], turns[1], turns[2]};
+    for (std::size_t i = 0; i < boxes.size(); ++i) {
+        const double shown = i < 3 ? std::round(values[i] * 100.0) / 100.0 : values[i];  // los cuadros guardan 2 decimales
+        if (std::abs(boxes[i]->value() - shown) > 1e-9) {
+            boxes[i]->setValue(values[i]);
+        }
+    }
+    updating_ = false;
+    moveGhost(position, turns);
+    // El texto va a la barra de estado: cambiar el del panel (con varias líneas) obliga a recalcular todo su layout a
+    // cada paso del ratón (la mitad del coste de un paso de arrastre).
+    emit message(status);
+    viewport_.setGizmoValueText(valueNearCursor);  // GZ1: el valor, junto al cursor, para no apartar la vista del dibujo
+}
+
+void MoveTool::gizmoPlaneDragged(int plane, double a, double b)
+{
+    if (!dragging_ || plane < 3 || plane > 5 || !moveMode_->isChecked()) {
+        return;
+    }
+    const Qt::KeyboardModifiers keys = modifiers();
+    const bool grid = keys.testFlag(Qt::ControlModifier);
+    const bool noSnap = keys.testFlag(Qt::AltModifier);
+    const std::array<int, 2> in = planeAxes(plane);
+    std::array<double, 3> position = dragPosition_;
+    QStringList stuckTo;
+    QStringList cursorValues;
+    QStringList status;
+    const double amounts[2] = {a, b};
+    for (int i = 0; i < 2; ++i) {
+        const int axis = in[std::size_t(i)];
+        const AxisMove one = resolveAxisMove(axis, amounts[i], grid, noSnap);
+        position[std::size_t(axis)] = one.position;
+        if (one.stuckTo) {
+            stuckTo << QStringLiteral("%1: %2").arg(axisName(axis), *one.stuckTo);
+        }
+        const double delta = one.position - dragPosition_[std::size_t(axis)];
+        status << QStringLiteral("%1 %2").arg(axisName(axis), Units::instance().formatWithUnit(one.position));
+        cursorValues << QStringLiteral("%1 %2").arg(axisName(axis), signedLength(delta));
+    }
+    QString hint = grid ? QStringLiteral("  (rejilla; suelta Ctrl para mover libre)")
+                        : QStringLiteral("  (Ctrl: pegar a la rejilla; Alt: sin pegar a otros cuerpos)");
+    if (snapBlockedByTurns_ && !grid) {
+        hint = QStringLiteral("  (sin ajuste a otros cuerpos: el cuerpo está girado)");
+    }
+    if (!stuckTo.isEmpty()) {
+        hint = QStringLiteral("  (pegado a %1; Alt: sin ajuste)").arg(stuckTo.join(QStringLiteral(", ")));
+    }
+    const QString name = axisName(in[0]) + axisName(in[1]);
+    applyDrag(position, dragTurns_, QStringLiteral("Mover en el plano %1: %2%3").arg(name, status.join(QStringLiteral(", ")), hint),
+              cursorValues.join(QStringLiteral("   ")));
+    if (const auto center = pivot()) {
+        viewport_.setGizmoAxes(7);
+        viewport_.showGizmo(render::Viewport::GizmoKind::Move,
+                            {center->x + position[0], center->y + position[1], center->z + position[2]});
+    }
+}
+
 void MoveTool::gizmoDragged(int axis, double amount)
 {
-    if (!dragging_ || axis < 0 || axis > 2) {
+    if (!dragging_ || axis < 0 || (axis > 2 && axis != 6)) {
         return;
+    }
+    if (axis == 6 && moveMode_->isChecked()) {
+        return;  // el anillo de pantalla solo existe al girar
     }
     std::array<double, 3> position = dragPosition_;
     std::array<double, 3> turns = dragTurns_;
     QString text;
+    QString cursorValue;  // el valor junto al cursor
     bool snapped = false;  // pegado a una marca de un anillo
     double turnsAngle = 0.0;  // el ángulo de ese giro (grados)
     if (moveMode_->isChecked()) {
-        // Con Ctrl el movimiento se pega a una rejilla de una unidad entera (1 mm, 1 cm, 1 in…): U8. Si no, y sin Alt, a las
-        // caras y la caja de otros cuerpos.
         const Qt::KeyboardModifiers keys = modifiers();
         const bool grid = keys.testFlag(Qt::ControlModifier);
         const bool noSnap = keys.testFlag(Qt::AltModifier);
-        const double raw = dragPosition_[std::size_t(axis)] + amount;
-        const double step = Units::instance().factor();
-        std::optional<std::pair<double, QString>> stuck;
-        if (!grid && !noSnap) {
-            stuck = snapAmount(amount);
-        } else {
-            heldSnap_.reset();
-        }
-        if (stuck) {
-            position[std::size_t(axis)] = dragPosition_[std::size_t(axis)] + stuck->first;
-            exact_[std::size_t(axis)] = position[std::size_t(axis)];  // exacto: el cuadro solo guarda 2 decimales
-        } else {
-            exact_[std::size_t(axis)].reset();
-            position[std::size_t(axis)] = grid ? std::round(raw / step) * step : std::round(raw * 100.0) / 100.0;
-        }
+        const AxisMove one = resolveAxisMove(axis, amount, grid, noSnap);
+        position[std::size_t(axis)] = one.position;
         QString hint = grid ? QStringLiteral("  (rejilla; suelta Ctrl para mover libre)")
                             : QStringLiteral("  (Ctrl: pegar a la rejilla; Alt: sin pegar a otros cuerpos)");
         if (snapBlockedByTurns_ && !grid) {
             hint = QStringLiteral("  (sin ajuste a otros cuerpos: el cuerpo está girado)");
         }
-        if (stuck) {
-            hint = QStringLiteral("  (pegado a %1; Alt: sin ajuste)").arg(stuck->second);
+        if (one.stuckTo) {
+            hint = QStringLiteral("  (pegado a %1; Alt: sin ajuste)").arg(*one.stuckTo);
         }
         text = QStringLiteral("Mover en %1: %2%3").arg(QLatin1Char("XYZ"[axis]))
                    .arg(Units::instance().formatWithUnit(position[std::size_t(axis)]), hint);
+        cursorValue = QStringLiteral("%1 %2").arg(axisName(axis), signedLength(one.position - dragPosition_[std::size_t(axis)]));
+    } else if (axis == 6) {
+        // GZ1: giro libre en pantalla: alrededor de la dirección de la vista, sin marcas fijas (el 0 es donde se agarró);
+        // con Ctrl se pega a pasos de 15°. Se compone con la orientación de antes y se vuelve a los tres giros X, Y, Z de
+        // la operación (la operación solo guarda esos tres: el giro sobre un eje cualquiera se convierte).
+        double angle = std::remainder(amount / kDegree, 360.0);
+        const bool grid = modifiers().testFlag(Qt::ControlModifier);
+        if (grid) {
+            angle = std::round(angle / kScreenStepDegrees) * kScreenStepDegrees;
+        }
+        turnsAngle = angle;
+        const Mat3 start = fromTurns(dragTurns_[0] * kDegree, dragTurns_[1] * kDegree, dragTurns_[2] * kDegree);
+        const render::gizmo::Matrix3 about =
+            render::gizmo::rotationMatrix({screenAxis_.x, screenAxis_.y, screenAxis_.z}, angle * kDegree);
+        const auto now = toTurns(multiply(about, start));
+        for (std::size_t i = 0; i < 3; ++i) {
+            turns[i] = std::round(now[i] / kDegree * 10.0) / 10.0;
+        }
+        text = QStringLiteral("Girar en pantalla: %1°%2").arg(angle, 0, 'f', 1)
+                   .arg(grid ? QStringLiteral("  (pasos de 15°; suelta Ctrl para girar libre)")
+                             : QStringLiteral("  (Ctrl: pasos de 15°)"));
+        cursorValue = QStringLiteral("%1°").arg(angle, 0, 'f', 1);
     } else {
         // Lo que se gira en este arrastre, sobre el eje del mundo que dibuja el anillo: el ángulo del cursor sobre el
         // anillo desde su marca 0 (como Orca Slicer), que se pega a las marcas (0, 45, 90, 180, 270…) si se pasa
@@ -702,24 +837,15 @@ void MoveTool::gizmoDragged(int axis, double amount)
         }
         text = QStringLiteral("Girar en %1: %2°%3").arg(QLatin1Char("XYZ"[axis])).arg(angle, 0, 'f', 1)
                    .arg(snapped ? QStringLiteral("  (marca)") : QString());
+        cursorValue = QStringLiteral("%1°%2").arg(angle, 0, 'f', 1).arg(snapped ? QStringLiteral("  (marca)") : QString());
     }
-    // Los cuadros siguen al arrastre, sin pedir una vista previa a cada paso (y solo se tocan los que cambian: cada
-    // uno reformatea su texto y avisa a quien lo escucha).
-    updating_ = true;
-    const std::array<QDoubleSpinBox*, 6> boxes{x_, y_, z_, rx_, ry_, rz_};
-    const std::array<double, 6> values{position[0], position[1], position[2], turns[0], turns[1], turns[2]};
-    for (std::size_t i = 0; i < boxes.size(); ++i) {
-        const double shown = i < 3 ? std::round(values[i] * 100.0) / 100.0 : values[i];  // los cuadros guardan 2 decimales
-        if (std::abs(boxes[i]->value() - shown) > 1e-9) {
-            boxes[i]->setValue(values[i]);
-        }
-    }
-    updating_ = false;
-    moveGhost(position, turns);
-    // El texto va a la barra de estado: cambiar el del panel (con varias líneas) obliga a recalcular todo su layout a
-    // cada paso del ratón (la mitad del coste de un paso de arrastre).
-    emit message(text);
+    applyDrag(position, turns, text, cursorValue);
     if (!moveMode_->isChecked()) {
+        if (axis == 6) {
+            viewport_.hideAngleSweep();  // el 0 de este giro es donde se agarró: no hay arco ni marca que dibujar
+            viewport_.hideAlignmentLine();
+            return;
+        }
         // El arco desde la marca 0 hasta donde se gira: se ve cuánto se lleva y dónde cae entre las marcas.
         if (const auto center = pivot()) {
             const sketch::Vec3 axes[3] = {{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};
@@ -751,9 +877,9 @@ void MoveTool::gizmoReleased()
     }
     dragging_ = false;
     heldMark_.reset();
-    heldSnap_.reset();
-    snapTargets_.clear();
+    snaps_ = {};
     viewport_.isolateGizmo(-1);  // vuelven los demás
+    viewport_.setGizmoValueText(QString());
     viewport_.hideGhost();
     viewport_.hideAngleSweep();
     viewport_.hideAlignmentLine();

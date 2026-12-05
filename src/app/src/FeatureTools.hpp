@@ -737,6 +737,21 @@ private:
     void gizmoPressed(int axis);
     void gizmoDragged(int axis, double amount);
     void gizmoReleased();
+    // --- GZ1: arrastre en un plano, giro libre en pantalla y valor junto al cursor ---
+    // Un cuadrado de plano (3 = XY, 4 = XZ, 5 = YZ): lo arrastrado (mm) en sus dos ejes; cada uno se ajusta como una flecha.
+    void gizmoPlaneDragged(int plane, double a, double b);
+    // Lo que da arrastrar «amount» a lo largo de «axis»: la posición nueva (con la rejilla de Ctrl o el ajuste a otros cuerpos)
+    // y, si se pegó a algo, a qué. Compartido por las flechas y los cuadrados de plano.
+    struct AxisMove {
+        double position = 0.0;
+        std::optional<QString> stuckTo;
+    };
+    AxisMove resolveAxisMove(int axis, double amount, bool grid, bool noSnap);
+    // Pone los cuadros y la sombra con estos valores, el texto en la barra de estado y el valor junto al cursor.
+    void applyDrag(const std::array<double, 3>& position, const std::array<double, 3>& turns, const QString& status,
+                   const QString& valueNearCursor);
+    // GZ1: el eje del giro libre en pantalla (hacia quien mira), fijado al agarrar el anillo exterior.
+    sketch::Vec3 screenAxis_{0.0, 0.0, 1.0};
     // La sombra con los valores de los cuadros (o de los que se están arrastrando).
     void moveGhost(const std::array<double, 3>& position, const std::array<double, 3>& turns);
     std::array<double, 3> positionValues() const;
@@ -750,7 +765,7 @@ private:
     };
     void collectSnapTargets(int axis);
     // El desplazamiento ajustado (con su descripción) si alguna cara extrema queda a menos de la tolerancia de un objetivo.
-    std::optional<std::pair<double, QString>> snapAmount(double amount);
+    std::optional<std::pair<double, QString>> snapAmount(int axis, double amount);
     Qt::KeyboardModifiers modifiers() const;
 
     std::string body_;
@@ -774,11 +789,15 @@ private:
     bool dragging_ = false;
     // «Softblock»: la marca a la que está pegado el giro (se queda en ella hasta que el cursor se aleja claramente).
     std::optional<double> heldMark_;
-    std::vector<SnapTarget> snapTargets_;
-    std::array<double, 2> movingFaces_{};        // las caras extremas (mínimo y máximo) de lo que se mueve, en el eje
+    // Los objetivos de cada eje (un cuadrado de plano ajusta dos a la vez; una flecha, uno).
+    struct SnapSet {
+        std::vector<SnapTarget> targets;
+        std::array<double, 2> movingFaces{};  // las caras extremas (mínimo y máximo) de lo que se mueve, en el eje
+        std::optional<std::pair<double, QString>> held;
+    };
+    std::array<SnapSet, 3> snaps_{};
     double snapTolerance_ = 0.0;                 // a cuántos mm se pega (8 px) …
     double snapHold_ = 0.0;                      // … y a cuántos se despega (el «softblock»)
-    std::optional<std::pair<double, QString>> heldSnap_;
     bool snapBlockedByTurns_ = false;            // el cuerpo ya está girado: sin ajuste (y la barra lo dice)
     // El valor exacto de cada posición cuando viene de un ajuste (o de una operación guardada): los cuadros solo guardan
     // 2 decimales. Vale mientras el cuadro siga mostrando ese valor redondeado; si el usuario lo edita, manda el cuadro.

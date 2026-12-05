@@ -4,8 +4,11 @@
 
 #include "ViewportDrawing.hpp"
 
+#include <array>
 #include <optional>
 #include <functional>
+
+class QLabel;  // GZ1: el valor junto al cursor
 
 #include <StdPrs_ToolTriangulatedShape.hxx>
 
@@ -205,9 +208,20 @@ public:
     static gp_Dir gizmoRef(int k) { return k == 0 ? gp_Dir(0, 1, 0) : k == 1 ? gp_Dir(0, 0, 1) : gp_Dir(1, 0, 0); }
 
     Viewport::GizmoKind gizmoKind = Viewport::GizmoKind::None;
-    Handle(AIS_Shape) gizmoShapes[3];
+    // 0-2: flecha o anillo X, Y, Z; GZ1: 3 = cuadrado del plano XY, 4 = XZ, 5 = YZ (solo al mover) y 6 = el anillo de giro
+    // libre en pantalla (solo al girar). Los extras solo se dibujan con los tres ejes (gizmoMask == 7).
+    static constexpr int kGizmoShapes = 7;
+    Handle(AIS_Shape) gizmoShapes[kGizmoShapes];
     int gizmoMask = 7;  // los ejes que se dibujan (bit k = eje k)
-    bool gizmoBuilt() const { return !gizmoShapes[0].IsNull() || !gizmoShapes[1].IsNull() || !gizmoShapes[2].IsNull(); }
+    bool gizmoBuilt() const
+    {
+        for (const Handle(AIS_Shape)& shape : gizmoShapes) {
+            if (!shape.IsNull()) {
+                return true;
+            }
+        }
+        return false;
+    }
     gp_Pnt gizmoOrigin;
     // Arrastrar piezas (Fase 21)
     bool bodyDragEnabled = true;  // siempre activo, como en Fusion (sin herramienta abierta)
@@ -270,6 +284,24 @@ public:
     void restoreGizmoShapes();
 
     bool startGizmoDrag(int k, const Vec2i& pixel);
+
+    // --- GZ1: arrastre en un plano, giro libre en pantalla y valor junto al cursor ---
+    // El plano de un cuadrado (3 = XY, 4 = XZ, 5 = YZ): el eje normal y los dos del plano.
+    static int gizmoPlaneNormal(int shape) { return shape == 3 ? 2 : shape == 4 ? 1 : 0; }
+    static std::array<int, 2> gizmoPlaneAxes(int shape)
+    {
+        return shape == 3 ? std::array<int, 2>{0, 1} : shape == 4 ? std::array<int, 2>{0, 2} : std::array<int, 2>{1, 2};
+    }
+    // Dónde corta el rayo del píxel al plano que pasa por «point» con normal «normal»; nada si se ve de canto.
+    std::optional<gp_Pnt> gizmoCursorOnPlane(const Vec2i& pixel, const gp_Pnt& point, const gp_Dir& normal) const;
+    // Plano: cuánto se llevó el cursor en cada uno de sus dos ejes desde que se agarró (mm), o nada si se ve de canto.
+    std::optional<std::pair<double, double>> gizmoPlaneAmount(const Vec2i& pixel) const;
+    gp_Pnt gizmoPlaneGrab;            // plano: el punto del plano que se agarró
+    gp_Dir gizmoScreenNormal{0, 0, 1};  // giro en pantalla: hacia quien mira (el eje del giro), fijado al agarrar
+    gp_Dir gizmoScreenRef{1, 0, 0};     // giro en pantalla: de dónde se miden los ángulos (la dirección del agarre)
+    double gizmoPending2 = 0.0;       // plano: el segundo valor pendiente de entregar
+    QPointF gizmoCursor;              // dónde está el cursor (para poner el valor junto a él)
+    QLabel* gizmoValueLabel = nullptr;  // el valor del arrastre junto al cursor (lo crea y lo gobierna Viewport)
 
     // Lo arrastrado hasta ahora (mm o rad), o nada si el ratón apunta a un lugar sin respuesta (plano de canto).
     std::optional<double> gizmoDragAmount(const Vec2i& pixel);

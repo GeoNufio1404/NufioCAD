@@ -728,6 +728,11 @@ Código: **MOV**. Estado: en prueba.
 | GIZ.5 | Repite GIZ.3 manteniendo **Alt** | No se pega: la caja queda donde la sueltas; al soltar Alt no se abre el menú de Windows |
 | GIZ.6 | Repite GIZ.3 con **Ctrl** | Manda la rejilla (valores enteros), no el ajuste a la otra caja |
 | GIZ.7 | Con la caja girada (un anillo) arrastra una flecha | No se pega a otros cuerpos (la barra no dice «pegado»); el giro sigue pegándose a las marcas de 45° |
+| GIZ.8 | Con **Mover** abierto (vista isométrica), busca el cuadradito entre las flechas X e Y (color del eje Z) y arrástralo | Mueve X e Y a la vez, lo que vale el cursor (los dos cuadros cambian y Z no); lo mismo con el cuadrado XZ (X y Z) y el YZ (Y y Z) |
+| GIZ.9 | Con dos cajas, arrastra un cuadrado de plano acercando la primera a la cara de la segunda; luego repite con **Ctrl** y con **Alt** | Cada eje se pega por separado a la cara o la caja de la otra (la barra dice «pegado a X: …»); con Ctrl, rejilla de unidades enteras; con Alt, libre |
+| GIZ.10 | Pulsa **Girar**, agarra el anillo exterior gris (más grande que los de color) y gíralo, con la vista de frente y luego desde otra dirección | La pieza gira alrededor de la dirección de la vista (contra el reloj en pantalla = giro positivo hacia ti); con **Ctrl** va de 15° en 15°; al aceptar queda una sola operación (un solo deshacer) y los cuadros de giro muestran los tres giros equivalentes |
+| GIZ.11 | Arrastra una flecha, un cuadrado de plano y un anillo (de color y el exterior) sin soltar | Junto al cursor sale una etiqueta con el valor (por ejemplo «X +12,50 mm», «X +3,00 mm   Y -8,00 mm» o «23,5°»), que sigue al cursor y desaparece al soltar |
+| GIZ.12 | Abre **Colocar** un cuerpo nuevo (solo X e Y) y comprueba las flechas | No salen los cuadrados de plano ni el anillo exterior; todo funciona como antes |
 
 ### 3.5 Geometría de referencia y parámetros
 
