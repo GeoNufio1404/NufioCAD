@@ -295,7 +295,7 @@ Rama `feature/pendientes-i-impresion` (23 nov. 2026, sin fusionar hasta la prueb
 - [ ] Reparar la malla al exportar (hoy solo avisa) (G4). **Estado (3 dic. 2026): posible, grande (varios días).**
 - [ ] Mandar el trabajo al laminador con perfil o filamento (hoy solo abre el archivo) (9b). **Estado (3 dic. 2026): posible, mediana; hay que probarlo con tu laminador.**
 - [~] **Medir: coma decimal ✅:** los números del panel de Medir (y lo que copia Ctrl+C) usan el separador decimal del idioma (coma en español). **Pendiente:** vértices y puntos libres (el kernel nombra caras y aristas, no vértices); con más de dos elementos se miden los dos últimos de la lista, no por orden de clic (9c).
-- [ ] Sección: más de un corte a la vez y guardarla en el archivo (9d). **Estado (3 dic. 2026): posible, mediana.**
+- [~] **Sección: varios cortes y guardada en el archivo ✅ (MD6, 4 dic. 2026, rama `feature/md6-seccion` sin fusionar hasta la prueba manual SEC.1 a SEC.9 de la [guía](guia-de-pruebas.md)):** hasta 3 cortes encadenados (dos quitan un «cuarto»), cada uno con su plano, posición y lado; la sección (activa o no, con sus cortes) se guarda con la vista del archivo y vuelve al abrir; no entra en el historial ni cambia las huellas. **Pendiente:** ver cómo quedan las tapas con varios planos en la pantalla real (no se pudo mirar al hacerlo); elegir entre «quitar el cuarto» y «dejar solo el cuarto»; arrastrar el plano con el ratón; guardar el corte por una cara con su referencia (hoy se guarda el plano tal cual) (9d).
 
 ### U — Interfaz y usabilidad
 Rama `feature/pendientes-u-interfaz` (23 nov. 2026, sin fusionar hasta la prueba manual **USA.29 a USA.32** de la [guía](guia-de-pruebas.md)).
