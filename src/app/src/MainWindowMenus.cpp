@@ -949,6 +949,7 @@ void MainWindow::createMenus()
             dock->setFloating(false);
             dock->show();
         }
+        scheduleLayoutSave();
     });
     addHint(resetPanels, QStringLiteral("Devuelve el navegador, las propiedades y la timeline a su sitio de fábrica"));
     view->addSeparator();

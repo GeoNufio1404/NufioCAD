@@ -93,6 +93,11 @@ namespace nuf::app {
 MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
     : QMainWindow(parent, flags)
 {
+    // QMainWindow siempre se construye como ventana (agrega Qt::Window a las banderas): para vivir dentro de otro widget hay que
+    // quitárselo después, y antes de mostrarla.
+    if (parent != nullptr && (flags & Qt::WindowType_Mask) == Qt::Widget) {
+        setWindowFlags(Qt::Widget | (flags & ~Qt::WindowType_Mask));
+    }
     // La barra de estado propia (con el spinner de carga a la izquierda del mensaje) se pone antes de que nadie pida la normal.
     statusBanner_ = new StatusBanner(this);
     setStatusBar(statusBanner_);
@@ -375,9 +380,10 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
     }
     // Un panel que cambia de tamaño con el botón del ratón apretado es el usuario arrastrando el separador: cuenta como cambio de
     // la distribución. (Si cambia solo porque cambió la ventana, no: así abrir y cerrar una ventana no toca lo guardado.)
-    if (event->type() == QEvent::Resize && layoutWatching_ && (watched == navigatorDock_ || watched == propertiesDock_ || watched == timelineDock_) &&
-        (QApplication::mouseButtons() & Qt::LeftButton)) {
-        scheduleLayoutSave();
+    const bool isDock = watched == navigatorDock_ || watched == propertiesDock_ || watched == timelineDock_;
+    if (isDock && layoutWatching_ &&
+        ((event->type() == QEvent::Resize && (QApplication::mouseButtons() & Qt::LeftButton)) || event->type() == QEvent::Close)) {
+        scheduleLayoutSave();  // arrastrar el separador del panel, o cerrarlo con su ×
     }
     if (watched == viewport_ && event->type() == QEvent::Resize) {
         placeRecoveryBar();
@@ -624,9 +630,9 @@ void MainWindow::watchLayout()
         dock->installEventFilter(this);
         connect(dock, &QDockWidget::dockLocationChanged, this, [this] { scheduleLayoutSave(); });
         connect(dock, &QDockWidget::topLevelChanged, this, [this] { scheduleLayoutSave(); });
-        if (dock != propertiesDock_) {  // el de propiedades sale y entra solo con cada herramienta
-            connect(dock, &QDockWidget::visibilityChanged, this, [this] { scheduleLayoutSave(); });
-        }
+        // Lo que hace el usuario (Ver › Paneles; el botón × del panel llega como evento de cierre, en eventFilter). No se usa
+        // visibilityChanged: también se emite cuando la ventana se muestra u oculta (cambiar de pestaña) y eso no es un cambio.
+        connect(dock->toggleViewAction(), &QAction::triggered, this, [this] { scheduleLayoutSave(); });
     }
     // Lo que pasa mientras se construye la ventana (restaurar la distribución, plegar por tamaño) no es un cambio del usuario.
     QTimer::singleShot(0, this, [this] { layoutWatching_ = true; });

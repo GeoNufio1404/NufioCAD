@@ -13,6 +13,7 @@
 #include <nuf/render/Viewport.hpp>
 
 #include <QAbstractButton>
+#include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QDockWidget>
@@ -273,11 +274,19 @@ NUF_EXTRA_STEP(PesCloseSecond, "PES.4 Cerrar la segunda no toca los paneles ni l
                                                          .arg(baseCopies).arg(recoveryCopies()));
 
     // La primera cambia la distribución (esconde el navegador): se guarda al cambiarla, común a todas.
+    // (Con la ventana angosta o baja, adaptToSize pliega paneles solo y la distribución no se guarda tal cual: esa parte se omite.)
+    const bool layoutTestable = !a.navigatorAutoHidden_ && !a.timelineAutoHidden_;
+    if (!layoutTestable && check.current_ != nullptr) {
+        check.current_->detail = QStringLiteral("ventana angosta o baja: se omitió la parte de la distribución de paneles");
+    }
     const bool navigatorWas = a.navigatorDock_->isVisible();
-    a.navigatorDock_->setVisible(!navigatorWas);
-    check.settle(1800);
-    const QByteArray layout = QSettings().value(QStringLiteral("ui/layout")).toByteArray();
-    check.expect(!layout.isEmpty(), QStringLiteral("la distribución de paneles no se guardó al cambiarla"));
+    QByteArray layout;
+    if (layoutTestable) {
+        a.navigatorDock_->toggleViewAction()->trigger();  // lo que hace Ver › Paneles › Navegador
+        check.settle(1800);
+        layout = QSettings().value(QStringLiteral("ui/layout")).toByteArray();
+        check.expect(!layout.isEmpty(), QStringLiteral("la distribución de paneles no se guardó al cambiarla"));
+    }
 
     {
         ModalAnswer discard(QStringLiteral("No guardar"));
@@ -286,16 +295,20 @@ NUF_EXTRA_STEP(PesCloseSecond, "PES.4 Cerrar la segunda no toca los paneles ni l
     }
     check.settle(300);
     check.expect(!b.isVisible(), QStringLiteral("la segunda no se cerró"));
-    check.expect(QSettings().value(QStringLiteral("ui/layout")).toByteArray() == layout,
-                 QStringLiteral("cerrar la segunda cambió la distribución de paneles que guardó la primera"));
-    check.expect(a.navigatorDock_->isVisible() == !navigatorWas, QStringLiteral("la primera perdió su distribución de paneles"));
+    if (layoutTestable) {
+        check.expect(QSettings().value(QStringLiteral("ui/layout")).toByteArray() == layout,
+                     QStringLiteral("cerrar la segunda cambió la distribución de paneles que guardó la primera"));
+        check.expect(a.navigatorDock_->isVisible() == !navigatorWas, QStringLiteral("la primera perdió su distribución de paneles"));
+    }
     check.expect(recoveryCopies() == baseCopies + 1, QStringLiteral("cerrar la segunda debe borrar solo su copia (había %1, hay %2)")
                                                          .arg(baseCopies + 1).arg(recoveryCopies()));
     check.expect(a.hasUnsavedWork(), QStringLiteral("la primera perdió sus cambios"));
 
     // Se deja todo como estaba.
-    a.navigatorDock_->setVisible(navigatorWas);
-    check.settle(1800);
+    if (layoutTestable && a.navigatorDock_->isVisible() != navigatorWas) {
+        a.navigatorDock_->toggleViewAction()->trigger();
+        check.settle(1800);
+    }
     check.blocking(QStringLiteral("deshacer"), [&] { a.commands_.undo(); });
     check.expect(check.waitFor([&] { return !a.document_.computing(); }, 120000), QStringLiteral("el modelo no terminó de calcularse"));
     a.saveRecovery();  // sin cambios: borra su copia
