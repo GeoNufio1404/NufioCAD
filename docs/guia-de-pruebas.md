@@ -1276,6 +1276,22 @@ Fase 13, F6. Mismos archivos que antes, con menos memoria.
 4. **Impresión 3D**: exporta STL de varias piezas y ábrelas en tu slicer (¿cerradas, en mm, sin caras invertidas?).
 5. **Claridad**: ¿qué cosa te costó descubrir sin ayuda? Eso es feedback de UX muy valioso.
 
+### 5.z Sección con varios cortes y guardada en el archivo (MD6)
+
+Automática: `nuf_tests "[section]"` (sin ventana). Pasos de la prueba de interfaz (la corre quien integra): `NUF_PRUEBA_SOLO="Sección (MD6)"`.
+
+| ID | Qué hacer | Qué debe pasar |
+|---|---|---|
+| `SEC.1` | Con una caja, Sólido › Sección y pulsa **+** | Aparece «Corte 2» (otro eje) y la caja pierde un «cuarto»: se ve el interior desde la esquina, con el corte tapado en azul en las dos caras. El título dice «2 cortes». |
+| `SEC.2` | Pulsa **+** otra vez; luego intenta una cuarta vez | Con tres cortes (XY, XZ, YZ) se ve el octante quitado; el botón **+** se desactiva en 3 y **−** en 1. |
+| `SEC.3` | Elige otro corte en la lista, cambia su plano, su posición y «Ver el otro lado» | Solo ese corte cambia; los demás siguen donde estaban. |
+| `SEC.4` | Pulsa **−** en un corte intermedio | Quedan los otros y se renumeran (Corte 1, Corte 2). |
+| `SEC.5` | Con dos cortes, el título de la ventana | Aparece el punto de «cambios sin guardar»; en Editar › Deshacer no hay nada nuevo (la sección no es una operación). |
+| `SEC.6` | Guarda, cierra el diseño y ábrelo | La sección vuelve activa, con los mismos cortes y posiciones, y el diseño abierto no figura con cambios. |
+| `SEC.7` | Apaga la sección (Esc), guarda y abre | Se abre sin sección (los cortes siguen guardados: al encenderla vuelven). |
+| `SEC.8` | Abre un archivo hecho antes de esta versión | Se abre sin sección, sin avisos. |
+| `SEC.9` | Con la sección puesta, empieza un sketch | La sección se apaga sola, sin dejar el diseño con cambios nuevos. |
+
 ### 5.y Navegador incremental y dibujo sin destello (MD4)
 
 Automática: `nuf_tests "[navigator]"` (sin ventana; `[.nav-bench]` mide). Pasos de la prueba de interfaz (la corre quien integra): `NUF_PRUEBA_SOLO="MD4"`.

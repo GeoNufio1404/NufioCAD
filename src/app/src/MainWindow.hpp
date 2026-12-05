@@ -41,6 +41,7 @@ class QComboBox;
 class QDoubleSpinBox;
 class QFrame;
 class QLabel;
+class QPushButton;
 class QMenu;
 
 namespace nuf::render {
@@ -158,6 +159,12 @@ private:
     void updateMeasure();
     void toggleSection(bool on);
     void updateSection();
+    void loadSectionCut();
+    // La sección en el archivo (MD6): se guarda con la vista (currentView) y se recupera al abrir (applyView y, con el modelo ya calculado,
+    // resumeSection).
+    void sectionToView(io::ViewState& view) const;
+    void sectionFromView(const io::ViewState& view);
+    void resumeSection();
     void importStep();
     void openRecent(const QString& path);
     std::string thumbnailPng();
@@ -286,11 +293,17 @@ private:
     QComboBox* sectionPlane_ = nullptr;
     QDoubleSpinBox* sectionOffset_ = nullptr;
     QCheckBox* sectionFlip_ = nullptr;
+    QLabel* sectionTitle_ = nullptr;
+    QComboBox* sectionList_ = nullptr;
+    QPushButton* sectionAdd_ = nullptr;
+    QPushButton* sectionRemove_ = nullptr;
+    std::vector<io::SectionCut> sectionCuts_;  // los cortes (hasta 3), también con la sección apagada: se guardan en el archivo
+    int sectionCurrent_ = 0;                   // el que muestra el panel
+    bool sectionLoading_ = false;              // el panel se está rellenando: sus controles no disparan cambios
+    bool sectionPending_ = false;              // el archivo abierto traía la sección activa: se pone al terminar de calcular
     // Sección por un plano de construcción o por una cara plana (O5): el plano elegido y la lista de planos de construcción.
     std::vector<double> savedCamera_;  // la cámara con que se guardó el diseño abierto (vacía: encuadrar)
     QString lastMeasureText_;  // el resultado de Medir en texto plano, para Ctrl+C (O5)
-    sketch::Plane sectionCustom_;
-    bool hasSectionCustom_ = false;
     std::vector<document::FeatureId> sectionPlaneIds_;
     QLabel* busyBadge_ = nullptr;     // «Calculando…», sobre la vista
     // Menú radial con clic derecho sobre la vista (U6) y atajos de una tecla para todo.

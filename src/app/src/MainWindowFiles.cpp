@@ -123,6 +123,7 @@ io::ViewState MainWindow::currentView() const
         view.camera = {camera.eye[0], camera.eye[1], camera.eye[2], camera.center[0], camera.center[1], camera.center[2],
                        camera.up[0], camera.up[1], camera.up[2], camera.scale, camera.orthographic ? 1.0 : 0.0};
     }
+    sectionToView(view);  // MD6: la sección (cortes y si estaba activa)
     return view;
 }
 
@@ -141,6 +142,7 @@ void MainWindow::applyView(const io::ViewState& view)
     viewport_->setOriginVisible(originVisible_);
     viewport_->setGroundVisible(groundVisible_);
     savedCamera_ = view.camera;
+    sectionFromView(view);  // MD6: los cortes del archivo (se activan al terminar de calcular: resumeSection)
 }
 
 // Deja la ventana sin sketch ni herramienta en curso (lo que no se terminó se
@@ -300,6 +302,7 @@ bool MainWindow::openPath(const std::filesystem::path& path, bool recovered, con
     }
     // El modelo se calcula en segundo plano: encuadre y resumen cuando esté listo.
     whenComputed([this, path, readOnly, recovered] {
+        resumeSection();  // MD6: si el archivo traía la sección activa, se pone ahora que hay cuerpos
         if (savedCamera_.size() == 11) {
             // El diseño guardó cómo se miraba: se vuelve a esa vista en vez de encuadrar todo.
             const std::vector<double>& c = savedCamera_;

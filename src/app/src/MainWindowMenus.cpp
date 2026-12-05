@@ -431,7 +431,11 @@ void MainWindow::createMenus()
     decorate(interferenceAction_, QStringLiteral("interference-solid"),
              QStringLiteral("Ver qué cuerpos se pisan y cuánto, ahora y a lo largo del giro de un enlace de movimiento"),
              QStringLiteral("Interferencias"));
-    sectionAction_ = solidMenu->addAction(QStringLiteral("&Sección"), this, [this](bool on) { toggleSection(on); });
+    sectionAction_ = solidMenu->addAction(QStringLiteral("&Sección"), this, [this](bool on) {
+        sectionPending_ = false;  // lo que el usuario decide manda sobre la sección que traía el archivo
+        toggleSection(on);
+        setViewDirty(true);  // la sección se guarda con el diseño (MD6)
+    });
     sectionAction_->setCheckable(true);
     decorate(sectionAction_, QStringLiteral("section-solid"),
              QStringLiteral("Cortar la vista con un plano para ver el interior (no cambia el modelo)"), QStringLiteral("Sección"));

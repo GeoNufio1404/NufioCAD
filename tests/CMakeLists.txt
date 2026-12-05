@@ -38,6 +38,7 @@ add_executable(nuf_tests
     test_assembly.cpp
     test_motion_link_expression.cpp
     test_generators_audit.cpp
+    test_section_file.cpp
     test_generator_placement.cpp
     test_acid.cpp
     test_accept_reuse.cpp

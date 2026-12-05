@@ -49,6 +49,8 @@
 #include <QShortcut>
 #include <QFrame>
 #include <QLabel>
+#include <QHBoxLayout>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QLineEdit>
 #include <QRegularExpression>
@@ -123,6 +125,7 @@ void MainWindow::updateExportAction()
         }
         sectionAction_->setEnabled(!sketch_ && !tool_ && !viewport_->isPickingSketchPlane() &&
                                    !document_.result().bodies.empty());
+        resumeSection();  // MD6: una sección activa del archivo que esperaba a que termine la herramienta o haya cuerpos
     }
     if (measureAction_ != nullptr) {
         if ((sketch_ || tool_) && measureAction_->isChecked()) {
@@ -155,8 +158,50 @@ void MainWindow::updateExportAction()
     }
 }
 
-// Sección: corta la vista con un plano de origen (XY, XZ o YZ) a la posición elegida; solo se ve,
-// el modelo no cambia.
+// Sección (MD6): corta la vista con hasta tres planos (XY, XZ, YZ, una cara o un plano de construcción), cada uno con su posición y
+// su lado. Los cortes se encadenan: solo se quita lo que cae del lado quitado de TODOS (con un corte por eje, un «cuarto» de la pieza).
+// Solo se ve: el modelo, el historial y las huellas no cambian. Los cortes se guardan en el archivo como dato de vista
+// (io::ViewState) y cualquier cambio deja el diseño «con cambios sin guardar».
+namespace {
+
+// El plano que se ve para cada clase de corte (el índice de la lista de «Corte»).
+QString sectionKindName(int kind)
+{
+    switch (kind) {
+    case 0:
+        return QStringLiteral("XY");
+    case 1:
+        return QStringLiteral("XZ");
+    case 2:
+        return QStringLiteral("YZ");
+    default:
+        return QStringLiteral("cara");
+    }
+}
+
+} // namespace
+
+// La posición inicial de un corte por un eje de origen (0 = XY, 1 = XZ, 2 = YZ): el centro del modelo en ese eje.
+static double sectionCenter(const document::ModelState& result, int kind)
+{
+    const int axis = kind == 0 ? 2 : kind == 1 ? 1 : 0;
+    double lo = 0.0;
+    double hi = 0.0;
+    bool first = true;
+    for (const document::Body& body : result.bodies) {
+        const geometry::Box box = body.shape.bounds();
+        if (box.empty) {
+            continue;
+        }
+        const double a = axis == 0 ? box.min.x : axis == 1 ? box.min.y : box.min.z;
+        const double b = axis == 0 ? box.max.x : axis == 1 ? box.max.y : box.max.z;
+        lo = first ? a : std::min(lo, a);
+        hi = first ? b : std::max(hi, b);
+        first = false;
+    }
+    return (lo + hi) / 2.0;
+}
+
 void MainWindow::toggleSection(bool on)
 {
     if (sectionPanel_ == nullptr) {
@@ -167,8 +212,25 @@ void MainWindow::toggleSection(bool on)
             "QFrame#sectionPanel QLabel, QFrame#sectionPanel QCheckBox { color: #E8EBEF; }"));
         auto* form = new QFormLayout(sectionPanel_);
         form->setContentsMargins(12, 8, 12, 8);
-        auto* title = new QLabel(QStringLiteral("<b>Sección</b>"), sectionPanel_);
-        form->addRow(title);
+        sectionTitle_ = new QLabel(QStringLiteral("<b>Sección</b>"), sectionPanel_);
+        form->addRow(sectionTitle_);
+        // Los cortes: uno por línea de la lista, con los botones para añadir y quitar.
+        auto* cutsRow = new QHBoxLayout();
+        sectionList_ = new QComboBox(sectionPanel_);
+        sectionList_->setObjectName(QStringLiteral("sectionList"));
+        sectionList_->setToolTip(QStringLiteral("Con varios cortes solo se quita lo que cae del lado quitado de todos (un cuarto con dos)"));
+        cutsRow->addWidget(sectionList_, 1);
+        sectionAdd_ = new QPushButton(QStringLiteral("+"), sectionPanel_);
+        sectionAdd_->setObjectName(QStringLiteral("sectionAdd"));
+        sectionAdd_->setToolTip(QStringLiteral("Añadir otro corte (hasta 3)"));
+        sectionAdd_->setFixedWidth(30);
+        sectionRemove_ = new QPushButton(QStringLiteral("-"), sectionPanel_);
+        sectionRemove_->setObjectName(QStringLiteral("sectionRemove"));
+        sectionRemove_->setToolTip(QStringLiteral("Quitar este corte"));
+        sectionRemove_->setFixedWidth(30);
+        cutsRow->addWidget(sectionAdd_);
+        cutsRow->addWidget(sectionRemove_);
+        form->addRow(QStringLiteral("Cortes"), cutsRow);
         sectionPlane_ = new QComboBox(sectionPanel_);
         sectionPlane_->addItems({QStringLiteral("Plano XY (horizontal)"), QStringLiteral("Plano XZ (frontal)"),
                                  QStringLiteral("Plano YZ (lateral)"), QStringLiteral("Cara plana elegida (clic en una cara antes)")});
@@ -180,56 +242,102 @@ void MainWindow::toggleSection(bool on)
         form->addRow(QStringLiteral("Posición"), sectionOffset_);
         sectionFlip_ = new QCheckBox(QStringLiteral("Ver el otro lado"), sectionPanel_);
         form->addRow(QString(), sectionFlip_);
+        connect(sectionList_, &QComboBox::currentIndexChanged, this, [this](int index) {
+            if (sectionLoading_ || index < 0 || std::size_t(index) >= sectionCuts_.size()) {
+                return;
+            }
+            sectionCurrent_ = index;
+            loadSectionCut();
+        });
+        connect(sectionAdd_, &QPushButton::clicked, this, [this] {
+            if (sectionCuts_.size() >= io::kMaxSectionCuts) {
+                return;
+            }
+            // El corte nuevo toma el primer eje que aún no se usa (así dos cortes ya dan un «cuarto»).
+            io::SectionCut cut;
+            for (int kind = 0; kind < 3; ++kind) {
+                const bool used = std::ranges::any_of(sectionCuts_, [kind](const io::SectionCut& c) { return c.kind == kind; });
+                if (!used) {
+                    cut.kind = kind;
+                    break;
+                }
+            }
+            cut.offset = sectionCenter(document_.result(), cut.kind);
+            sectionCuts_.push_back(cut);
+            sectionCurrent_ = int(sectionCuts_.size()) - 1;
+            loadSectionCut();
+            updateSection();
+            setViewDirty(true);
+        });
+        connect(sectionRemove_, &QPushButton::clicked, this, [this] {
+            if (sectionCuts_.size() <= 1) {
+                return;
+            }
+            sectionCuts_.erase(sectionCuts_.begin() + sectionCurrent_);
+            sectionCurrent_ = std::min(sectionCurrent_, int(sectionCuts_.size()) - 1);
+            loadSectionCut();
+            updateSection();
+            setViewDirty(true);
+        });
         connect(sectionPlane_, &QComboBox::currentIndexChanged, this, [this] {
+            if (sectionLoading_ || sectionCurrent_ < 0 || std::size_t(sectionCurrent_) >= sectionCuts_.size()) {
+                return;
+            }
+            io::SectionCut& cut = sectionCuts_[std::size_t(sectionCurrent_)];
             const int index = sectionPlane_->currentIndex();
             if (index >= 3) {
                 // Una cara plana o un plano de construcción: el corte parte del propio plano (posición 0).
-                hasSectionCustom_ = false;
+                cut.kind = 3;
+                cut.hasCustom = false;
                 if (index == 3) {
                     const render::ModelSelection picked = viewport_->modelSelection();
                     for (const render::ModelSelection::Face& face : picked.faces) {
                         if (const auto hit = document_.result().findFace(face.ref)) {
                             if (const auto plane = document_.result().bodies[hit->body].shape.facePlane(hit->face)) {
-                                sectionCustom_ = *plane;
-                                hasSectionCustom_ = true;
+                                cut.origin = {plane->origin.x, plane->origin.y, plane->origin.z};
+                                cut.normal = {plane->normal.x, plane->normal.y, plane->normal.z};
+                                cut.hasCustom = true;
                                 break;
                             }
                         }
                     }
-                    if (!hasSectionCustom_) {
+                    if (!cut.hasCustom) {
                         statusBar()->showMessage(QStringLiteral("Haz clic en una cara plana del cuerpo y vuelve a elegir esta opción"), 6000);
                     }
                 } else if (const std::size_t at = std::size_t(index - 4); at < sectionPlaneIds_.size()) {
                     const auto& planes = document_.result().planes;
                     if (const auto it = planes.find(sectionPlaneIds_[at]); it != planes.end()) {
-                        sectionCustom_ = it->second;
-                        hasSectionCustom_ = true;
+                        cut.origin = {it->second.origin.x, it->second.origin.y, it->second.origin.z};
+                        cut.normal = {it->second.normal.x, it->second.normal.y, it->second.normal.z};
+                        cut.hasCustom = true;
                     }
                 }
-                sectionOffset_->setValue(0.0);
-                updateSection();
-                return;
+                cut.offset = 0.0;
+            } else {
+                // Al cambiar de plano, el corte vuelve al centro del modelo en ese eje.
+                cut.kind = index;
+                cut.hasCustom = false;
+                cut.offset = sectionCenter(document_.result(), index);
             }
-            // Al cambiar de plano, el corte vuelve al centro del modelo en ese eje.
-            const int axis = sectionPlane_->currentIndex() == 0 ? 2 : sectionPlane_->currentIndex() == 1 ? 1 : 0;
-            double lo = 0.0;
-            double hi = 0.0;
-            bool first = true;
-            for (const document::Body& body : document_.result().bodies) {
-                const geometry::Box box = body.shape.bounds();
-                if (box.empty) {
-                    continue;
-                }
-                const double a = axis == 0 ? box.min.x : axis == 1 ? box.min.y : box.min.z;
-                const double b = axis == 0 ? box.max.x : axis == 1 ? box.max.y : box.max.z;
-                lo = first ? a : std::min(lo, a);
-                hi = first ? b : std::max(hi, b);
-                first = false;
+            {
+                const QSignalBlocker block(sectionOffset_);
+                sectionOffset_->setValue(cut.offset);
             }
-            sectionOffset_->setValue((lo + hi) / 2.0);
+            updateSection();
+            setViewDirty(true);
         });
-        connect(sectionOffset_, &QDoubleSpinBox::valueChanged, this, [this] { updateSection(); });
-        connect(sectionFlip_, &QCheckBox::toggled, this, [this] { updateSection(); });
+        connect(sectionOffset_, &QDoubleSpinBox::valueChanged, this, [this] {
+            if (!sectionLoading_) {
+                updateSection();
+                setViewDirty(true);
+            }
+        });
+        connect(sectionFlip_, &QCheckBox::toggled, this, [this] {
+            if (!sectionLoading_) {
+                updateSection();
+                setViewDirty(true);
+            }
+        });
         sectionPanel_->move(16, 16);
     }
     if (on) {
@@ -246,18 +354,22 @@ void MainWindow::toggleSection(bool on)
                     sectionPlaneIds_.push_back(id);
                 }
             }
-            if (sectionPlane_->currentIndex() >= sectionPlane_->count()) {
-                sectionPlane_->setCurrentIndex(0);
-            }
         }
-        // Fuerza la posición inicial (el centro del modelo) aunque el plano ya fuera el primero.
-        QSignalBlocker block(sectionOffset_);
-        emit sectionPlane_->currentIndexChanged(sectionPlane_->currentIndex());
-        block.unblock();
+        // Los cortes que ya había (de este diseño, o los que traía el archivo) se conservan; sin ninguno, el primero es el plano XY
+        // por el centro del modelo.
+        if (sectionCuts_.empty()) {
+            io::SectionCut first;
+            first.offset = sectionCenter(document_.result(), 0);
+            sectionCuts_.push_back(first);
+        }
+        if (sectionCuts_.size() > io::kMaxSectionCuts) {
+            sectionCuts_.resize(io::kMaxSectionCuts);
+        }
+        sectionCurrent_ = std::clamp(sectionCurrent_, 0, int(sectionCuts_.size()) - 1);
+        loadSectionCut();
         sectionPanel_->adjustSize();
         sectionPanel_->show();
         updateSection();
-        statusBar()->showMessage(QStringLiteral("Sección: mueve el corte con la posición · Esc termina"));
     } else {
         sectionPanel_->hide();
         viewport_->clearSectionPlane();
@@ -268,42 +380,104 @@ void MainWindow::toggleSection(bool on)
     }
 }
 
+// Pone en el panel el corte actual (sin que los controles vuelvan a disparar cambios) y la lista de cortes.
+void MainWindow::loadSectionCut()
+{
+    if (sectionPanel_ == nullptr || sectionCuts_.empty()) {
+        return;
+    }
+    sectionCurrent_ = std::clamp(sectionCurrent_, 0, int(sectionCuts_.size()) - 1);
+    const io::SectionCut& cut = sectionCuts_[std::size_t(sectionCurrent_)];
+    sectionLoading_ = true;
+    {
+        const QSignalBlocker listBlock(sectionList_);
+        sectionList_->clear();
+        for (std::size_t i = 0; i < sectionCuts_.size(); ++i) {
+            sectionList_->addItem(QStringLiteral("Corte %1 (%2)").arg(i + 1).arg(sectionKindName(sectionCuts_[i].kind)));
+        }
+        sectionList_->setCurrentIndex(sectionCurrent_);
+    }
+    sectionPlane_->setCurrentIndex(std::min(cut.kind, 3));
+    sectionOffset_->setValue(cut.offset);
+    sectionFlip_->setChecked(cut.flip);
+    sectionLoading_ = false;
+    sectionAdd_->setEnabled(sectionCuts_.size() < io::kMaxSectionCuts);
+    sectionRemove_->setEnabled(sectionCuts_.size() > 1);
+}
+
+// Pone en la vista todos los cortes (el actual con lo que dicen los controles) y dice el estado en el panel y en la barra.
 void MainWindow::updateSection()
 {
-    if (sectionPlane_ == nullptr || sectionAction_ == nullptr || !sectionAction_->isChecked()) {
+    if (sectionPlane_ == nullptr || sectionAction_ == nullptr || !sectionAction_->isChecked() || sectionLoading_) {
         return;
     }
-    const int plane = sectionPlane_->currentIndex();
-    // Por defecto se quita el lado que da a la cámara isométrica (arriba, delante, derecha) para que el corte se vea.
-    const double sign = (plane == 1 ? 1.0 : -1.0) * (sectionFlip_->isChecked() ? -1.0 : 1.0);
-    const double at = sectionOffset_->value();
-    if (plane >= 3) {
-        if (!hasSectionCustom_) {
-            viewport_->clearSectionPlane();
-            return;
+    if (sectionCurrent_ >= 0 && std::size_t(sectionCurrent_) < sectionCuts_.size()) {
+        io::SectionCut& cut = sectionCuts_[std::size_t(sectionCurrent_)];
+        cut.offset = sectionOffset_->value();
+        cut.flip = sectionFlip_->isChecked();
+    }
+    std::vector<render::Viewport::SectionPlane> planes;
+    for (const io::SectionCut& cut : sectionCuts_) {
+        if (const auto plane = io::sectionPlaneOf(cut)) {
+            planes.push_back({{plane->origin[0], plane->origin[1], plane->origin[2]},
+                              {plane->normal[0], plane->normal[1], plane->normal[2]}});
         }
-        // La normal de la cara apunta hacia fuera del sólido: por defecto se quita el lado de fuera (y se ve el corte hacia
-        // dentro) y «Ver el otro lado» quita el de dentro. La posición mete el corte «hacia dentro» desde la cara (o desde el
-        // plano de construcción, a lo largo de su normal opuesta).
-        const sketch::Vec3 n = sectionCustom_.normal;
-        const double flipSign = sectionFlip_->isChecked() ? -1.0 : 1.0;
-        const sketch::Vec3 origin{sectionCustom_.origin.x - n.x * at, sectionCustom_.origin.y - n.y * at,
-                                  sectionCustom_.origin.z - n.z * at};
-        viewport_->setSectionPlane(origin, {-n.x * flipSign, -n.y * flipSign, -n.z * flipSign});
+    }
+    if (planes.empty()) {
+        viewport_->clearSectionPlane();
+    } else {
+        viewport_->setSectionPlanes(planes);
+    }
+    const std::size_t count = sectionCuts_.size();
+    sectionTitle_->setText(count > 1 ? QStringLiteral("<b>Sección</b> · %1 cortes").arg(count) : QStringLiteral("<b>Sección</b>"));
+    statusBar()->showMessage(count > 1 ? QStringLiteral("Sección: %1 cortes (se quita lo que cae en todos a la vez) · Esc termina").arg(count)
+                                       : QStringLiteral("Sección: mueve el corte con la posición · + añade otro corte · Esc termina"));
+}
+
+// La sección en el archivo (MD6): los cortes y si estaba activa.
+void MainWindow::sectionToView(io::ViewState& view) const
+{
+    view.sections = sectionCuts_;
+    // «Activa» también si el archivo la traía activa y aún no se pudo poner (modelo sin calcular, herramienta en curso): guardar no la pierde.
+    view.sectionActive = (sectionAction_ != nullptr && sectionAction_->isChecked()) || sectionPending_;
+    if (sectionAction_ != nullptr && sectionAction_->isChecked() && sectionCurrent_ >= 0 && std::size_t(sectionCurrent_) < view.sections.size() && sectionOffset_ != nullptr) {
+        view.sections[std::size_t(sectionCurrent_)].offset = sectionOffset_->value();
+        view.sections[std::size_t(sectionCurrent_)].flip = sectionFlip_->isChecked();
+    }
+}
+
+// Al abrir o crear un diseño: se cierra la sección que hubiera y se dejan los cortes del archivo, que se activan (si estaban
+// activos) cuando el modelo está calculado (resumeSection).
+void MainWindow::sectionFromView(const io::ViewState& view)
+{
+    if (sectionAction_ != nullptr && sectionAction_->isChecked()) {
+        sectionAction_->setChecked(false);
+        toggleSection(false);
+    }
+    sectionCuts_ = view.sections;
+    if (sectionCuts_.size() > io::kMaxSectionCuts) {
+        sectionCuts_.resize(io::kMaxSectionCuts);
+    }
+    sectionCurrent_ = 0;
+    sectionPending_ = view.sectionActive && !sectionCuts_.empty();
+}
+
+void MainWindow::resumeSection()
+{
+    if (!sectionPending_ || sectionAction_ == nullptr) {
         return;
     }
-    sketch::Vec3 origin{0.0, 0.0, 0.0};
-    sketch::Vec3 normal{0.0, 0.0, sign};
-    if (plane == 0) {
-        origin.z = at;
-    } else if (plane == 1) {
-        origin.y = at;
-        normal = {0.0, sign, 0.0};
-    } else {
-        origin.x = at;
-        normal = {sign, 0.0, 0.0};
+    if (sectionAction_->isChecked()) {
+        sectionPending_ = false;
+        return;
     }
-    viewport_->setSectionPlane(origin, normal);
+    // Si aún no se puede (herramienta en curso, sin cuerpos), se queda pendiente: se reintenta en updateExportAction.
+    if (sketch_ || tool_ || viewport_->isPickingSketchPlane() || document_.result().bodies.empty()) {
+        return;
+    }
+    sectionPending_ = false;
+    sectionAction_->setChecked(true);
+    toggleSection(true);
 }
 
 // Medir: mientras está activo, cada clic en una cara o arista se suma a la selección (una o dos) y
@@ -836,6 +1010,7 @@ void MainWindow::cancel()
     if (sectionAction_ != nullptr && sectionAction_->isChecked()) {
         sectionAction_->setChecked(false);
         toggleSection(false);
+        setViewDirty(true);
         return;
     }
     if (tool_) {

@@ -19,6 +19,15 @@ En `feature/md5-enlaces` (sin fusionar).
 
 ---
 
+## 4 dic. 2026 — MD6: Sección con varios cortes, guardada en el archivo
+En `feature/md6-seccion` (sin fusionar).
+- **Qué cambia:** Sólido › Sección admite hasta 3 cortes (botones **+** y **−** y una lista «Corte 1, 2, 3» en el panel); cada uno con su plano (XY, XZ, YZ, una cara o un plano de construcción), posición y «Ver el otro lado». Los cortes se **encadenan**: solo se quita lo que cae del lado quitado de TODOS (dos cortes quitan un «cuarto» y se ve el interior desde la esquina; un corte quita la mitad, como siempre). La sección (activa o no, con sus cortes) se **guarda en el archivo** y vuelve al abrirlo; los archivos anteriores se abren sin sección y uno nuevo abierto con una versión anterior se abre igual (el lector ignora la clave `section` de la vista, y la huella del archivo se calcula sobre el texto guardado). Es un dato de vista: no entra en el historial ni en deshacer, no cambia la huella `featureFingerprint` ni el modelo, pero deja el diseño «con cambios sin guardar» (como ocultar un cuerpo). Al empezar un sketch o una herramienta la sección se apaga sin marcar cambios.
+- **Cómo:** `io::ViewState::sections` y `sectionActive` (nuevos; `SectionCut`, `sectionPlaneOf`, `readSection`) se guardan en el JSON de la vista; `Viewport::setSectionPlanes` encadena los `Graphic3d_ClipPlane` (la cabeza va a los cuerpos) y `sectionPlaneCount`; `MainWindow` guarda los cortes en `sectionCuts_` (`sectionToView`, `sectionFromView`, `resumeSection`).
+- **Archivos:** `DocumentFile.hpp/.cpp`, `Viewport.hpp/.cpp`, `ViewportImpl.hpp`, `ViewportBodies.cpp`, `MainWindow.hpp`, `MainWindowView.cpp`, `MainWindowMenus.cpp`, `MainWindowFiles.cpp` (3 líneas), `InterfaceCheck_md6.cpp`, `tests/test_section_file.cpp`.
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`. Un archivo guardado con sección abierto en una versión anterior se abre sin ella.
+
+---
+
 ## 4 dic. 2026 — MD4: navegador incremental y vista previa sin destello
 En `feature/md4-dibujo` (sin fusionar).
 - **Navegador incremental (M8):** `NavigatorWidget::refresh` ya no vacía el árbol: arma el árbol que se quiere (`buildNavigatorModel`), lo compara con el que hay (`navdiff::planChildren`, función pura sin Qt) y solo da de alta, de baja, actualiza o mueve lo que cambió. Se conserva lo desplegado, lo elegido, el desplazamiento y los objetos de los elementos que no cambiaron. Medido con 215 operaciones (Qt offscreen, `refresh` + diseño): antes 4,1–4,4 ms de media por refresco, ahora 2,4 ms; la comparación sola cuesta ~0,35 ms.

@@ -1138,6 +1138,101 @@ std::unique_ptr<Feature> featureOf(const FeatureRow& row, const NufFile& file)
 // Vista y metadatos
 // ---------------------------------------------------------------------------
 
+} // namespace
+
+// true si el plano guardado de un corte se puede usar: valores finitos y una normal que no sea (casi) nula.
+static bool validPlane(const SectionCut& cut)
+{
+    double norm = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        if (!std::isfinite(cut.origin[k]) || !std::isfinite(cut.normal[k])) {
+            return false;
+        }
+        norm += cut.normal[k] * cut.normal[k];
+    }
+    return std::sqrt(norm) >= 1e-9;
+}
+
+std::optional<SectionPlane> sectionPlaneOf(const SectionCut& cut)
+{
+    const double flipSign = cut.flip ? -1.0 : 1.0;
+    if (cut.kind >= 3) {
+        if (!cut.hasCustom || !validPlane(cut) || !std::isfinite(cut.offset)) {
+            return std::nullopt;
+        }
+        // La normal de la cara apunta hacia fuera del sólido: se quita el lado de fuera y la posición mete el corte hacia dentro.
+        const auto& n = cut.normal;
+        return SectionPlane{{cut.origin[0] - n[0] * cut.offset, cut.origin[1] - n[1] * cut.offset, cut.origin[2] - n[2] * cut.offset},
+                            {-n[0] * flipSign, -n[1] * flipSign, -n[2] * flipSign}};
+    }
+    // Por defecto se quita el lado que da a la cámara isométrica (arriba, delante, derecha) para que el corte se vea.
+    const double sign = (cut.kind == 1 ? 1.0 : -1.0) * flipSign;
+    SectionPlane plane{{0.0, 0.0, 0.0}, {0.0, 0.0, sign}};
+    if (cut.kind == 0) {
+        plane.origin[2] = cut.offset;
+    } else if (cut.kind == 1) {
+        plane.origin[1] = cut.offset;
+        plane.normal = {0.0, sign, 0.0};
+    } else {
+        plane.origin[0] = cut.offset;
+        plane.normal = {sign, 0.0, 0.0};
+    }
+    return plane;
+}
+
+static Json sectionToJson(const ViewState& v)
+{
+    Json cuts = Json::array();
+    for (const SectionCut& cut : v.sections) {
+        Json item = {{"kind", cut.kind}, {"offset", cut.offset}, {"flip", cut.flip}};
+        if (cut.hasCustom) {
+            item["origin"] = cut.origin;
+            item["normal"] = cut.normal;
+        }
+        cuts.push_back(item);
+    }
+    return {{"active", v.sectionActive}, {"cuts", cuts}};
+}
+
+void readSection(const std::string& json, ViewState& view)
+{
+    view.sections.clear();
+    view.sectionActive = false;
+    // Lo que no se entiende deja la sección vacía: un archivo con la sección rota se abre igual (el diseño es lo que importa).
+    try {
+        const Json j = Json::parse(json);
+        std::vector<SectionCut> cuts;
+        for (const Json& item : j.at("cuts")) {
+            SectionCut cut;
+            cut.kind = item.at("kind").get<int>();
+            cut.offset = item.at("offset").get<double>();
+            cut.flip = item.value("flip", false);
+            if (cut.kind < 0 || cut.kind > 3 || !std::isfinite(cut.offset)) {
+                return;
+            }
+            if (item.contains("origin") && item.contains("normal")) {
+                cut.origin = item.at("origin").get<std::array<double, 3>>();
+                cut.normal = item.at("normal").get<std::array<double, 3>>();
+                cut.hasCustom = true;
+                if (!validPlane(cut)) {
+                    return;  // un plano roto (no finito, normal nula): se rechaza la sección entera, el diseño se abre igual
+                }
+            }
+            cuts.push_back(cut);
+            if (cuts.size() == kMaxSectionCuts) {
+                break;
+            }
+        }
+        view.sections = std::move(cuts);
+        view.sectionActive = j.value("active", false) && !view.sections.empty();
+    } catch (const std::exception&) {
+        view.sections.clear();
+        view.sectionActive = false;
+    }
+}
+
+namespace {
+
 Json toJson(const ViewState& v)
 {
     Json sketches = Json::object();
@@ -1145,7 +1240,7 @@ Json toJson(const ViewState& v)
         sketches[std::to_string(id)] = visible;
     }
     return {{"hiddenBodies", v.hiddenBodies}, {"sketches", sketches}, {"origin", v.originVisible},
-            {"ground", v.groundVisible}, {"displayUnit", v.displayUnit}, {"camera", v.camera}};
+            {"ground", v.groundVisible}, {"displayUnit", v.displayUnit}, {"camera", v.camera}, {"section", sectionToJson(v)}};
 }
 
 ViewState viewOf(const Json& j)
@@ -1167,6 +1262,9 @@ ViewState viewOf(const Json& j)
         if (v.camera.size() != 11) {
             v.camera.clear();
         }
+    }
+    if (j.contains("section")) {
+        readSection(j.at("section").dump(), v);
     }
     return v;
 }
