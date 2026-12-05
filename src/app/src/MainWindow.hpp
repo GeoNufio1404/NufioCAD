@@ -76,8 +76,19 @@ class MainWindow final : public QMainWindow {
     friend struct InterfaceCheckSteps;  // sus pasos extra, en archivos propios (InterfaceCheckExtras.hpp)
 
 public:
-    explicit MainWindow(QWidget* parent = nullptr);
+    // `flags`: con `Qt::Widget` y un `parent`, la ventana vive DENTRO de otro widget (una pestaña del anfitrión) en vez de ser una
+    // ventana de nivel superior. Varias MainWindow pueden existir a la vez en el mismo proceso: cada una tiene su documento, su
+    // historial, su visor, su copia de recuperación y su bloqueo de archivo.
+    explicit MainWindow(QWidget* parent = nullptr, Qt::WindowFlags flags = Qt::WindowFlags());
     ~MainWindow() override;
+
+    // Para el anfitrión de pestañas (y para closeEvent): pregunta si guardar lo que haya sin guardar. Devuelve true si se puede
+    // cerrar (se guardó, se descartó o no había nada) y entonces borra la copia de recuperación. Quien la llame y reciba true debe
+    // destruir la ventana (delete / deleteLater), no llamar a close(): close() volvería a preguntar.
+    bool maybeClose();
+    // El nombre que se muestra (el del archivo o el del diseño, con «(solo lectura)») y si hay cambios sin guardar.
+    QString displayName() const;
+    bool isModified() const { return hasUnsavedWork(); }
 
     // Abre el archivo dado en la línea de comandos.
     void openFromCommandLine(const QString& file);
@@ -86,6 +97,15 @@ public:
     // Pliega solo el navegador y la línea de tiempo, y compacta la cinta, según el tamaño de la ventana (Fase 20, R4).
     // Es pública para poder llamarla antes del primer show(): así la ventana no crece por lo que se va a plegar.
     void adaptToSize();
+
+signals:
+    // Cambió el nombre o el «sin guardar»: el anfitrión lo muestra en la pestaña (además del título de la ventana de nivel superior).
+    void titleChanged(const QString& name, bool modified);
+    // Archivo › Nueva ventana, abrir un archivo estando ocupada esta ventana y Salir: si alguien escucha la señal (el anfitrión de
+    // pestañas), él decide qué hacer (una pestaña nueva, cerrar todo); si no, la ventana abre otra de nivel superior o cierra todas.
+    void newWindowRequested();
+    void openInNewWindowRequested(const QString& path);
+    void quitRequested();
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -101,6 +121,29 @@ private:
     // al agrandar la ventana vuelven (solo los que se plegaron solos, no los que el usuario cerró).
     void updateUndoActions();
     void updateTitle();
+    QString lastTitleName_;
+    bool lastTitleModified_ = false;
+    bool titlePublished_ = false;
+
+    // Varias ventanas (pestañas, pieza 1): la distribución de paneles es común a todas y se guarda al cambiarla el usuario (no al
+    // cerrar: la última ventana en cerrarse no debe borrar lo que dejó otra); la geometría solo la guarda una ventana de nivel superior.
+    void watchLayout();
+    void scheduleLayoutSave();
+    void saveLayout();
+    QTimer* layoutTimer_ = nullptr;
+    bool layoutWatching_ = false;  // ya se pueden contar los cambios (pasó la construcción)
+    bool layoutDirty_ = false;     // el usuario cambió la distribución y aún no se guardó
+    bool adaptingLayout_ = false;  // adaptToSize pliega y despliega paneles solo: no cuenta como un cambio del usuario
+
+    // Nueva ventana y abrir archivos (provisional, hasta que el anfitrión de pestañas cambie esto por «nueva pestaña»).
+    MainWindow* createSiblingWindow();
+    void newWindow();
+    void quit();
+    bool isBlank() const;  // diseño nuevo, sin nada, sin guardar y sin edición en curso
+    // Abrir un archivo desde Abrir, Recientes o arrastrar: si esta ventana está en blanco (o ya tiene ese archivo) lo abre aquí
+    // (pregunta antes si hay cambios); si tiene otro diseño, lo abre en otra ventana, sin tocar el que hay.
+    void openFile(const std::filesystem::path& path);
+    void openInOtherWindow(const std::filesystem::path& path);
 
     // Archivo (MainWindowFiles.cpp).
     bool hasUnsavedWork() const;

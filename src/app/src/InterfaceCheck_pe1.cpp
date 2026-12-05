@@ -2,6 +2,7 @@
 // mismo proceso sin pisarse, una MainWindow metida dentro de otro widget, el bloqueo de un archivo ya abierto en otra ventana, y
 // que cerrar una no toque la distribución de paneles ni la recuperación de la otra. Más una medida de memoria con 1, 2 y 3 ventanas.
 
+#include "FeatureTools.hpp"
 #include "InterfaceCheck.hpp"
 #include "InterfaceCheckExtras.hpp"
 #include "MainWindow.hpp"

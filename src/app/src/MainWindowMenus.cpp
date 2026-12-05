@@ -209,6 +209,9 @@ void MainWindow::createMenus()
     };
     addFile(QStringLiteral("&Nuevo diseño"), QKeySequence(QKeySequence::New), QStringLiteral("file-new"),
             &MainWindow::newDocument);
+    QAction* newWindowAction = addFile(QStringLiteral("Nueva &ventana"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N),
+                                       QStringLiteral("file-new"), &MainWindow::newWindow);
+    addHint(newWindowAction, QStringLiteral("Abre otra ventana de NufioCAD con un diseño vacío, sin tocar el actual"));
     addFile(QStringLiteral("&Abrir…"), QKeySequence(QKeySequence::Open), QStringLiteral("file-open"),
             &MainWindow::openDocument);
     addFile(QStringLiteral("&Recientes…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O), QStringLiteral("file-open"),
@@ -239,8 +242,8 @@ void MainWindow::createMenus()
     });
     addHint(settingsAction, QStringLiteral("Unidades, tema, navegación y lo que se recuerda entre sesiones"));
     file->addSeparator();
-    QAction* quitAction = file->addAction(QStringLiteral("&Salir"), QKeySequence(QKeySequence::Quit), this, &QWidget::close);
-    addHint(quitAction, QStringLiteral("Cierra el programa; si hay cambios sin guardar, pregunta antes"));
+    QAction* quitAction = file->addAction(QStringLiteral("&Salir"), QKeySequence(QKeySequence::Quit), this, &MainWindow::quit);
+    addHint(quitAction, QStringLiteral("Cierra el programa (todas sus ventanas); si hay cambios sin guardar, pregunta antes"));
 
     QMenu* edit = menuBar()->addMenu(QStringLiteral("&Editar"));
     // Mientras se edita un sketch, deshacer/rehacer actúan dentro del sketch.

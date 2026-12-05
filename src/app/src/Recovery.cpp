@@ -47,6 +47,9 @@ Recovery::Recovery()
     : id_(QUuid::createUuid().toString(QUuid::Id128).left(12))
     , lock_(std::make_unique<QLockFile>(lockPath(id_)))
 {
+    // Solo es «vieja» si su proceso ya no existe, no por la edad (por defecto, 30 s): si no, otra ventana o instancia que busca
+    // copias huérfanas tomaría el bloqueo de una ventana viva y ofrecería (y al restaurar, borraría) su copia.
+    lock_->setStaleLockTime(0);
     lock_->tryLock(0);
 }
 
@@ -110,6 +113,7 @@ std::vector<Recovery::Orphan> Recovery::orphans()
         const QString id = entry.completeBaseName().mid(4);
         if (!QFile::exists(nufPath(id))) {
             QLockFile stale(entry.absoluteFilePath());
+            stale.setStaleLockTime(0);
             if (stale.tryLock(0)) {
                 stale.unlock();
             }
@@ -118,6 +122,7 @@ std::vector<Recovery::Orphan> Recovery::orphans()
     for (const QFileInfo& entry : dir.entryInfoList({QStringLiteral("rec-*.nuf")}, QDir::Files)) {
         const QString id = entry.completeBaseName().mid(4);
         QLockFile probe(lockPath(id));
+        probe.setStaleLockTime(0);
         if (!probe.tryLock(0)) {
             continue;  // una ventana viva la está usando
         }
