@@ -1167,10 +1167,52 @@ std::optional<SectionPlane> sectionPlaneOf(const SectionCut& cut)
     return plane;
 }
 
+static Json sectionToJson(const ViewState& v)
+{
+    Json cuts = Json::array();
+    for (const SectionCut& cut : v.sections) {
+        Json item = {{"kind", cut.kind}, {"offset", cut.offset}, {"flip", cut.flip}};
+        if (cut.hasCustom) {
+            item["origin"] = cut.origin;
+            item["normal"] = cut.normal;
+        }
+        cuts.push_back(item);
+    }
+    return {{"active", v.sectionActive}, {"cuts", cuts}};
+}
+
 void readSection(const std::string& json, ViewState& view)
 {
     view.sections.clear();
     view.sectionActive = false;
+    // Lo que no se entiende deja la sección vacía: un archivo con la sección rota se abre igual (el diseño es lo que importa).
+    try {
+        const Json j = Json::parse(json);
+        std::vector<SectionCut> cuts;
+        for (const Json& item : j.at("cuts")) {
+            SectionCut cut;
+            cut.kind = item.at("kind").get<int>();
+            cut.offset = item.at("offset").get<double>();
+            cut.flip = item.value("flip", false);
+            if (cut.kind < 0 || cut.kind > 3 || !std::isfinite(cut.offset)) {
+                return;
+            }
+            if (item.contains("origin") && item.contains("normal")) {
+                cut.origin = item.at("origin").get<std::array<double, 3>>();
+                cut.normal = item.at("normal").get<std::array<double, 3>>();
+                cut.hasCustom = true;
+            }
+            cuts.push_back(cut);
+            if (cuts.size() == kMaxSectionCuts) {
+                break;
+            }
+        }
+        view.sections = std::move(cuts);
+        view.sectionActive = j.value("active", false) && !view.sections.empty();
+    } catch (const std::exception&) {
+        view.sections.clear();
+        view.sectionActive = false;
+    }
 }
 
 namespace {
@@ -1182,7 +1224,7 @@ Json toJson(const ViewState& v)
         sketches[std::to_string(id)] = visible;
     }
     return {{"hiddenBodies", v.hiddenBodies}, {"sketches", sketches}, {"origin", v.originVisible},
-            {"ground", v.groundVisible}, {"displayUnit", v.displayUnit}, {"camera", v.camera}};
+            {"ground", v.groundVisible}, {"displayUnit", v.displayUnit}, {"camera", v.camera}, {"section", sectionToJson(v)}};
 }
 
 ViewState viewOf(const Json& j)
@@ -1204,6 +1246,9 @@ ViewState viewOf(const Json& j)
         if (v.camera.size() != 11) {
             v.camera.clear();
         }
+    }
+    if (j.contains("section")) {
+        readSection(j.at("section").dump(), v);
     }
     return v;
 }

@@ -149,10 +149,17 @@ public:
 
     // Cuerpos del modelo. Solo se rehacen los que cambiaron.
     void showBodies(const std::vector<document::Body>& bodies);
-    // Sección: corta la vista de los cuerpos con un plano (la parte que cae del lado de la normal se
-    // oculta) y tapa el corte. No cambia el modelo.
-    void setSectionPlane(const sketch::Vec3& origin, const sketch::Vec3& normal);
+    // Sección: corta la vista de los cuerpos con uno o varios planos y tapa el corte. Con uno, la parte que cae del lado de la normal
+    // se oculta. Con varios (encadenados) solo se oculta lo que cae del lado de la normal de TODOS: dos planos quitan un «cuarto»,
+    // como en los CAD habituales. No cambia el modelo.
+    struct SectionPlane {
+        sketch::Vec3 origin;
+        sketch::Vec3 normal;
+    };
+    void setSectionPlanes(const std::vector<SectionPlane>& planes);
     void clearSectionPlane();
+    // Cuántos planos de corte están puestos ahora (0 = sin sección).
+    std::size_t sectionPlaneCount() const;
     // Sólido de la operación en curso, translúcido (rojo si quita material).
     void showToolPreview(const geometry::Shape& tool, bool removes);
     // Resalta aristas de un cuerpo (por índice) en azul; clearToolPreview() las quita.

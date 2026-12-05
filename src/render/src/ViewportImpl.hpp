@@ -147,9 +147,10 @@ public:
 
     // --- Sección -------------------------------------------------------------
 
-    Handle(Graphic3d_ClipPlane) clipSection;
+    // Un plano de recorte por corte (MD6), encadenados: el primero es la cabeza (la que se pone a los cuerpos).
+    std::vector<Handle(Graphic3d_ClipPlane)> clipSections;
 
-    void setSection(const sketch::Vec3& origin, const sketch::Vec3& normal);
+    void setSections(const std::vector<SectionPlane>& planes);
 
     void clearSection();
 

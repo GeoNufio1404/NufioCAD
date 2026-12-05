@@ -262,11 +262,16 @@ void Viewport::showBodies(const std::vector<document::Body>& bodies)
     update();
 }
 
-void Viewport::setSectionPlane(const sketch::Vec3& origin, const sketch::Vec3& normal)
+void Viewport::setSectionPlanes(const std::vector<SectionPlane>& planes)
 {
-    impl_->setSection(origin, normal);
+    impl_->setSections(planes);
     impl_->view->Invalidate();
     update();
+}
+
+std::size_t Viewport::sectionPlaneCount() const
+{
+    return impl_->clipSections.size();
 }
 
 void Viewport::clearSectionPlane()

@@ -302,8 +302,8 @@ void Viewport::Impl::showBodies(const std::vector<document::Body>& list)
         }
         // El modo de selección va en Display: con -1 el cuerpo queda como
         // no seleccionable y un Activate posterior no lo revierte.
-        if (!clipSection.IsNull()) {
-            ais->AddClipPlane(clipSection);
+        if (!clipSections.empty()) {
+            ais->AddClipPlane(clipSections.front());  // la cabeza de la cadena de cortes
         }
         context->Display(ais, AIS_Shaded, AIS_Shape::SelectionMode(TopAbs_FACE), false);
         next.push_back({body.key, body.shape, ais, body.color});
@@ -323,31 +323,37 @@ void Viewport::Impl::showBodies(const std::vector<document::Body>& list)
     }
 }
 
-void Viewport::Impl::setSection(const sketch::Vec3& origin, const sketch::Vec3& normal)
+void Viewport::Impl::setSections(const std::vector<SectionPlane>& planes)
 {
-    const bool fresh = clipSection.IsNull();
-    if (fresh) {
-        clipSection = new Graphic3d_ClipPlane();
-        clipSection->SetCapping(true);
-        clipSection->SetCappingColor(rgb(0x6C, 0xA6, 0xFF));
+    // Se rehace la cadena entera en cada cambio (es barato y evita que OCCT deje un plano de la cadena sin repintar).
+    clearSection();
+    for (const SectionPlane& plane : planes) {
+        Handle(Graphic3d_ClipPlane) clip = new Graphic3d_ClipPlane();
+        clip->SetCapping(true);
+        clip->SetCappingColor(rgb(0x6C, 0xA6, 0xFF));
+        clip->SetEquation(gp_Pln(toPnt(plane.origin), toDir(plane.normal)));
+        if (!clipSections.empty()) {
+            clipSections.back()->SetChainNextPlane(clip);
+        }
+        clipSections.push_back(clip);
     }
-    clipSection->SetEquation(gp_Pln(toPnt(origin), toDir(normal)));
-    if (fresh) {
+    // Con varios planos van encadenados (el modelo solo se corta donde falla la comprobación de TODOS: se quita el «cuarto» que
+    // queda del lado de la normal de todos) y a los cuerpos se les pone solo la cabeza de la cadena.
+    if (!clipSections.empty()) {
         for (const ShownBody& b : bodies) {
-            b.ais->AddClipPlane(clipSection);
+            b.ais->AddClipPlane(clipSections.front());
         }
     }
 }
 
 void Viewport::Impl::clearSection()
 {
-    if (clipSection.IsNull()) {
-        return;
+    if (!clipSections.empty()) {
+        for (const ShownBody& b : bodies) {
+            b.ais->RemoveClipPlane(clipSections.front());
+        }
     }
-    for (const ShownBody& b : bodies) {
-        b.ais->RemoveClipPlane(clipSection);
-    }
-    clipSection.Nullify();
+    clipSections.clear();
 }
 
 void Viewport::Impl::activateBody(const ShownBody& b)
