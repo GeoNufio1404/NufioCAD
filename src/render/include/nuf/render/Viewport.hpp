@@ -208,6 +208,20 @@ public:
     // Colocar un cuerpo nuevo solo usa X e Y.
     void setGizmoAxes(int mask);
     void hideGizmo();
+    // --- GZ1: gizmo avanzado (parte 1) ---
+    // Arrastre en un plano: con los tres ejes, al mover se dibuja un cuadrado entre cada par de flechas (XY, XZ, YZ). Al
+    // agarrarlo se emite gizmoPressed(3 = XY, 4 = XZ, 5 = YZ) y gizmoPlaneDragged(plano, a, b) con lo que se arrastró (mm)
+    // en cada uno de los dos ejes del plano (a el primero, b el segundo: XY → X, Y; XZ → X, Z; YZ → Y, Z).
+    // Giro libre en pantalla: con los tres ejes, al girar se dibuja un anillo exterior que siempre mira a la cámara; al
+    // agarrarlo se emite gizmoPressed(6) y gizmoDragged(6, ángulo) (rad, acumulado) alrededor de gizmoScreenAxis().
+    // El eje del giro en pantalla (hacia quien mira, unitario) tal como estaba al agarrar el anillo.
+    sketch::Vec3 gizmoScreenAxis() const;
+    // El valor del arrastre en curso, en una etiqueta junto al cursor; un texto vacío la quita. Soltar (o quitar el gizmo)
+    // también la quita.
+    void setGizmoValueText(const QString& text);
+    QString gizmoValueText() const;
+    bool gizmoValueVisible() const;
+    QRect gizmoValueGeometry() const;  // en coordenadas del visor (para que la prueba mida su distancia al cursor)
     // Dónde cae en la ventana (píxeles lógicos del widget) un punto del modelo con la vista de ahora; nada si no se puede.
     // Lo usan las pruebas del gizmo para comprobar su tamaño en pantalla.
     std::optional<QPointF> worldToPixel(const sketch::Vec3& point) const;
@@ -334,6 +348,8 @@ signals:
     void gizmoPressed(int axis);
     void gizmoDragged(int axis, double amount);
     void gizmoReleased(int axis);
+    // GZ1: arrastre de un cuadrado de plano (3 = XY, 4 = XZ, 5 = YZ): lo arrastrado en sus dos ejes (mm).
+    void gizmoPlaneDragged(int plane, double a, double b);
     // Posición del cursor en coordenadas del sketch (mm); hasPoint = false
     // si el cursor no corta el plano (vista de canto o fuera del visor).
     void sketchCursorMoved(bool hasPoint, double x, double y);
