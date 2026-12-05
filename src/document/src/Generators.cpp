@@ -2724,7 +2724,15 @@ std::unique_ptr<Feature> instantiate(const Feature& feature, FeatureId recipeSke
     if (auto* link = dynamic_cast<MotionLinkFeature*>(copy.get())) {
         for (MotionLinkFeature::Member& member : link->members) {
             if (member.joint >= kRecipeFeatureBase && member.joint - kRecipeFeatureBase < ids.size()) {
-                member.joint = ids[std::size_t(member.joint - kRecipeFeatureBase)];
+                const FeatureId renumbered = ids[std::size_t(member.joint - kRecipeFeatureBase)];
+                // La expresión del miembro va con la clave de su unión: se renumera con ella (MD5).
+                const auto expression = link->expressions.find(MotionLinkFeature::expressionKey(member.joint));
+                if (expression != link->expressions.end()) {
+                    std::string text = std::move(expression->second);
+                    link->expressions.erase(expression);
+                    link->expressions[MotionLinkFeature::expressionKey(renumbered)] = std::move(text);
+                }
+                member.joint = renumbered;
             }
         }
     }
