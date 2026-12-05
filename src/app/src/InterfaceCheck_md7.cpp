@@ -70,14 +70,32 @@ NUF_EXTRA_STEP(LengthArrow, "MD7 flecha del largo: Rosca y Engranaje se arrastra
             check.blocking(QStringLiteral("cerrar"), [&] { w.finishTool(false); });
             continue;
         }
-        viewport->fitAll();
-        check.settle(200);
+        // Cámara en un estado conocido, y el visor sin dibujo pendiente antes de cada captura.
+        check.blocking(QStringLiteral("vista estándar"), [&] {
+            viewport->resetView();
+            viewport->fitAll();
+        });
+        const auto settled = [&] {
+            check.settle(150);
+            check.expect(check.waitFor([&] { return !viewport->preparingDrawing(); }, 20000),
+                         c.name + QStringLiteral(": el visor no terminó de preparar el dibujo"));
+        };
+        settled();
         // 1. Al abrir hay una flecha de distancia en la vista, con la punta en el largo actual.
         check.expect(tool->arrowShown_, c.name + QStringLiteral(": al abrir no hay flecha del largo en la vista"));
         const auto axis = tool->arrowDistanceAxis_ ? tool->arrowDistanceAxis_() : std::nullopt;
         check.expect(axis.has_value(), c.name + QStringLiteral(": la flecha del largo no tiene eje"));
-        const long orange = arrowPixels(*viewport);
-        check.expect(orange > 20, c.name + QStringLiteral(": el visor no dibuja la flecha (%1 píxeles naranja)").arg(orange));
+        // La flecha se ve: más píxeles de su color con ella que sin ella, en la misma cámara (comparación relativa, no un umbral fijo).
+        const long withArrow = arrowPixels(*viewport);
+        check.blocking(QStringLiteral("ocultar la flecha"), [&] { viewport->hideDistanceHandle(); });
+        settled();
+        const long withoutArrow = arrowPixels(*viewport);
+        check.expect(withArrow > withoutArrow,
+                     c.name + QStringLiteral(": el visor no dibuja la flecha (%1 píxeles naranja con ella, %2 sin ella)")
+                         .arg(withArrow)
+                         .arg(withoutArrow));
+        check.blocking(QStringLiteral("mostrar la flecha"), [&] { tool->syncDistanceArrow(); });
+        settled();
 
         // 2. Arrastrarla cambia el cuadro (a décimas, como Extruir) y no recalcula la vista previa a cada paso.
         const std::uint64_t serial0 = tool->previewSerial_;
@@ -118,7 +136,8 @@ NUF_EXTRA_STEP(LengthArrow, "MD7 flecha del largo: Rosca y Engranaje se arrastra
         check.undoAll();
         check.expect(w.document_.featureCount() == features0, c.name + QStringLiteral(": deshacer no devolvió el documento"));
         // Al cerrar, la flecha se quita del visor.
-        check.expect(arrowPixels(*viewport) < 20, c.name + QStringLiteral(": la flecha sigue en la vista tras cerrar"));
+        settled();
+        check.expect(arrowPixels(*viewport) <= withoutArrow, c.name + QStringLiteral(": la flecha sigue en la vista tras cerrar"));
     }
 }
 

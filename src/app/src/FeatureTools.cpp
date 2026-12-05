@@ -70,6 +70,11 @@ void FeatureTool::leaveViewport()
         return;
     }
     left_ = true;
+    if (arrowDragTimer_ != nullptr) {
+        arrowDragTimer_->stop();  // un arrastre a medias no vuelve a mostrar la flecha con la herramienta cerrada (MD7)
+    }
+    arrowDragging_ = false;
+    arrowShown_ = false;
     // Una herramienta cerrada no escucha más al visor: hasta que se destruye, agarrar una flecha de la siguiente la despertaba
     // y redibujaba sus cuerpos y su sombra.
     disconnect(&viewport_, nullptr, this, nullptr);
@@ -394,6 +399,9 @@ void FeatureTool::enableDistanceArrow(QDoubleSpinBox* box, std::function<std::op
     arrowDragTimer_->setSingleShot(true);
     arrowDragTimer_->setInterval(12);
     const auto apply = [this] {
+        if (left_) {
+            return;
+        }
         arrowDistanceBox_->setValue(arrowPending_);
         // La flecha acompaña al cursor sin esperar a la vista previa (que se calcula al soltar).
         if (const auto base = arrowDistanceAxis_ ? arrowDistanceAxis_() : std::nullopt) {
