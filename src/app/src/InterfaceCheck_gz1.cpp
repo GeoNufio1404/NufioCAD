@@ -181,16 +181,19 @@ NUF_EXTRA_STEP(Gz1PlaneSquare, "Gizmo: arrastrar el cuadrado del plano XY mueve 
         }
         check.expect(std::abs(zBox->value() - z0) < 1e-9, QStringLiteral("el cuadrado XY cambió Z (%1)").arg(zBox->value()));
     }
-    // Aceptar deja una sola operación con X e Y, y Z en cero.
+    // Aceptar deja una sola operación con X e Y, y Z en cero (los cuadros se leen antes: al aceptar se cierra la herramienta).
+    const double draggedX = xBox->value() - x0, draggedY = yBox->value() - y0;
     const std::size_t features0 = w.document_.featureCount();
     check.blocking(QStringLiteral("aceptar Mover"), [&] { w.finishTool(true); });
     check.waitIdle();
     check.expect(w.document_.featureCount() == features0 + 1, QStringLiteral("el Mover no fue una sola operación"));
     const auto* move = features0 < w.document_.featureCount()
                            ? dynamic_cast<const document::MoveFeature*>(&w.document_.feature(features0)) : nullptr;
-    check.expect(move != nullptr && std::abs(move->translation.z) < 1e-9 && std::abs(move->translation.x) > 1.0 &&
-                     std::abs(move->translation.y) > 1.0,
-                 QStringLiteral("la operación guardada no tiene X e Y distintos de cero y Z en cero"));
+    // Lo guardado es lo que dejó el arrastre (en esta vista X cambia poco: lo que cuenta es que coincida y que Z no cambie).
+    check.expect(move != nullptr && std::abs(move->translation.z) < 1e-9 && std::abs(move->translation.x - draggedX) < 1e-6 &&
+                     std::abs(move->translation.y - draggedY) < 1e-6 &&
+                     std::abs(move->translation.x) + std::abs(move->translation.y) > 1.0,
+                 QStringLiteral("la operación guardada no es la del arrastre (X e Y movidos, Z en cero)"));
     check.undoAll();
 }
 
@@ -265,7 +268,7 @@ NUF_EXTRA_STEP(Gz1ScreenRing, "Gizmo: el giro libre en pantalla gira alrededor d
         check.waitIdle();
         check.expect(!viewport->gizmoValueVisible(), QStringLiteral("el valor del giro siguió visible tras soltar"));
         // Girar kTurn° contra el reloj mirando de frente es +kTurn° alrededor de -Y, o sea -kTurn° en el cuadro Y.
-        check.expect(std::abs(rx->value()) < 0.15 && std::abs(rz->value()) < 0.15 && std::abs(ry->value() + kTurn) < 0.3,
+        check.expect(std::abs(rx->value()) < 0.15 && std::abs(rz->value()) < 0.15 && std::abs(ry->value() + kTurn) < 1.0,  // ~1 px de redondeo del centro en pantalla a ~60 px de radio
                      QStringLiteral("el giro dejó X %1°, Y %2°, Z %3° y se esperaban 0°, %4°, 0°")
                          .arg(rx->value(), 0, 'f', 2).arg(ry->value(), 0, 'f', 2).arg(rz->value(), 0, 'f', 2).arg(-kTurn));
         if (check.current_ != nullptr) {
