@@ -1497,11 +1497,14 @@ void MotionLinkTool::createFields(QFormLayout* form)
     const auto* original = dynamic_cast<const document::MotionLinkFeature*>(original_.get());
     auto* help = new QLabel(QStringLiteral(
         "Marca las uniones que se mueven juntas. <b>Razón</b>: cuánto se mueve cada una por cada giro de la que tiene "
-        "razón 1; con signo menos gira al revés (para dos engranajes: −dientes del primero ÷ dientes del segundo)."));
+        "razón 1; con signo menos gira al revés (para dos engranajes: −dientes del primero ÷ dientes del segundo).<br>"
+        "En vez de la razón puedes escribir una <b>expresión</b> de <b>p</b>, la posición del enlace en grados (la de abajo), "
+        "con los parámetros del diseño: <i>0.5*sin(p)</i>, <i>paso/360*p</i>. El resultado va en las unidades de la unión: "
+        "grados si gira, mm si desliza. Si tienes un parámetro llamado «p», aquí manda la posición."));
     help->setWordWrap(true);
     form->addRow(help);
     table_ = new QTableWidget(0, 2);
-    table_->setHorizontalHeaderLabels({QStringLiteral("Unión"), QStringLiteral("Razón")});
+    table_->setHorizontalHeaderLabels({QStringLiteral("Unión"), QStringLiteral("Razón o expresión de p")});
     table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table_->verticalHeader()->setVisible(false);
     table_->setMinimumHeight(130);
@@ -1537,17 +1540,35 @@ void MotionLinkTool::createFields(QFormLayout* form)
         }
         item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
         table_->setItem(row, 0, item);
-        auto* box = new QDoubleSpinBox();
+        // Un cuadro con expresiones (MD5): un número es la razón de siempre; con «p» o parámetros, una expresión que se
+        // guarda como «member<id de la unión>». La clave va por la unión (no por la fila) para que no cambie al marcar.
+        auto* box = new ExpressionSpinBox();
         box->setRange(-10000.0, 10000.0);
         box->setDecimals(4);
         box->setValue(ratio);
         box->setKeyboardTracking(false);
+        box->setEnabled(checked);
+        box->setToolTip(QStringLiteral("Razón, o una expresión de p (grados) y de los parámetros"));
+        field(document::MotionLinkFeature::expressionKey(id).c_str(), box);
         table_->setCellWidget(row, 1, box);
         connect(box, &QDoubleSpinBox::valueChanged, this, [this] { updatePreview(); });
     }
-    connect(table_, &QTableWidget::itemChanged, this, [this] { updatePreview(); });
+    connect(table_, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
+        // Una unión sin marcar no lleva razón ni expresión: su cuadro se apaga y vuelve a 1 (así no deja una expresión suelta).
+        if (item != nullptr && item->column() == 0) {
+            if (auto* box = qobject_cast<ExpressionSpinBox*>(table_->cellWidget(item->row(), 1))) {
+                const bool on = item->checkState() == Qt::Checked;
+                box->setEnabled(on);
+                if (!on) {
+                    box->setExpression(QStringLiteral("1"));
+                }
+            }
+        }
+        updatePreview();
+    });
     form->addRow(table_);
     position_ = angleBox(original != nullptr ? original->position / kDegree : 0.0, 3600.0);
+    positionVariable_ = std::make_shared<document::ExpressionVariable>("p", [this] { return position_->value(); });
     field("position", position_);
     form->addRow(QStringLiteral("Posición (giro de la razón 1)"), position_);
     animate_ = new QPushButton(QStringLiteral("▶ Animar"));
@@ -1620,7 +1641,11 @@ std::unique_ptr<document::Feature> MotionLinkTool::build() const
             continue;
         }
         const auto* box = qobject_cast<QDoubleSpinBox*>(table_->cellWidget(row, 1));
-        f->members.push_back({table_->item(row, 0)->data(Qt::UserRole).toULongLong(), box != nullptr ? box->value() : 1.0});
+        const auto* expressionBox = dynamic_cast<const ExpressionSpinBox*>(box);
+        // Con expresión, la razón no cuenta (la expresión se guarda aparte, en Feature::expressions, y la pone make()).
+        const bool hasExpression = expressionBox != nullptr && !expressionBox->expression().isEmpty();
+        f->members.push_back({table_->item(row, 0)->data(Qt::UserRole).toULongLong(),
+                              box != nullptr && !hasExpression ? box->value() : 1.0});
     }
     f->position = position_->value() * kDegree;
     return f->members.size() >= 2 ? std::unique_ptr<document::Feature>(std::move(f)) : nullptr;

@@ -10,6 +10,15 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 4 dic. 2026 — MD5: enlaces de movimiento con una expresión
+En `feature/md5-enlaces` (sin fusionar).
+- **Qué cambia:** cada miembro de un enlace de movimiento puede llevar, en vez de la razón, una expresión de `p` (la posición del enlace en grados) y de los parámetros del diseño (`0.5*sin(p)`, `paso/360*p`); el resultado va en grados si la unión gira y en mm si desliza. `p` manda sobre un parámetro llamado igual. Sin expresión, todo igual que antes. Errores (vacía, mal escrita, parámetro inexistente, división entre cero): «Enlace, miembro N: …» y el modelo queda como antes.
+- **Cómo:** la expresión se guarda en `Feature::expressions` con la clave `member<id de la unión>` (el archivo, el renombrado de parámetros y la huella ya la cubren); `MotionLinkFeature::numericFields` crea un campo por miembro con expresión y una `ExpressionVariable` «p» (nueva, local por hilo, en `Expression.hpp`) que vive mientras se ligan; el panel usa `ExpressionSpinBox` en la columna de razón.
+- **Archivos:** `Expression.hpp/.cpp`, `Features.hpp` (solo `MotionLinkFeature`), `FeaturesMore.cpp`, `FeatureTools.hpp` y `FeatureToolsMore.cpp` (`MotionLinkTool`), `tests/test_motion_link_expression.cpp`.
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`. Un archivo con expresiones abierto en una versión anterior usa la razón de ese miembro.
+
+---
+
 ## 4 dic. 2026 — MD4: navegador incremental y vista previa sin destello
 En `feature/md4-dibujo` (sin fusionar).
 - **Navegador incremental (M8):** `NavigatorWidget::refresh` ya no vacía el árbol: arma el árbol que se quiere (`buildNavigatorModel`), lo compara con el que hay (`navdiff::planChildren`, función pura sin Qt) y solo da de alta, de baja, actualiza o mueve lo que cambió. Se conserva lo desplegado, lo elegido, el desplazamiento y los objetos de los elementos que no cambiaron. Medido con 215 operaciones (Qt offscreen, `refresh` + diseño): antes 4,1–4,4 ms de media por refresco, ahora 2,4 ms; la comparación sola cuesta ~0,35 ms.

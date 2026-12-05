@@ -861,7 +861,12 @@ std::optional<std::string> MotionLinkFeature::compute(ModelState& state) const
         if (found == state.joints.end()) {
             throw FeatureError("Una de las uniones del enlace ya no existe o es rígida");
         }
-        steps.push_back({&found->second, member.ratio * position});
+        double amount = member.ratio * position;
+        if (member.evaluated) {
+            // La expresión da grados (si gira) o mm (si desliza); lo guardado de un giro, radianes.
+            amount = found->second.dof == 0 ? *member.evaluated * kRadiansPerDegree : *member.evaluated;
+        }
+        steps.push_back({&found->second, amount});
     }
     try {
         std::map<std::string, geometry::Shape> moved;
@@ -904,7 +909,28 @@ std::vector<FeatureId> MotionLinkFeature::dependencies() const
 
 std::vector<Feature::NumericField> MotionLinkFeature::numericFields()
 {
-    return {field("position", "Posición", position, kRadiansPerDegree)};
+    std::vector<NumericField> fields{field("position", "Posición", position, kRadiansPerDegree)};
+    // Un campo por miembro con expresión. Document las evalúa en orden (la posición, primero) y «p» es la posición de ESTA
+    // copia, ya con su expresión aplicada; la variable vive mientras vivan los campos (los capturan, y se destruyen al acabar
+    // de ligarlos aunque falle uno).
+    std::shared_ptr<ExpressionVariable> variable;
+    for (std::size_t i = 0; i < members.size(); ++i) {
+        if (!expressions.contains(expressionKey(members[i].joint))) {
+            continue;
+        }
+        if (!variable) {
+            variable = std::make_shared<ExpressionVariable>("p", [this] { return position / kRadiansPerDegree; });
+        }
+        const std::string label = "Enlace, miembro " + std::to_string(i + 1);
+        fields.push_back({expressionKey(members[i].joint), label, 1.0, [this, i] { return members[i].evaluated.value_or(0.0); },
+                          [this, i, label, variable](double v) {
+                              if (!std::isfinite(v)) {
+                                  throw FeatureError(label + ": la expresión no da un número con esta posición");
+                              }
+                              members[i].evaluated = v;
+                          }});
+    }
+    return fields;
 }
 
 // --- Eje de construcción ------------------------------------------------------

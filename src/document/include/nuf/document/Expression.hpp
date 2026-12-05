@@ -37,6 +37,24 @@ std::vector<std::string> expressionNames(std::string_view text);
 // usa ninguno de los nombres la devuelve idéntica.
 std::string renameInExpression(std::string_view text, const std::map<std::string, std::string>& renames);
 
+// Una variable propia que vale solo mientras exista este objeto, en el hilo que lo creó (por ejemplo «p», la posición de un
+// enlace de movimiento). Manda sobre un parámetro del mismo nombre y se evalúa en el momento (value() se llama cada vez que la
+// expresión la usa). Se puede quitar en cualquier orden; no se copia.
+class ExpressionVariable {
+public:
+    ExpressionVariable(std::string name, std::function<double()> value);
+    ~ExpressionVariable();
+    ExpressionVariable(const ExpressionVariable&) = delete;
+    ExpressionVariable& operator=(const ExpressionVariable&) = delete;
+
+    const std::string& name() const { return name_; }
+    double value() const { return value_(); }
+
+private:
+    std::string name_;
+    std::function<double()> value_;
+};
+
 // Nombre válido para un parámetro: letra o «_» seguido de letras, dígitos o
 // «_», y que no sea una función, una constante ni una unidad.
 bool isValidParameterName(std::string_view name);

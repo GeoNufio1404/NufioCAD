@@ -505,13 +505,21 @@ public:
 // Enlace de movimiento (Fase 21): hace girar (o deslizar) a la vez varias uniones con una relación fija. Es la manera
 // de decir «cuando gira el sol, el planeta gira al revés y más rápido»: la «posición» del enlace es lo que gira el
 // primer miembro y cada miembro se mueve «razón» veces eso (un giro en radianes; un deslizamiento, en mm por radián).
+// En vez de la razón, un miembro puede llevar una EXPRESIÓN de la posición (MD5): es la entrada «member<id de la unión>» de
+// Feature::expressions, y en ella «p» es la posición del enlace en grados (lo que muestra la ventana) y puede usar los
+// parámetros del diseño («0.5*sin(p)», «paso/360*p»). El resultado está en las unidades de la unión: grados si gira, mm si
+// desliza. «p» manda sobre un parámetro que se llame igual. Sin expresión, el miembro sigue con su razón.
 class MotionLinkFeature final : public Feature {
 public:
     struct Member {
         FeatureId joint = 0;
         double ratio = 1.0;
-        bool operator==(const Member&) const = default;
+        // Transitorio (no se guarda ni cuenta en ==): lo que dio la expresión al ligarla; en grados si gira, en mm si desliza.
+        std::optional<double> evaluated;
+        bool operator==(const Member& other) const { return joint == other.joint && ratio == other.ratio; }
     };
+    // La clave de la expresión de un miembro en Feature::expressions.
+    static std::string expressionKey(FeatureId joint) { return "member" + std::to_string(joint); }
     std::vector<Member> members;
     double position = 0.0;  // rad: lo que gira el miembro con razón 1
 
