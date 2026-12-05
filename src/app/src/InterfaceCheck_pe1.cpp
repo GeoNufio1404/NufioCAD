@@ -223,6 +223,7 @@ NUF_EXTRA_STEP(PesFileLocked, "Pestañas 1.3 Abrir en otra ventana el archivo qu
     QString nameA, nameB;
     const auto connA = QObject::connect(&a, &MainWindow::titleChanged, [&](const QString& name, bool) { nameA = name; });
     const auto connB = QObject::connect(&b, &MainWindow::titleChanged, [&](const QString& name, bool) { nameB = name; });
+    nameA = a.displayName();  // la primera ya publicó su título al guardar, antes de escucharla
     {
         ModalAnswer cancel(QStringLiteral("Cancelar"));
         const bool opened = b.openPath(path);
