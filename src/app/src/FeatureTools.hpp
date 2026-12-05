@@ -8,6 +8,7 @@
 #include "BackgroundRun.hpp"
 
 #include <nuf/document/Document.hpp>
+#include <nuf/document/Expression.hpp>
 #include <nuf/document/Features.hpp>
 
 #include <QObject>
@@ -892,6 +893,8 @@ private:
 
     QTableWidget* table_ = nullptr;
     QDoubleSpinBox* position_ = nullptr;
+    // MD5: mientras el panel está abierto, «p» (la posición en grados) vale en los cuadros de razón/expresión.
+    std::shared_ptr<document::ExpressionVariable> positionVariable_;
     QPushButton* animate_ = nullptr;
     QTimer* animationTimer_ = nullptr;
     double animationFrom_ = 0.0;

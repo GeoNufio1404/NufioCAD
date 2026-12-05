@@ -10,6 +10,13 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 4 dic. 2026 — MD5: enlaces de movimiento con una expresión
+En `feature/md5-enlaces` (sin fusionar).
+- **Qué cambia:** cada miembro de un enlace de movimiento puede llevar, en vez de la razón, una expresión de `p` (la posición del enlace en grados) y de los parámetros del diseño (`0.5*sin(p)`, `paso/360*p`); el resultado va en grados si la unión gira y en mm si desliza. `p` manda sobre un parámetro llamado igual. Sin expresión, todo igual que antes. Errores (vacía, mal escrita, parámetro inexistente, división entre cero): «Enlace, miembro N: …» y el modelo queda como antes.
+- **Cómo:** la expresión se guarda en `Feature::expressions` con la clave `member<id de la unión>` (el archivo, el renombrado de parámetros y la huella ya la cubren); `MotionLinkFeature::numericFields` crea un campo por miembro con expresión y una `ExpressionVariable` «p» (nueva, local por hilo, en `Expression.hpp`) que vive mientras se ligan; el panel usa `ExpressionSpinBox` en la columna de razón.
+- **Archivos:** `Expression.hpp/.cpp`, `Features.hpp` (solo `MotionLinkFeature`), `FeaturesMore.cpp`, `FeatureTools.hpp` y `FeatureToolsMore.cpp` (`MotionLinkTool`), `tests/test_motion_link_expression.cpp`.
+- **Volver atrás:** no fusionar la rama, o `git revert -m 1 <fusión>`. Un archivo con expresiones abierto en una versión anterior usa la razón de ese miembro.
+
 ## 4 dic. 2026 — MD8: los generadores crean sus piezas en un sitio libre
 En `feature/md8-sitio-libre` (sin fusionar).
 - **Qué cambia:** si el diseño ya tiene cuerpos y lo que va a generar pisaría su huella en planta (XY), el generador lo corre a la derecha de lo que hay (+X) con un margen de 10 mm o el 10 % del tamaño de lo generado, el mayor; si alguna operación no se puede correr en X (un engranaje sobre un plano lateral, como la corona cónica), lo corre hacia +Y. Así el hueco de una caja ya no agujerea una pieza del usuario. Con el diseño vacío, o sin pisarse, todo queda exactamente como antes (misma receta y mismas respuestas guardadas).
