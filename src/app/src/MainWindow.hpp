@@ -131,6 +131,10 @@ private:
     void scheduleLayoutSave();
     void saveLayout();
     QTimer* layoutTimer_ = nullptr;
+    // maybeClose() dijo que se puede cerrar: la ventana (que puede seguir viva y oculta, p. ej. la de main) ya no escribe copia de
+    // recuperación (si no, el trabajo descartado con «No guardar» reaparecería). Se levanta si el documento vuelve a cambiar.
+    bool closed_ = false;
+    void watchTabBars();
     bool layoutWatching_ = false;  // ya se pueden contar los cambios (pasó la construcción)
     bool layoutDirty_ = false;     // el usuario cambió la distribución y aún no se guardó
     bool adaptingLayout_ = false;  // adaptToSize pliega y despliega paneles solo: no cuenta como un cambio del usuario

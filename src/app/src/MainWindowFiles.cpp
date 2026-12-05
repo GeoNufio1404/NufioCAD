@@ -288,7 +288,13 @@ void MainWindow::quit()
         emit quitRequested();
         return;
     }
-    QApplication::closeAllWindows();  // cada ventana pregunta si hay cambios; si una cancela, se detiene
+    // Solo las MainWindow (no los paneles flotantes, que también son ventanas de nivel superior: cerrarlos antes de guardar la
+    // distribución la dejaría sin ellos). Cada una pregunta si hay cambios; si una cancela, se detiene.
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = qobject_cast<MainWindow*>(widget); window != nullptr && window->isVisible() && !window->close()) {
+            break;
+        }
+    }
 }
 
 bool MainWindow::openPath(const std::filesystem::path& path, bool recovered, const std::filesystem::path& original)
@@ -787,6 +793,9 @@ void MainWindow::dropEvent(QDropEvent* event)
 
 void MainWindow::saveRecovery()
 {
+    if (closed_) {
+        return;  // cerrada (puede seguir viva y oculta): lo descartado con «No guardar» no se vuelve a guardar
+    }
     if (hasUnsavedWork()) {
         recovery_->writeAsync(document_, currentView(), QString::fromStdU16String(path_.u16string()));
     } else {

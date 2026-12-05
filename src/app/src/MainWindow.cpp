@@ -50,6 +50,7 @@
 #include <QScreen>
 #include <QResizeEvent>
 #include <QDockWidget>
+#include <QTabBar>
 #include <QEvent>
 #include <QFileDialog>
 #include <QInputDialog>
@@ -319,6 +320,7 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
         refreshModel();
     });
     commands_.changed.connect([this] {
+        closed_ = false;  // el documento cambió: si el anfitrión no la cerró al final, vuelve a tener copia
         updateUndoActions();
         updateTitle();
     });
@@ -382,8 +384,12 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
     // la distribución. (Si cambia solo porque cambió la ventana, no: así abrir y cerrar una ventana no toca lo guardado.)
     const bool isDock = watched == navigatorDock_ || watched == propertiesDock_ || watched == timelineDock_;
     if (isDock && layoutWatching_ &&
-        ((event->type() == QEvent::Resize && (QApplication::mouseButtons() & Qt::LeftButton)) || event->type() == QEvent::Close)) {
-        scheduleLayoutSave();  // arrastrar el separador del panel, o cerrarlo con su ×
+        ((event->type() == QEvent::Resize && (QApplication::mouseButtons() & Qt::LeftButton)) || event->type() == QEvent::Close ||
+         (event->type() == QEvent::Move && static_cast<QDockWidget*>(watched)->isFloating() && (QApplication::mouseButtons() & Qt::LeftButton)))) {
+        scheduleLayoutSave();  // arrastrar el separador del panel, cerrarlo con su ×, o mover un panel flotante
+    }
+    if (watched == this && event->type() == QEvent::ChildAdded) {
+        QTimer::singleShot(0, this, &MainWindow::watchTabBars);  // las pestañas de paneles agrupados nacen al agrupar
     }
     if (watched == viewport_ && event->type() == QEvent::Resize) {
         placeRecoveryBar();
@@ -587,6 +593,7 @@ bool MainWindow::maybeClose()
         return false;
     }
     recovery_->discard();  // cierre normal: no hace falta la copia (es de esta ventana: la de otra no se toca)
+    closed_ = true;
     return true;
 }
 
@@ -634,8 +641,25 @@ void MainWindow::watchLayout()
         // visibilityChanged: también se emite cuando la ventana se muestra u oculta (cambiar de pestaña) y eso no es un cambio.
         connect(dock->toggleViewAction(), &QAction::triggered, this, [this] { scheduleLayoutSave(); });
     }
+    installEventFilter(this);
+    watchTabBars();
     // Lo que pasa mientras se construye la ventana (restaurar la distribución, plegar por tamaño) no es un cambio del usuario.
     QTimer::singleShot(0, this, [this] { layoutWatching_ = true; });
+}
+
+// Cambiar de pestaña en un grupo de paneles: las barras de pestañas son hijas directas de la ventana.
+void MainWindow::watchTabBars()
+{
+    for (QTabBar* bar : findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (!bar->property("nufLayoutWatched").toBool()) {
+            bar->setProperty("nufLayoutWatched", true);
+            connect(bar, &QTabBar::currentChanged, this, [this] {
+                if (QApplication::mouseButtons() & Qt::LeftButton) {
+                    scheduleLayoutSave();
+                }
+            });
+        }
+    }
 }
 
 void MainWindow::scheduleLayoutSave()

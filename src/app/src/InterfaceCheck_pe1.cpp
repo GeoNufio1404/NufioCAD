@@ -96,7 +96,7 @@ int recoveryCopies()
 
 // (1) Dos ventanas en el mismo proceso: cada una tiene solo lo suyo, deshacer en una no toca la otra y cada una publica su
 // propio título y «sin guardar».
-NUF_EXTRA_STEP(PesTwoWindows, "PES.1 Dos ventanas a la vez: cada una con lo suyo, deshacer aparte y su propio título")
+NUF_EXTRA_STEP(PesTwoWindows, "Pestañas 1.1 Dos ventanas a la vez: cada una con lo suyo, deshacer aparte y su propio título")
 {
     MainWindow& a = check.window_;
     check.waitIdle();
@@ -142,7 +142,7 @@ NUF_EXTRA_STEP(PesTwoWindows, "PES.1 Dos ventanas a la vez: cada una con lo suyo
 }
 
 // (2) Una MainWindow dentro de un QWidget contenedor (como en una pestaña): abrir una herramienta, aceptar y deshacer funcionan.
-NUF_EXTRA_STEP(PesEmbedded, "PES.2 Una ventana metida en otro widget: herramienta, aceptar y deshacer")
+NUF_EXTRA_STEP(PesEmbedded, "Pestañas 1.2 Una ventana metida en otro widget: herramienta, aceptar y deshacer")
 {
     check.waitIdle();
     QWidget container;
@@ -205,7 +205,7 @@ NUF_EXTRA_STEP(PesEmbedded, "PES.2 Una ventana metida en otro widget: herramient
 
 // (3) Abrir en la segunda ventana el archivo guardado que tiene la primera: se detecta (bloqueo). Cancelar no abre nada; «solo
 // lectura» lo abre sin quitarle el bloqueo a la primera.
-NUF_EXTRA_STEP(PesFileLocked, "PES.3 Abrir en otra ventana el archivo que ya tiene una: se detecta (bloqueo)")
+NUF_EXTRA_STEP(PesFileLocked, "Pestañas 1.3 Abrir en otra ventana el archivo que ya tiene una: se detecta (bloqueo)")
 {
     MainWindow& a = check.window_;
     check.waitIdle();
@@ -251,7 +251,7 @@ NUF_EXTRA_STEP(PesFileLocked, "PES.3 Abrir en otra ventana el archivo que ya tie
 }
 
 // (4) Cerrar la segunda ventana no cambia la distribución de paneles que dejó la primera ni la copia de recuperación de la primera.
-NUF_EXTRA_STEP(PesCloseSecond, "PES.4 Cerrar la segunda no toca los paneles ni la recuperación de la primera")
+NUF_EXTRA_STEP(PesCloseSecond, "Pestañas 1.4 Cerrar la segunda no toca los paneles ni la recuperación de la primera")
 {
     MainWindow& a = check.window_;
     check.waitIdle();
@@ -316,9 +316,71 @@ NUF_EXTRA_STEP(PesCloseSecond, "PES.4 Cerrar la segunda no toca los paneles ni l
                                                      .arg(baseCopies).arg(recoveryCopies()));
 }
 
+// (6) H1 de la revisión: una ventana cerrada con «No guardar» que sigue viva (la principal está en la pila de main) no vuelve a escribir su
+// copia de recuperación en el siguiente tic, o en la sesión siguiente se ofrecería restaurar trabajo descartado.
+NUF_EXTRA_STEP(PesClosedNoRecovery, "Pestañas 1.6 Cerrada con «No guardar»: el autoguardado no resucita la copia")
+{
+    check.waitIdle();
+    MainWindow b;
+    b.resize(900, 600);
+    b.show();
+    const int baseCopies = recoveryCopies();
+    addCylinder(b.commands_, 20.0);
+    check.expect(check.waitFor([&] { return !b.document_.computing(); }, 120000), QStringLiteral("el modelo no terminó de calcularse"));
+    b.saveRecovery();
+    b.recovery_->finishWritingForTest();
+    check.expect(recoveryCopies() == baseCopies + 1, QStringLiteral("no se escribió la copia de la segunda ventana"));
+    {
+        ModalAnswer discard(QStringLiteral("No guardar"));
+        b.close();
+        check.expect(discard.shown(), QStringLiteral("no se preguntó si guardar"));
+    }
+    check.expect(recoveryCopies() == baseCopies, QStringLiteral("cerrar con «No guardar» no borró la copia"));
+    b.saveRecovery();  // lo que haría el temporizador de 60 s con la ventana viva y oculta
+    b.recovery_->finishWritingForTest();
+    check.expect(recoveryCopies() == baseCopies, QStringLiteral("la ventana cerrada volvió a escribir su copia de recuperación"));
+}
+
+// (7) Archivo › Nueva ventana (Ctrl+Mayús+N): abre una ventana vacía e independiente.
+NUF_EXTRA_STEP(PesNewWindow, "Pestañas 1.7 Nueva ventana: vacía e independiente")
+{
+    MainWindow& a = check.window_;
+    check.waitIdle();
+    QAction* action = nullptr;
+    for (QAction* candidate : a.findChildren<QAction*>()) {
+        if (candidate->text() == QStringLiteral("Nueva &ventana")) {
+            action = candidate;
+        }
+    }
+    check.expect(action != nullptr, QStringLiteral("falta Archivo › Nueva ventana"));
+    if (action == nullptr) {
+        return;
+    }
+    check.expect(action->shortcut() == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), QStringLiteral("el atajo no es Ctrl+Mayús+N"));
+    addBox(a.commands_, 30.0);
+    check.expect(check.waitFor([&] { return !a.document_.computing(); }, 120000), QStringLiteral("el modelo no terminó de calcularse"));
+    check.blocking(QStringLiteral("Nueva ventana"), [&] { action->trigger(); });
+    MainWindow* other = nullptr;
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = qobject_cast<MainWindow*>(widget); window != nullptr && window != &a && window->isVisible()) {
+            other = window;
+        }
+    }
+    check.expect(other != nullptr, QStringLiteral("no se abrió otra ventana"));
+    if (other != nullptr) {
+        check.expect(other->document_.featureCount() == 0 && other->path_.empty(), QStringLiteral("la ventana nueva no está vacía"));
+        check.expect(a.document_.featureCount() == 1, QStringLiteral("la ventana de origen cambió"));
+        check.expect(other->maybeClose(), QStringLiteral("la ventana nueva, vacía, no se puede cerrar"));
+        other->close();  // WA_DeleteOnClose
+        check.settle(100);
+    }
+    check.blocking(QStringLiteral("deshacer"), [&] { a.commands_.undo(); });
+    check.expect(check.waitFor([&] { return !a.document_.computing(); }, 120000), QStringLiteral("el modelo no terminó de calcularse"));
+}
+
 // (5) Medida (no falla por el valor): la memoria del proceso con 1, 2 y 3 ventanas abiertas. Sirve para decidir si compartir el
 // controlador gráfico de OpenCASCADE entre visores compensa; el valor sale en el informe.
-NUF_EXTRA_STEP(PesMemory, "PES.5 Memoria del proceso con 1, 2 y 3 ventanas (medida)")
+NUF_EXTRA_STEP(PesMemory, "Pestañas 1.5 Memoria del proceso con 1, 2 y 3 ventanas (medida)")
 {
 #ifdef Q_OS_WIN
     const auto megabytes = [] {

@@ -1269,7 +1269,7 @@ Fase 13, F6. Mismos archivos que antes, con menos memoria.
 
 ### 5.11 Varias ventanas de diseño a la vez (pestañas, pieza 1: `PES`)
 
-Los pasos automáticos son «PES.1 … PES.5» de `--prueba-interfaz` (los corre quien integra). A mano:
+Los pasos automáticos son «Pestañas 1.1 … 1.7» de `--prueba-interfaz` (los corre quien integra). A mano:
 
 | ID | Qué hacer | Qué debería pasar |
 |---|---|---|
