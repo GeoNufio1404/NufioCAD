@@ -1794,6 +1794,15 @@ void ThreadTool::createFields(QFormLayout* form)
     for (QDoubleSpinBox* box : {z_, diameter_, pitch_, length_, clearance_, entryChamfer_}) {
         connect(box, &QDoubleSpinBox::valueChanged, this, [this] { updatePreview(); });
     }
+    // MD7: la flecha del largo se arrastra en la vista, sobre el eje de la rosca (normal del plano o la cara, en su X/Y y a su altura Z).
+    // Con una cara cilíndrica elegida el largo es el de la cara y no hay flecha.
+    enableDistanceArrow(length_, [this]() -> std::optional<Arrow> {
+        if (cylinderMode_) {
+            return std::nullopt;
+        }
+        const sketch::Plane plane = document::attachmentPlane(before(), placementAttachment(placement_));
+        return Arrow{moved(plane.toWorld({placement_.x->value(), placement_.y->value()}), plane.normal, z_->value()), plane.normal};
+    });
 }
 
 void ThreadTool::showCylinderMode(bool on)

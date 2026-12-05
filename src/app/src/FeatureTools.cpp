@@ -383,6 +383,67 @@ void FeatureTool::createPlacement(QFormLayout* form, Placement& p, const documen
     });
 }
 
+// --- MD7: flecha arrastrable del largo (Rosca y Engranaje) ---
+
+void FeatureTool::enableDistanceArrow(QDoubleSpinBox* box, std::function<std::optional<std::pair<sketch::Vec3, sketch::Vec3>>()> axis)
+{
+    arrowDistanceBox_ = box;
+    arrowDistanceAxis_ = std::move(axis);
+    // Los movimientos del ratón llegan más rápido de lo que se rehace la vista: se aplica solo el último valor por cuadro (como en Extruir).
+    arrowDragTimer_ = new QTimer(this);
+    arrowDragTimer_->setSingleShot(true);
+    arrowDragTimer_->setInterval(12);
+    const auto apply = [this] {
+        arrowDistanceBox_->setValue(arrowPending_);
+        // La flecha acompaña al cursor sin esperar a la vista previa (que se calcula al soltar).
+        if (const auto base = arrowDistanceAxis_ ? arrowDistanceAxis_() : std::nullopt) {
+            viewport_.showDistanceHandle(base->first, base->second, arrowDistanceBox_->value());
+        }
+    };
+    connect(arrowDragTimer_, &QTimer::timeout, this, apply);
+    connect(&viewport_, &render::Viewport::distanceHandleDragged, this, [this](double d) {
+        if (!arrowShown_) {
+            return;  // la flecha de otra herramienta o con la herramienta en un modo sin largo
+        }
+        arrowDragging_ = true;
+        arrowPending_ = snapDragDistance(d);
+        if (!arrowDragTimer_->isActive()) {
+            arrowDragTimer_->start();
+        }
+    });
+    connect(&viewport_, &render::Viewport::distanceHandleReleased, this, [this, apply] {
+        if (!arrowDragging_) {
+            return;
+        }
+        // Lo que quedó pendiente al soltar se aplica de inmediato, y entonces sí se calcula la vista previa.
+        if (arrowDragTimer_->isActive()) {
+            arrowDragTimer_->stop();
+            apply();
+        }
+        arrowDragging_ = false;
+        updatePreview();
+    });
+}
+
+double FeatureTool::snapDragDistance(double raw)
+{
+    return std::round(raw * 10.0) / 10.0;
+}
+
+void FeatureTool::syncDistanceArrow()
+{
+    if (arrowDistanceBox_ == nullptr || arrowDragging_) {
+        return;
+    }
+    const auto base = arrowDistanceAxis_ ? arrowDistanceAxis_() : std::nullopt;
+    arrowShown_ = base.has_value();
+    if (!base) {
+        viewport_.hideDistanceHandle();
+        return;
+    }
+    viewport_.showDistanceHandle(base->first, base->second, arrowDistanceBox_->value());
+}
+
 void FeatureTool::syncPlacementGizmo()
 {
     if (movable_ == nullptr || !panel_) {
@@ -471,7 +532,7 @@ document::SketchAttachment FeatureTool::placementAttachment(const Placement& p) 
 
 void FeatureTool::updatePreview()
 {
-    if (updating_ || !panel_) {
+    if (updating_ || !panel_ || arrowDragging_) {  // mientras se arrastra la flecha del largo se calcula al soltar (MD7)
         return;
     }
     // Cualquier cambio de la herramienta (un valor, una selección, una opción) deja sin valor lo que la vista previa anterior
@@ -506,6 +567,7 @@ void FeatureTool::updatePreview()
         showPlanes(viewport_, document_, before(), nullptr);
         viewport_.clearToolPreview();
         viewport_.hideDistanceHandle();
+        arrowShown_ = false;
         afterEmptyPreview(before());  // lo ya elegido (caras de Alinear…) se sigue viendo aunque aún no haya operación
         statusLabel_->clear();
         markByMessage(markableFields(), QString(), Mark::None);
@@ -609,6 +671,7 @@ void FeatureTool::showPreview(const document::Feature& feature, const document::
         break;
     }
     afterPreview(before());
+    syncDistanceArrow();
     refreshArrow();
     syncPlacementGizmo();
 }

@@ -773,6 +773,11 @@ void GearTool::createFields(QFormLayout* form)
                                 wormDiameter_, mateTeeth_, groove_}) {
         connect(box, &QDoubleSpinBox::valueChanged, this, [this] { updatePreview(); });
     }
+    // MD7: la flecha del ancho se arrastra en la vista, sobre el eje del engranaje (normal del plano o la cara, en su X/Y).
+    enableDistanceArrow(thickness_, [this]() -> std::optional<Arrow> {
+        const sketch::Plane plane = document::attachmentPlane(before(), placementAttachment(placement_));
+        return Arrow{plane.toWorld({placement_.x->value(), placement_.y->value()}), plane.normal};
+    });
 }
 
 void GearTool::applyTypeDefaults()
