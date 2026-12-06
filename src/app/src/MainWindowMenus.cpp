@@ -209,9 +209,12 @@ void MainWindow::createMenus()
     };
     addFile(QStringLiteral("&Nuevo diseño"), QKeySequence(QKeySequence::New), QStringLiteral("file-new"),
             &MainWindow::newDocument);
-    QAction* newWindowAction = addFile(QStringLiteral("Nueva &ventana"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N),
-                                       QStringLiteral("file-new"), &MainWindow::newWindow);
-    addHint(newWindowAction, QStringLiteral("Abre otra ventana de NufioCAD con un diseño vacío, sin tocar el actual"));
+    QAction* newTabAction = addFile(QStringLiteral("Nueva &pestaña"), QKeySequence(Qt::CTRL | Qt::Key_T),
+                                    QStringLiteral("file-new"), &MainWindow::newWindow);
+    addHint(newTabAction, QStringLiteral("Abre otra pestaña con un diseño vacío, sin tocar el actual"));
+    QAction* closeTabAction = addFile(QStringLiteral("&Cerrar pestaña"), QKeySequence(Qt::CTRL | Qt::Key_W),
+                                      QString(), &MainWindow::closeTab);
+    addHint(closeTabAction, QStringLiteral("Cierra esta pestaña (pregunta si hay cambios sin guardar); la última deja una pestaña vacía"));
     addFile(QStringLiteral("&Abrir…"), QKeySequence(QKeySequence::Open), QStringLiteral("file-open"),
             &MainWindow::openDocument);
     addFile(QStringLiteral("&Recientes…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_O), QStringLiteral("file-open"),
@@ -243,7 +246,7 @@ void MainWindow::createMenus()
     addHint(settingsAction, QStringLiteral("Unidades, tema, navegación y lo que se recuerda entre sesiones"));
     file->addSeparator();
     QAction* quitAction = file->addAction(QStringLiteral("&Salir"), QKeySequence(QKeySequence::Quit), this, &MainWindow::quit);
-    addHint(quitAction, QStringLiteral("Cierra el programa (todas sus ventanas); si hay cambios sin guardar, pregunta antes"));
+    addHint(quitAction, QStringLiteral("Cierra el programa (todas sus pestañas); si hay cambios sin guardar, pregunta pestaña por pestaña antes"));
 
     QMenu* edit = menuBar()->addMenu(QStringLiteral("&Editar"));
     // Mientras se edita un sketch, deshacer/rehacer actúan dentro del sketch.

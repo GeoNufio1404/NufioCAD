@@ -86,12 +86,27 @@ public:
     // cerrar (se guardó, se descartó o no había nada) y entonces borra la copia de recuperación. Quien la llame y reciba true debe
     // destruir la ventana (delete / deleteLater), no llamar a close(): close() volvería a preguntar.
     bool maybeClose();
+    // Lo mismo en dos tiempos, para salir de todo a la vez: confirmClose() pregunta (y guarda si el usuario lo pide) pero NO descarta
+    // nada; markClosed() es lo que sigue de maybeClose() cuando todas las pestañas dijeron que sí (borra la copia de recuperación).
+    // Así, si el usuario cancela en la segunda pestaña, la primera (que ya contestó «No guardar») no queda sin copia de recuperación.
+    bool confirmClose();
+    void markClosed();
+    // ¿Preguntaría confirmClose()? (cambios sin guardar o algo a medio editar): el anfitrión pone delante las que sí.
+    bool needsSaveQuestion() const { return hasUnsavedWork() || isEditing(); }
+    // Guarda la distribución de paneles si el usuario la cambió y aún no se guardó (lo que hace closeEvent al cerrar una ventana).
+    void flushLayout();
+    // La ruta del archivo del diseño (vacía si no tiene) y si este diseño es el de ese archivo (lo tiene bloqueado).
+    QString filePath() const;
+    bool hasFile(const std::filesystem::path& path) const;
+    // El anfitrión de pestañas lo pone: si el archivo ya está abierto en otra pestaña, la pone delante y devuelve true (abrir un
+    // archivo desde Abrir, Recientes, la pantalla de inicio o arrastrándolo salta a ella en vez de avisar de «ya abierto»).
+    void setOpenElsewhereFinder(std::function<bool(const std::filesystem::path&)> finder) { openElsewhere_ = std::move(finder); }
     // El nombre que se muestra (el del archivo o el del diseño, con «(solo lectura)») y si hay cambios sin guardar.
     QString displayName() const;
     bool isModified() const { return hasUnsavedWork(); }
 
-    // Abre el archivo dado en la línea de comandos.
-    void openFromCommandLine(const QString& file);
+    // Abre el archivo dado en la línea de comandos (y en una pestaña nueva del anfitrión). false si no se pudo (o se canceló).
+    bool openFromCommandLine(const QString& file);
     // Si quedó una copia de una sesión que se cerró mal, ofrece restaurarla.
     void offerRecovery();
     // Pliega solo el navegador y la línea de tiempo, y compacta la cinta, según el tamaño de la ventana (Fase 20, R4).
@@ -106,6 +121,8 @@ signals:
     void newWindowRequested();
     void openInNewWindowRequested(const QString& path);
     void quitRequested();
+    // Archivo › Cerrar pestaña (Ctrl+W): el anfitrión la cierra (preguntando si guardar). Sin anfitrión, se cierra la ventana.
+    void closeRequested();
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -142,7 +159,9 @@ private:
     // Nueva ventana y abrir archivos (provisional, hasta que el anfitrión de pestañas cambie esto por «nueva pestaña»).
     MainWindow* createSiblingWindow();
     void newWindow();
+    void closeTab();
     void quit();
+    std::function<bool(const std::filesystem::path&)> openElsewhere_;
     bool isBlank() const;  // diseño nuevo, sin nada, sin guardar y sin edición en curso
     // Abrir un archivo desde Abrir, Recientes o arrastrar: si esta ventana está en blanco (o ya tiene ese archivo) lo abre aquí
     // (pregunta antes si hay cambios); si tiene otro diseño, lo abre en otra ventana, sin tocar el que hay.

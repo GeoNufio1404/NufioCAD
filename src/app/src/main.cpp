@@ -3,6 +3,7 @@
 #include "MainWindow.hpp"
 #include "SelfCheck.hpp"
 #include "StallWatch.hpp"
+#include "TabHost.hpp"
 #include "Theme.hpp"
 
 #include <nuf/io/DocumentFile.hpp>
@@ -167,19 +168,21 @@ int main(int argc, char* argv[])
 
     nuf::app::initTheme(app);
 
-    nuf::app::MainWindow window;
+    // La ventana de nivel superior es el anfitrión de pestañas; cada pestaña es una MainWindow completa. `window` es la de la primera
+    // (la que recibe la prueba de interfaz y la que abre el archivo de la línea de órdenes y ofrece la recuperación).
+    nuf::app::TabHost host;
+    nuf::app::MainWindow& window = *host.addTab();
     if (requestedSize.isValid() && !requestedSize.isEmpty()) {
-        window.resize(requestedSize);
-        window.adaptToSize();
+        host.applyRequestedSize(requestedSize);
     }
-    window.show();
+    host.show();
     if (interfaceCheck) {
-        QTimer::singleShot(800, &window, [&window, reportPath, thresholdMs, captureFolder, inventoryFolder, sketchFolder] {
+        QTimer::singleShot(800, &window, [&host, &window, reportPath, thresholdMs, captureFolder, inventoryFolder, sketchFolder] {
             nuf::app::InterfaceCheck check(window, reportPath, thresholdMs);
             const int code = !sketchFolder.isEmpty() ? check.captureSketchCases(sketchFolder)
                              : !inventoryFolder.isEmpty() ? check.captureInventory(inventoryFolder)
                              : captureFolder.isEmpty() ? check.run() : check.captureThemes(captureFolder);
-            window.close();
+            host.close();
             QApplication::exit(code);
         });
         return QApplication::exec();

@@ -597,12 +597,40 @@ void MainWindow::adaptToSize()
 
 bool MainWindow::maybeClose()
 {
-    if (!maybeSave()) {
+    if (!confirmClose()) {
         return false;
     }
+    markClosed();
+    return true;
+}
+
+bool MainWindow::confirmClose()
+{
+    return maybeSave();
+}
+
+void MainWindow::markClosed()
+{
     recovery_->discard();  // cierre normal: no hace falta la copia (es de esta ventana: la de otra no se toca)
     closed_ = true;
-    return true;
+}
+
+void MainWindow::flushLayout()
+{
+    if (!layoutDirty_) {
+        return;
+    }
+    // Quedó un cambio de distribución sin guardar (por ejemplo, hecho con la ventana angosta): los paneles que se plegaron solos
+    // por el tamaño vuelven a guardarse como visibles.
+    if (navigatorAutoHidden_) {
+        navigatorDock_->show();
+        navigatorAutoHidden_ = false;
+    }
+    if (timelineAutoHidden_) {
+        timelineDock_->show();
+        timelineAutoHidden_ = false;
+    }
+    saveLayout();
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
@@ -612,19 +640,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
         return;
     }
     QSettings settings;
-    if (layoutDirty_) {
-        // Quedó un cambio de distribución sin guardar (por ejemplo, hecho con la ventana angosta): los paneles que se plegaron solos
-        // por el tamaño vuelven a guardarse como visibles.
-        if (navigatorAutoHidden_) {
-            navigatorDock_->show();
-            navigatorAutoHidden_ = false;
-        }
-        if (timelineAutoHidden_) {
-            timelineDock_->show();
-            timelineAutoHidden_ = false;
-        }
-        saveLayout();
-    }
+    flushLayout();
     if (isWindow()) {
         settings.setValue(QStringLiteral("ui/geometry"), saveGeometry());  // solo una ventana de nivel superior tiene geometría propia
     }
