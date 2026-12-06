@@ -14,6 +14,7 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QDockWidget>
 #include <QMessageBox>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -405,6 +406,42 @@ NUF_EXTRA_STEP(PesTabCycle, "Pestañas 2.6 Ctrl+Tab y Ctrl+Mayús+Tab recorren l
 
     closeExtras(a);
     check.expect(host->tabCount() == 1 && host->currentTab() == &a, QStringLiteral("el paso no dejó la primera pestaña sola y delante"));
+}
+
+// (7) R-PE2: un panel flotante de una pestaña no se queda encima de otra pestaña (es una ventana aparte: Qt no lo oculta solo).
+NUF_EXTRA_STEP(PesTabFloatingDock, "Pestañas 2.7 Los paneles flotantes de una pestaña se ocultan al pasar a otra y vuelven")
+{
+    MainWindow& a = check.window_;
+    TabHost* host = hostOf(a);
+    check.expect(host != nullptr, QStringLiteral("la ventana de la prueba no está dentro de un TabHost"));
+    if (host == nullptr) {
+        return;
+    }
+    PES2_TOOLS;
+    check.waitIdle();
+    host->addTab();
+    check.settle(300);
+    MainWindow* b = host->currentTab();
+    check.expect(b != nullptr && b != &a, QStringLiteral("no se abrió la segunda pestaña"));
+    if (b == nullptr || b == &a) {
+        closeExtras(a);
+        return;
+    }
+    QDockWidget* dock = b->navigatorDock_;
+    dock->show();
+    dock->setFloating(true);
+    check.settle(300);
+    check.expect(dock->isFloating() && dock->isVisible(), QStringLiteral("no se pudo sacar flotando el navegador de la segunda"));
+    host->selectTab(&a);
+    check.settle(300);
+    check.expect(!dock->isVisible(), QStringLiteral("con la primera delante, el navegador flotante de la segunda sigue a la vista"));
+    host->selectTab(b);
+    check.settle(300);
+    check.expect(dock->isVisible() && dock->isFloating(), QStringLiteral("al volver a la segunda, su navegador flotante no reapareció"));
+    dock->setFloating(false);  // la distribución de paneles es común: se deja como estaba
+    check.settle(300);
+    closeExtras(a);
+    check.expect(host->tabCount() == 1 && host->currentTab() == &a, QStringLiteral("el paso no dejó el anfitrión con la primera pestaña sola"));
 }
 
 } // namespace nuf::app

@@ -13,6 +13,7 @@
 
 #include <QByteArray>
 #include <QMainWindow>
+#include <QPointer>
 
 #include <cstdint>
 #include <filesystem>
@@ -126,6 +127,10 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    // Dentro de una pestaña: al ocultarla (pasar a otra) sus paneles flotantes se ocultan con ella, y vuelven al mostrarla. Qt no
+    // lo hace solo: un panel flotante es una ventana aparte y se quedaba encima de la otra pestaña.
+    void hideEvent(QHideEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
@@ -317,6 +322,7 @@ private:
     render::Viewport* viewport_ = nullptr;
     bool navigatorAutoHidden_ = false;
     bool timelineAutoHidden_ = false;
+    std::vector<QPointer<QDockWidget>> floatingHiddenWithTab_;  // los paneles flotantes que se ocultaron al ocultar la pestaña
     QDockWidget* navigatorDock_ = nullptr;
     QDockWidget* propertiesDock_ = nullptr;
     QDockWidget* timelineDock_ = nullptr;

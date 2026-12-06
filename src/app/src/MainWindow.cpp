@@ -38,6 +38,8 @@
 
 #include <QAction>
 #include <QFileInfo>
+#include <QHideEvent>
+#include <QShowEvent>
 #include <QFontMetrics>
 #include <QDir>
 #include <QApplication>
@@ -631,6 +633,34 @@ void MainWindow::flushLayout()
         timelineAutoHidden_ = false;
     }
     saveLayout();
+}
+
+void MainWindow::hideEvent(QHideEvent* event)
+{
+    QMainWindow::hideEvent(event);
+    // Solo al ocultarla el programa (otra pestaña delante); minimizar la ventana es «espontáneo» y Qt ya oculta los flotantes.
+    if (event->spontaneous() || isWindow()) {
+        return;
+    }
+    for (QDockWidget* dock : findChildren<QDockWidget*>()) {
+        if (dock->isFloating() && dock->isVisible()) {
+            floatingHiddenWithTab_.emplace_back(dock);
+            dock->hide();
+        }
+    }
+}
+
+void MainWindow::showEvent(QShowEvent* event)
+{
+    QMainWindow::showEvent(event);
+    if (event->spontaneous()) {
+        return;
+    }
+    for (const QPointer<QDockWidget>& dock : std::exchange(floatingHiddenWithTab_, {})) {
+        if (dock != nullptr && dock->isFloating()) {
+            dock->show();
+        }
+    }
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
