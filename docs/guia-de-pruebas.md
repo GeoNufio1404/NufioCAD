@@ -1272,21 +1272,30 @@ Fase 13, F6. Mismos archivos que antes, con menos memoria.
 | REC.10 | Restaura una copia cuyo original está abierto en otra ventana | Queda sin ruta y con «(solo lectura)» en el título; Guardar pide nombre |
 | REC.8 | Abre `x.nuf` y, sin cerrarlo, usa Archivo › Nuevo; luego abre `x.nuf` en otra instancia | Abre normal: Nuevo soltó el bloqueo |
 
-### 5.11 Varias ventanas de diseño a la vez (pestañas, pieza 1: `PES`)
+### 5.11 Varios diseños a la vez (pestañas, piezas 1 y 2: `PES`)
 
-Los pasos automáticos son «Pestañas 1.1 … 1.7» de `--prueba-interfaz` (los corre quien integra). A mano:
+Los pasos automáticos son «Pestañas 1.1 … 1.8» y «Pestañas 2.1 … 2.6» de `--prueba-interfaz` (los corre quien integra). A mano:
 
 | ID | Qué hacer | Qué debería pasar |
 |---|---|---|
-| PES.1 | Archivo › **Nueva ventana**; en la primera haz una Caja y en la segunda un Cilindro | Cada ventana tiene solo lo suyo; la segunda no hereda la caja. Las dos se ven fluidas |
-| PES.2 | Deshaz en la primera | Solo cambia la primera; el título de cada ventana tiene su punto de «sin guardar» aparte |
-| PES.3 | En la ventana con diseño, Archivo › **Abrir…** y elige otro `.nuf` | Se abre en una ventana nueva; el diseño de la primera sigue ahí, intacto |
-| PES.4 | En una ventana en blanco (recién abierta, sin nada), Abrir un `.nuf` | Se abre en esa misma ventana (no sobra una ventana vacía). Lo mismo al arrastrar un `.nuf` o con Recientes |
-| PES.5 | Guarda `x.nuf` en la primera; en la segunda abre el mismo `x.nuf` (Abrir o Recientes) | Avisa «ya está abierto en otra ventana» con «Abrir en solo lectura» y «Cancelar» |
+| PES.1 | Archivo › **Nueva pestaña** (Ctrl+T); en la primera haz una Caja y en la segunda un Cilindro | Cada pestaña tiene solo lo suyo; la segunda no hereda la caja. Las dos se ven fluidas |
+| PES.2 | Deshaz en la primera | Solo cambia la primera; la pestaña de cada diseño tiene su «●» de «sin guardar» aparte |
+| PES.3 | En la pestaña con diseño, Archivo › **Abrir…** y elige otro `.nuf` | Se abre en una pestaña nueva; el diseño de la primera sigue ahí, intacto |
+| PES.4 | En una pestaña en blanco (recién abierta, sin nada), Abrir un `.nuf` | Se abre en esa misma pestaña (no sobra una pestaña vacía). Lo mismo al arrastrar un `.nuf` o con Recientes |
+| PES.5 | Guarda `x.nuf` en la primera; en la segunda abre el mismo `x.nuf` (Abrir o Recientes) | Salta a la pestaña de la primera, sin pestaña nueva y sin aviso. (El aviso «ya está abierto en otra ventana» solo sale si lo tiene otra instancia de NufioCAD) |
 | PES.6 | Con dos ventanas, esconde el Navegador en la primera y cierra la segunda; cierra y reabre el programa | El Navegador sigue escondido en las ventanas nuevas (la distribución es común y no la pisa quien cierra) |
 | PES.7 | Con dos ventanas con trabajo sin guardar, espera un minuto, cierra la segunda diciendo «No guardar» y mata la primera desde el Administrador de tareas; reabre | Se ofrece la copia de la primera (la de la segunda se borró al cerrarla bien) |
 | PES.9 | En la primera ventana, Parámetros: crea `ancho = 40`; abre una segunda ventana (Archivo › Nueva ventana) y vuelve a la primera: Caja con ancho `ancho/2`. Cierra la segunda y reabre la caja de la primera (doble clic) | La caja mide 20 de ancho; con la segunda abierta y tras cerrarla, el campo sigue mostrando `ancho/2` = 20 y el programa no se cierra |
-| PES.8 | Archivo › Salir con dos ventanas abiertas, una con cambios | Pregunta en la que tiene cambios; si cancelas, el programa sigue con las dos abiertas |
+| PES.8 | Archivo › Salir con dos pestañas abiertas, una con cambios | Pone delante y pregunta en la que tiene cambios; si cancelas, el programa sigue con las dos abiertas |
+| PES.10 | Pulsa «+» (esquina derecha de la barra de pestañas) y luego Ctrl+T | Cada uno añade una pestaña con un diseño vacío y la pone delante |
+| PES.11 | Haz una Caja en la pestaña 2 | Solo la pestaña 2 lleva «●» delante del nombre; el título de la ventana dice «Sin título — NufioCAD» y sigue a la pestaña de delante. Con el ratón encima de una pestaña con archivo, la ayuda da la ruta completa |
+| PES.12 | Con cambios sin guardar en la pestaña 2: Ctrl+W (o su ✕) y «Cancelar»; otra vez Ctrl+W y «No guardar» | La primera vez la pestaña se queda; la segunda se quita y queda delante la vecina |
+| PES.13 | Con una sola pestaña, Ctrl+W (o su ✕) | Se cierra (preguntando si hay cambios) y queda una pestaña vacía; el programa no se cierra |
+| PES.14 | Con dos pestañas con una Caja cada una y la 2 delante, Ctrl+Z; luego pasa a la 1 y Ctrl+Z | Cada Ctrl+Z deshace solo en la pestaña de delante |
+| PES.15 | Con tres pestañas: Ctrl+Tab, Ctrl+Mayús+Tab, Ctrl+AvPág y Ctrl+RePág | Recorren las pestañas en orden y dan la vuelta en los extremos |
+| PES.16 | Arrastra una pestaña a otro lugar de la barra | Se reordena; cada pestaña conserva su diseño |
+| PES.17 | Archivo › Salir con dos pestañas con cambios: «No guardar» en la primera y «Cancelar» en la segunda; espera un minuto y mata el proceso | Las dos pestañas siguen abiertas con sus cambios; al reabrir se ofrece la copia de recuperación de las dos (cancelar no descartó nada) |
+| PES.18 | Abre `x.nuf` desde la línea de órdenes (`NufioCAD x.nuf`) y, si queda una copia de una sesión cerrada mal, la oferta de recuperación | El archivo y la oferta salen en la primera pestaña. Cambia el tamaño de la ventana y cierra el programa: al abrir recuerda el tamaño (lo guarda la ventana, no las pestañas) |
 
 ### 5.2 Letrero con fuentes decorativas
 

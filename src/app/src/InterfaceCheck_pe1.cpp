@@ -9,6 +9,7 @@
 #include "MainWindow.hpp"
 #include "Recovery.hpp"
 #include "StartScreen.hpp"
+#include "TabHost.hpp"
 
 #include <nuf/commands/FeatureCommands.hpp>
 #include <nuf/commands/SetParameters.hpp>
@@ -345,73 +346,39 @@ NUF_EXTRA_STEP(PesClosedNoRecovery, "Pestañas 1.6 Cerrada con «No guardar»: e
     check.expect(recoveryCopies() == baseCopies, QStringLiteral("la ventana cerrada volvió a escribir su copia de recuperación"));
 }
 
-// (7) Archivo › Nueva ventana (Ctrl+Mayús+N): abre una ventana vacía e independiente.
-NUF_EXTRA_STEP(PesNewWindow, "Pestañas 1.7 Nueva ventana: vacía e independiente")
+// (7) Archivo › Nueva pestaña (Ctrl+T; con la pieza 2 sustituye a «Nueva ventana»): abre un diseño vacío e independiente, en una
+// pestaña del anfitrión.
+NUF_EXTRA_STEP(PesNewWindow, "Pestañas 1.7 Nueva pestaña: vacía e independiente")
 {
     MainWindow& a = check.window_;
     check.waitIdle();
     QAction* action = nullptr;
     for (QAction* candidate : a.findChildren<QAction*>()) {
-        if (candidate->text() == QStringLiteral("Nueva &ventana")) {
+        if (candidate->text() == QStringLiteral("Nueva &pestaña")) {
             action = candidate;
         }
     }
-    check.expect(action != nullptr, QStringLiteral("falta Archivo › Nueva ventana"));
-    if (action == nullptr) {
+    check.expect(action != nullptr, QStringLiteral("falta Archivo › Nueva pestaña"));
+    auto* host = qobject_cast<TabHost*>(a.window());
+    check.expect(host != nullptr, QStringLiteral("la ventana de la prueba no está dentro de un anfitrión de pestañas"));
+    if (action == nullptr || host == nullptr) {
         return;
     }
-    check.expect(action->shortcut() == QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), QStringLiteral("el atajo no es Ctrl+Mayús+N"));
+    check.expect(action->shortcut() == QKeySequence(Qt::CTRL | Qt::Key_T), QStringLiteral("el atajo no es Ctrl+T"));
     addBox(a.commands_, 30.0);
     check.expect(check.waitFor([&] { return !a.document_.computing(); }, 120000), QStringLiteral("el modelo no terminó de calcularse"));
-    check.blocking(QStringLiteral("Nueva ventana"), [&] { action->trigger(); });
-    MainWindow* other = nullptr;
-    for (QWidget* widget : QApplication::topLevelWidgets()) {
-        if (auto* window = qobject_cast<MainWindow*>(widget); window != nullptr && window != &a && window->isVisible()) {
-            other = window;
-        }
-    }
-    check.expect(other != nullptr, QStringLiteral("no se abrió otra ventana"));
-    if (other != nullptr) {
-        check.expect(other->document_.featureCount() == 0 && other->path_.empty(), QStringLiteral("la ventana nueva no está vacía"));
-        check.expect(a.document_.featureCount() == 1, QStringLiteral("la ventana de origen cambió"));
-        check.expect(other->maybeClose(), QStringLiteral("la ventana nueva, vacía, no se puede cerrar"));
-        other->close();  // WA_DeleteOnClose
+    check.blocking(QStringLiteral("Nueva pestaña"), [&] { action->trigger(); });
+    MainWindow* other = host->currentTab();
+    check.expect(host->tabCount() == 2 && other != nullptr && other != &a, QStringLiteral("no se abrió otra pestaña delante"));
+    if (other != nullptr && other != &a) {
+        check.expect(other->document_.featureCount() == 0 && other->filePath().isEmpty(), QStringLiteral("la pestaña nueva no está vacía"));
+        check.expect(a.document_.featureCount() == 1, QStringLiteral("la pestaña de origen cambió"));
+        check.expect(host->closeTab(other), QStringLiteral("la pestaña nueva, vacía, no se pudo cerrar"));
         check.settle(100);
     }
+    host->selectTab(&a);
     check.blocking(QStringLiteral("deshacer"), [&] { a.commands_.undo(); });
     check.expect(check.waitFor([&] { return !a.document_.computing(); }, 120000), QStringLiteral("el modelo no terminó de calcularse"));
-}
-
-// (8) Los cuadros con expresiones toman los parámetros del diseño de SU ventana: antes había un solo documento para todos (el de la
-// última ventana creada), así que con otra ventana abierta se usaban los parámetros de la otra y, al cerrarla, el puntero quedaba
-// colgando y reabrir una operación con expresiones cerraba el programa.
-NUF_EXTRA_STEP(PesExpressionDocument, "Pestañas 1.8 Las expresiones usan los parámetros de su ventana, también tras cerrar otra")
-{
-    MainWindow& a = check.window_;
-    check.waitIdle();
-    a.commands_.push(std::make_unique<commands::SetParameters>(std::vector<document::Parameter>{{"pes_ancho", "40"}}));
-    check.waitIdle();
-    const auto evaluate = [&](const QString& expression) {
-        ExpressionSpinBox box(&a);
-        box.setRange(-1e6, 1e6);
-        box.setExpression(expression);
-        return box.value();
-    };
-    {
-        MainWindow b;  // creada después: antes se quedaba con el documento de todos los cuadros
-        b.resize(900, 600);
-        b.show();
-        check.settle(200);
-        const double value = evaluate(QStringLiteral("pes_ancho / 2"));
-        check.expect(std::abs(value - 20.0) < 1e-9,
-                     QStringLiteral("con otra ventana abierta, «pes_ancho / 2» dio %1 en vez de 20 (usó los parámetros de la otra)").arg(value));
-        check.expect(b.maybeClose(), QStringLiteral("la segunda, limpia, no se puede cerrar"));
-    }
-    check.settle(200);
-    const double after = evaluate(QStringLiteral("pes_ancho + 1"));
-    check.expect(std::abs(after - 41.0) < 1e-9, QStringLiteral("tras cerrar la otra ventana, «pes_ancho + 1» dio %1 en vez de 41").arg(after));
-    check.blocking(QStringLiteral("deshacer"), [&] { a.commands_.undo(); });
-    check.waitIdle();
 }
 
 // (5) Medida (no falla por el valor): la memoria del proceso con 1, 2 y 3 ventanas abiertas. Sirve para decidir si compartir el

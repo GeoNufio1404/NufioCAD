@@ -38,6 +38,8 @@
 
 #include <QAction>
 #include <QFileInfo>
+#include <QHideEvent>
+#include <QShowEvent>
 #include <QFontMetrics>
 #include <QDir>
 #include <QApplication>
@@ -597,12 +599,68 @@ void MainWindow::adaptToSize()
 
 bool MainWindow::maybeClose()
 {
-    if (!maybeSave()) {
+    if (!confirmClose()) {
         return false;
     }
+    markClosed();
+    return true;
+}
+
+bool MainWindow::confirmClose()
+{
+    return maybeSave();
+}
+
+void MainWindow::markClosed()
+{
     recovery_->discard();  // cierre normal: no hace falta la copia (es de esta ventana: la de otra no se toca)
     closed_ = true;
-    return true;
+}
+
+void MainWindow::flushLayout()
+{
+    if (!layoutDirty_) {
+        return;
+    }
+    // Quedó un cambio de distribución sin guardar (por ejemplo, hecho con la ventana angosta): los paneles que se plegaron solos
+    // por el tamaño vuelven a guardarse como visibles.
+    if (navigatorAutoHidden_) {
+        navigatorDock_->show();
+        navigatorAutoHidden_ = false;
+    }
+    if (timelineAutoHidden_) {
+        timelineDock_->show();
+        timelineAutoHidden_ = false;
+    }
+    saveLayout();
+}
+
+void MainWindow::hideEvent(QHideEvent* event)
+{
+    QMainWindow::hideEvent(event);
+    // Solo al ocultarla el programa (otra pestaña delante); minimizar la ventana es «espontáneo» y Qt ya oculta los flotantes.
+    if (event->spontaneous() || isWindow()) {
+        return;
+    }
+    for (QDockWidget* dock : findChildren<QDockWidget*>()) {
+        if (dock->isFloating() && dock->isVisible()) {
+            floatingHiddenWithTab_.emplace_back(dock);
+            dock->hide();
+        }
+    }
+}
+
+void MainWindow::showEvent(QShowEvent* event)
+{
+    QMainWindow::showEvent(event);
+    if (event->spontaneous()) {
+        return;
+    }
+    for (const QPointer<QDockWidget>& dock : std::exchange(floatingHiddenWithTab_, {})) {
+        if (dock != nullptr && dock->isFloating()) {
+            dock->show();
+        }
+    }
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
@@ -612,19 +670,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
         return;
     }
     QSettings settings;
-    if (layoutDirty_) {
-        // Quedó un cambio de distribución sin guardar (por ejemplo, hecho con la ventana angosta): los paneles que se plegaron solos
-        // por el tamaño vuelven a guardarse como visibles.
-        if (navigatorAutoHidden_) {
-            navigatorDock_->show();
-            navigatorAutoHidden_ = false;
-        }
-        if (timelineAutoHidden_) {
-            timelineDock_->show();
-            timelineAutoHidden_ = false;
-        }
-        saveLayout();
-    }
+    flushLayout();
     if (isWindow()) {
         settings.setValue(QStringLiteral("ui/geometry"), saveGeometry());  // solo una ventana de nivel superior tiene geometría propia
     }

@@ -10,6 +10,13 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 5 dic. 2026 — PE2: pestañas, pieza 2 (el anfitrión de pestañas)
+En `feature/pestanas-2` (sin fusionar; sin probar a mano: pasos de interfaz «Pestañas 2.1…2.6» y filas `PES.10…PES.18` de la guía).
+- **Qué cambia:** NufioCAD abre en una ventana con pestañas (`TabHost`); cada pestaña es una `MainWindow` completa con su propio diseño. «+» (esquina) y Ctrl+T abren una pestaña vacía; Ctrl+W y la ✕ cierran (preguntan si guardar); Ctrl+Tab / Ctrl+Mayús+Tab / Ctrl+AvPág / Ctrl+RePág cambian de pestaña; se reordenan arrastrándolas. La pestaña muestra el nombre (con «●» si hay cambios sin guardar) y su ayuda da la ruta completa. Abrir un archivo que ya está en otra pestaña salta a ella (ya no avisa «abierto en otra ventana»); otro archivo, desde una pestaña con contenido, va a una pestaña nueva. Salir pregunta pestaña por pestaña (poniendo delante cada una con cambios) y, si se cancela, no descarta nada. Al cerrar la última pestaña queda una vacía.
+- **Cambios de menú:** Archivo › «Nueva ventana» (Ctrl+Mayús+N) pasa a «Nueva pestaña» (Ctrl+T); nuevo Archivo › «Cerrar pestaña» (Ctrl+W).
+- **`MainWindow`:** señal `closeRequested`; `confirmClose()`/`markClosed()` (maybeClose en dos tiempos); `flushLayout()`, `filePath()`, `hasFile()`, `needsSaveQuestion()`, `setOpenElsewhereFinder()`; `openFromCommandLine` devuelve si abrió. El archivo de la línea de órdenes y la oferta de recuperación van en la primera pestaña.
+- **Archivos:** `TabHost.hpp/.cpp` (nuevos), `main.cpp`, `MainWindow.hpp/.cpp`, `MainWindowFiles.cpp`, `MainWindowMenus.cpp`, `InterfaceCheck_pe2.cpp` (nuevo; enlaza `Qt6::Test` para enviar teclas de verdad), `src/app/CMakeLists.txt`, documentación. **Volver atrás:** `main.cpp` vuelve a crear una `MainWindow` suelta; las señales de `MainWindow` sin oyente funcionan como antes.
+
 ## 5 dic. 2026 — Integración de las grandes (1): parámetros por ventana y prueba de interfaz que no se cuelga
 En `integracion/grandes` (sin fusionar en develop; sin probar a mano).
 - **Arreglado (fallo de PE1 visto al integrar):** los cuadros con expresiones tomaban los parámetros de un solo documento global, el de la última ventana creada. Con dos ventanas, la primera usaba los de la segunda y, al cerrar la segunda, reabrir una operación con expresiones (p. ej. un generador) cerraba el programa. Ahora cada cuadro usa el diseño de su ventana (`ExpressionSpinBox::setScopeDocument`), y el contorno de las letras de los generadores con texto (`Viewport::textOutline`, ahora estático) ya no queda atado a una ventana. Paso nuevo «Pestañas 1.8» y fila `PES.9`.

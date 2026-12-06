@@ -241,6 +241,10 @@ bool MainWindow::isBlank() const
 void MainWindow::openFile(const std::filesystem::path& path)
 {
     const bool sameFile = docLock_ && docLock_->isFor(path);
+    // Otra pestaña ya lo tiene abierto: el anfitrión salta a ella (en vez del aviso de «ya abierto en otra ventana»).
+    if (!sameFile && openElsewhere_ && openElsewhere_(path)) {
+        return;
+    }
     if (isBlank() || sameFile) {
         if (maybeSave()) {
             openPath(path);
@@ -280,6 +284,25 @@ void MainWindow::newWindow()
         return;
     }
     createSiblingWindow()->show();
+}
+
+void MainWindow::closeTab()
+{
+    if (isSignalConnected(QMetaMethod::fromSignal(&MainWindow::closeRequested))) {
+        emit closeRequested();  // el anfitrión de pestañas la cierra (y pregunta si guardar)
+        return;
+    }
+    close();
+}
+
+bool MainWindow::hasFile(const std::filesystem::path& path) const
+{
+    return docLock_ != nullptr && docLock_->isFor(path);
+}
+
+QString MainWindow::filePath() const
+{
+    return path_.empty() ? QString() : fromPath(path_);
 }
 
 void MainWindow::quit()
@@ -995,9 +1018,9 @@ void MainWindow::placeRecoveryBar()
     recoveryBar_->move((viewport_->width() - width) / 2, 12);
 }
 
-void MainWindow::openFromCommandLine(const QString& file)
+bool MainWindow::openFromCommandLine(const QString& file)
 {
-    openPath(toPath(file));
+    return openPath(toPath(file));
 }
 
 } // namespace nuf::app
