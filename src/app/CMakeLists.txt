@@ -5,6 +5,8 @@ set(CMAKE_AUTORCC ON)
 
 add_executable(nuf_app
     src/main.cpp
+    src/TabHost.cpp
+    src/TabHost.hpp
     src/BackgroundRun.cpp
     src/BackgroundRun.hpp
     src/MainWindow.cpp
@@ -50,6 +52,7 @@ add_executable(nuf_app
     src/InterfaceCheck_or2.cpp
     src/InterfaceCheck_pk2.cpp
     src/InterfaceCheck_pe1.cpp
+    src/InterfaceCheck_pe2.cpp
     src/InterfaceCheck_pk4.cpp
     src/InterfaceCheck_pk7.cpp
     src/InterfaceCheck_pk7b.cpp
@@ -94,12 +97,16 @@ set_target_properties(nuf_app PROPERTIES
     OUTPUT_NAME NufioCAD
     WIN32_EXECUTABLE ON)   # sin consola en Windows
 
+# QTest::keyClick: los pasos de la prueba de interfaz (InterfaceCheck_pe2.cpp) envían teclas de verdad por el mapa de atajos.
+find_package(Qt6 REQUIRED COMPONENTS Test)
+
 nuf_set_warnings(nuf_app)
 # La versión sale de project(... VERSION) para que el instalador, el programa y la ventana «Acerca de» digan lo mismo.
 target_compile_definitions(nuf_app PRIVATE NUF_VERSION="${PROJECT_VERSION}")
 target_link_libraries(nuf_app PRIVATE
     Qt6::Widgets
     Qt6::Svg
+    Qt6::Test
     nuf::render
     nuf::commands
     nuf::document
