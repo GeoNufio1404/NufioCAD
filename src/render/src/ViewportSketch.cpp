@@ -198,7 +198,7 @@ std::pair<std::vector<sketch::Geometry>, geometry::ElementRef> Viewport::Impl::p
     return {};
 }
 
-std::vector<sketch::Geometry> Viewport::Impl::textOutline(const QString& text, double height, const QString& family) const
+std::vector<sketch::Geometry> Viewport::Impl::textOutline(const QString& text, double height, const QString& family)
 {
     StdPrs_BRepFont font;
     const bool found = !family.isEmpty()

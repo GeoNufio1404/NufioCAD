@@ -1285,6 +1285,7 @@ Los pasos automáticos son «Pestañas 1.1 … 1.7» de `--prueba-interfaz` (los
 | PES.5 | Guarda `x.nuf` en la primera; en la segunda abre el mismo `x.nuf` (Abrir o Recientes) | Avisa «ya está abierto en otra ventana» con «Abrir en solo lectura» y «Cancelar» |
 | PES.6 | Con dos ventanas, esconde el Navegador en la primera y cierra la segunda; cierra y reabre el programa | El Navegador sigue escondido en las ventanas nuevas (la distribución es común y no la pisa quien cierra) |
 | PES.7 | Con dos ventanas con trabajo sin guardar, espera un minuto, cierra la segunda diciendo «No guardar» y mata la primera desde el Administrador de tareas; reabre | Se ofrece la copia de la primera (la de la segunda se borró al cerrarla bien) |
+| PES.9 | En la primera ventana, Parámetros: crea `ancho = 40`; abre una segunda ventana (Archivo › Nueva ventana) y vuelve a la primera: Caja con ancho `ancho/2`. Cierra la segunda y reabre la caja de la primera (doble clic) | La caja mide 20 de ancho; con la segunda abierta y tras cerrarla, el campo sigue mostrando `ancho/2` = 20 y el programa no se cierra |
 | PES.8 | Archivo › Salir con dos ventanas abiertas, una con cambios | Pregunta en la que tiene cambios; si cancelas, el programa sigue con las dos abiertas |
 
 ### 5.2 Letrero con fuentes decorativas

@@ -2,6 +2,7 @@
 // mismo proceso sin pisarse, una MainWindow metida dentro de otro widget, el bloqueo de un archivo ya abierto en otra ventana, y
 // que cerrar una no toque la distribución de paneles ni la recuperación de la otra. Más una medida de memoria con 1, 2 y 3 ventanas.
 
+#include "ExpressionSpinBox.hpp"
 #include "FeatureTools.hpp"
 #include "InterfaceCheck.hpp"
 #include "InterfaceCheckExtras.hpp"
@@ -10,6 +11,7 @@
 #include "StartScreen.hpp"
 
 #include <nuf/commands/FeatureCommands.hpp>
+#include <nuf/commands/SetParameters.hpp>
 #include <nuf/render/Viewport.hpp>
 
 #include <QAbstractButton>
@@ -33,6 +35,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 namespace nuf::app {
@@ -377,6 +380,38 @@ NUF_EXTRA_STEP(PesNewWindow, "Pestañas 1.7 Nueva ventana: vacía e independient
     }
     check.blocking(QStringLiteral("deshacer"), [&] { a.commands_.undo(); });
     check.expect(check.waitFor([&] { return !a.document_.computing(); }, 120000), QStringLiteral("el modelo no terminó de calcularse"));
+}
+
+// (8) Los cuadros con expresiones toman los parámetros del diseño de SU ventana: antes había un solo documento para todos (el de la
+// última ventana creada), así que con otra ventana abierta se usaban los parámetros de la otra y, al cerrarla, el puntero quedaba
+// colgando y reabrir una operación con expresiones cerraba el programa.
+NUF_EXTRA_STEP(PesExpressionDocument, "Pestañas 1.8 Las expresiones usan los parámetros de su ventana, también tras cerrar otra")
+{
+    MainWindow& a = check.window_;
+    check.waitIdle();
+    a.commands_.push(std::make_unique<commands::SetParameters>(std::vector<document::Parameter>{{"pes_ancho", "40"}}));
+    check.waitIdle();
+    const auto evaluate = [&](const QString& expression) {
+        ExpressionSpinBox box(&a);
+        box.setRange(-1e6, 1e6);
+        box.setExpression(expression);
+        return box.value();
+    };
+    {
+        MainWindow b;  // creada después: antes se quedaba con el documento de todos los cuadros
+        b.resize(900, 600);
+        b.show();
+        check.settle(200);
+        const double value = evaluate(QStringLiteral("pes_ancho / 2"));
+        check.expect(std::abs(value - 20.0) < 1e-9,
+                     QStringLiteral("con otra ventana abierta, «pes_ancho / 2» dio %1 en vez de 20 (usó los parámetros de la otra)").arg(value));
+        check.expect(b.maybeClose(), QStringLiteral("la segunda, limpia, no se puede cerrar"));
+    }
+    check.settle(200);
+    const double after = evaluate(QStringLiteral("pes_ancho + 1"));
+    check.expect(std::abs(after - 41.0) < 1e-9, QStringLiteral("tras cerrar la otra ventana, «pes_ancho + 1» dio %1 en vez de 41").arg(after));
+    check.blocking(QStringLiteral("deshacer"), [&] { a.commands_.undo(); });
+    check.waitIdle();
 }
 
 // (5) Medida (no falla por el valor): la memoria del proceso con 1, 2 y 3 ventanas abiertas. Sirve para decidir si compartir el

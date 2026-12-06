@@ -83,6 +83,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -228,10 +229,16 @@ MainWindow::MainWindow(QWidget* parent, Qt::WindowFlags flags)
     connect(timeline_, &TimelineWidget::blockMoved, this, &MainWindow::moveFeatures);
     connect(timeline_, &TimelineWidget::deleteRequested, this, &MainWindow::deleteFeatures);
     connect(timeline_, &TimelineWidget::selectionMenuRequested, this, &MainWindow::showSelectionMenu);
+    // Los cuadros con expresiones de esta ventana toman los parámetros de SU diseño (con varias ventanas, cada una el suyo).
+    ExpressionSpinBox::setScopeDocument(this, &document_);
     ExpressionSpinBox::setDocument(&document_);
-    // Los generadores con texto piden el contorno de las letras a la vista (que es la que conoce las fuentes).
-    document::setTextOutliner([this](const std::string& text, double height, const std::string& family) {
-        return viewport_->textOutline(QString::fromStdString(text), height, QString::fromStdString(family));
+    // Los generadores con texto piden el contorno de las letras (a OpenCASCADE, a través del visor): no depende de ninguna
+    // ventana, así que se instala una sola vez y no queda atado a una que se cierre (los generadores lo piden desde hilos).
+    static std::once_flag outlinerInstalled;
+    std::call_once(outlinerInstalled, [] {
+        document::setTextOutliner([](const std::string& text, double height, const std::string& family) {
+            return render::Viewport::textOutline(QString::fromStdString(text), height, QString::fromStdString(family));
+        });
     });
     // Las cotas del sketch se escriben en la unidad elegida.
     const auto applyUnits = [this] {
@@ -373,6 +380,7 @@ MainWindow::~MainWindow()
 {
     // Los hilos de cálculo avisan a esta ventana: se paran antes de que empiece a destruirse.
     document_.stopBackground();
+    ExpressionSpinBox::forgetDocument(&document_);  // los cuadros sin ventana no se quedan con un diseño destruido
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event)
@@ -984,6 +992,7 @@ void MainWindow::startTool(std::unique_ptr<FeatureTool> tool)
     if (sketch_ || tool_ || viewport_->isPickingSketchPlane() || modelBusy()) {
         return;
     }
+    ExpressionSpinBox::setDocument(&document_);  // los cuadros que aún no están dentro de la ventana usan el diseño de esta
     tool_ = std::move(tool);
     updateStartCard();
     connect(tool_.get(), &FeatureTool::accepted, this, [this] { finishTool(true); });

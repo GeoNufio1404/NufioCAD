@@ -406,7 +406,7 @@ public:
     // Arista de la pieza bajo el píxel, proyectada, y su referencia.
     std::pair<std::vector<sketch::Geometry>, geometry::ElementRef> projectionAt(const Vec2i& pixel);
 
-    std::vector<sketch::Geometry> textOutline(const QString& text, double height, const QString& family) const;
+    static std::vector<sketch::Geometry> textOutline(const QString& text, double height, const QString& family);
 
     bool showImage(const QString& path, sketch::Vec2 corner, double width, double height);
 

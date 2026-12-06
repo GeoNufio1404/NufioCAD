@@ -77,11 +77,14 @@
 #include <QToolButton>
 #include <QDialog>
 #include <QSet>
+#include <QMessageBox>
+#include <QPointer>
 
 #include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <exception>
+#include <memory>
 #include <filesystem>
 #include <numbers>
 
@@ -94,13 +97,49 @@ InterfaceCheck::InterfaceCheck(MainWindow& window, QString reportPath, int thres
 {
     busyConnection_ = QObject::connect(window_.viewport_, &render::Viewport::busyChanged, window_.viewport_,
                                        [this](bool busy) { viewBusy_ = busy; });
+    QFile::remove(reportPath_ + QStringLiteral(".progreso"));  // lo de una corrida anterior
     startWatchdog();
+    // Red de seguridad: si sale «¿Guardar los cambios…?» y ningún paso lo contesta (los pasos que lo esperan lo hacen en
+    // milisegundos), la prueba se quedaba parada ahí para siempre. Tras 3 s se contesta «No guardar» y, si corre un paso, se
+    // marca como fallido: un diálogo inesperado es un error del paso o del programa, no algo que deba colgar la prueba.
+    auto* saveGuard = new QTimer(&window_);
+    saveGuard->setObjectName(QStringLiteral("nuf-prueba-guardia-guardar"));
+    QObject::connect(saveGuard, &QTimer::timeout, saveGuard, [this, seen = std::make_shared<QElapsedTimer>(),
+                                                               box = std::make_shared<QPointer<QMessageBox>>()] {
+        auto* modal = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (modal == nullptr || !modal->text().startsWith(QStringLiteral("¿Guardar los cambios"))) {
+            box->clear();
+            return;
+        }
+        if (box->data() != modal) {
+            *box = modal;
+            seen->start();
+            return;
+        }
+        if (seen->elapsed() < 3000) {
+            return;
+        }
+        for (QAbstractButton* candidate : modal->buttons()) {
+            if (candidate->text() == QStringLiteral("No guardar")) {
+                if (current_ != nullptr) {
+                    current_->ok = false;
+                    current_->detail += QStringLiteral(" [salió «%1» sin que nadie lo contestara: se contestó «No guardar»]")
+                                            .arg(modal->text());
+                }
+                box->clear();
+                candidate->click();
+                return;
+            }
+        }
+    });
+    saveGuard->start(200);
 }
 
 InterfaceCheck::~InterfaceCheck()
 {
     stopWatchdog();
     QObject::disconnect(busyConnection_);
+    delete window_.findChild<QTimer*>(QStringLiteral("nuf-prueba-guardia-guardar"));
 }
 
 qint64 InterfaceCheck::nowMs() const
@@ -290,10 +329,22 @@ void InterfaceCheck::undoAll()
 
 void InterfaceCheck::step(const QString& name, const std::function<void()>& body)
 {
-    // NUF_PRUEBA_SOLO=<texto>: solo los pasos cuyo nombre lo contiene (para repetir uno sin esperar a los 44).
-    static const QString only = qEnvironmentVariable("NUF_PRUEBA_SOLO");
-    if (!only.isEmpty() && !name.contains(only, Qt::CaseInsensitive)) {
+    // NUF_PRUEBA_SOLO=<texto>: solo los pasos cuyo nombre lo contiene (para repetir uno sin esperar a todos). Varios textos
+    // separados por «|» corren los pasos que contengan cualquiera de ellos, en el orden de siempre.
+    static const QStringList only = qEnvironmentVariable("NUF_PRUEBA_SOLO").split(QLatin1Char('|'), Qt::SkipEmptyParts);
+    if (!only.isEmpty() && std::none_of(only.begin(), only.end(), [&](const QString& part) { return name.contains(part, Qt::CaseInsensitive); })) {
         return;
+    }
+    // Se anota cada paso al empezar (y se vacía al disco): si el programa se cierra de golpe, el informe no llega a escribirse y
+    // «<informe>.progreso» dice en qué paso estaba y cuáles fallaron antes.
+    {
+        QFile progress(reportPath_ + QStringLiteral(".progreso"));
+        if (progress.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+            if (!results_.empty() && !results_.back().ok) {
+                progress.write(QStringLiteral("   (falló: %1)\n").arg(results_.back().detail).toUtf8());
+            }
+            progress.write(QStringLiteral("%1 empieza: %2\n").arg(int(results_.size()) + 1).arg(name).toUtf8());
+        }
     }
     results_.push_back({name, true, {}, 0, {}});
     current_ = &results_.back();

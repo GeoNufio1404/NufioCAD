@@ -283,7 +283,9 @@ public:
     // Contorno de un texto con la fuente de la interfaz, en coordenadas del
     // sketch con la línea base en el origen. Vacío si no hay fuente.
     // family: la fuente (vacía = la de la interfaz).
-    std::vector<sketch::Geometry> textOutline(const QString& text, double height, const QString& family = {}) const;
+    // No depende de ningún visor (solo del gestor de fuentes): los generadores con texto lo piden desde hilos de trabajo sin
+    // atarse a una ventana que podría cerrarse.
+    static std::vector<sketch::Geometry> textOutline(const QString& text, double height, const QString& family = {});
     // Imagen de referencia (para calcar) en el plano del sketch, con su
     // esquina inferior izquierda en «corner»; se quita al terminar el sketch.
     bool showSketchImage(const QString& path, sketch::Vec2 corner, double width, double height);

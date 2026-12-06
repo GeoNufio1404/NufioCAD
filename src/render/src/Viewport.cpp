@@ -628,13 +628,13 @@ std::vector<sketch::Geometry> Viewport::sketchSection() const
     return isSketching() ? impl_->section() : std::vector<sketch::Geometry>{};
 }
 
-std::vector<sketch::Geometry> Viewport::textOutline(const QString& text, double height, const QString& family) const
+std::vector<sketch::Geometry> Viewport::textOutline(const QString& text, double height, const QString& family)
 {
     // Los generadores arman su receta en un hilo de trabajo y el texto del sketch se pide desde la interfaz: el gestor
     // de fuentes de OpenCASCADE se usa de una en una.
     static std::mutex fonts;
     const std::lock_guard<std::mutex> lock(fonts);
-    return impl_->textOutline(text, height, family);
+    return Impl::textOutline(text, height, family);
 }
 
 bool Viewport::showSketchImage(const QString& path, sketch::Vec2 corner, double width, double height)

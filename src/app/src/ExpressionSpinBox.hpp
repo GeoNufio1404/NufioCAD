@@ -27,8 +27,13 @@ class ExpressionSpinBox final : public QDoubleSpinBox {
 public:
     explicit ExpressionSpinBox(QWidget* parent = nullptr);
 
-    // El documento del que salen los parámetros (el de la ventana principal).
+    // El documento del que salen los parámetros: el de la ventana que contiene al cuadro (setScopeDocument, buscándolo hacia
+    // arriba por los padres). Un cuadro que aún no está dentro de ninguna usa el último puesto con setDocument (el de la ventana
+    // que abrió la herramienta); forgetDocument lo quita cuando ese documento se destruye.
+    static void setScopeDocument(QWidget* scope, const document::Document* document);
     static void setDocument(const document::Document* document);
+    static void forgetDocument(const document::Document* document);
+    const document::Document* document() const;
 
     // La expresión que dio el valor actual; vacía si es un número a secas.
     QString expression() const { return matches(value()) ? expression_ : QString(); }

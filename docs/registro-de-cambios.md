@@ -10,6 +10,11 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 5 dic. 2026 — Integración de las grandes (1): parámetros por ventana y prueba de interfaz que no se cuelga
+En `integracion/grandes` (sin fusionar en develop; sin probar a mano).
+- **Arreglado (fallo de PE1 visto al integrar):** los cuadros con expresiones tomaban los parámetros de un solo documento global, el de la última ventana creada. Con dos ventanas, la primera usaba los de la segunda y, al cerrar la segunda, reabrir una operación con expresiones (p. ej. un generador) cerraba el programa. Ahora cada cuadro usa el diseño de su ventana (`ExpressionSpinBox::setScopeDocument`), y el contorno de las letras de los generadores con texto (`Viewport::textOutline`, ahora estático) ya no queda atado a una ventana. Paso nuevo «Pestañas 1.8» y fila `PES.9`.
+- **Prueba de interfaz:** si sale «¿Guardar los cambios…?» y ningún paso lo contesta en 3 s, se contesta «No guardar» y el paso falla con el aviso (antes la prueba se quedaba parada ahí). Cada paso se anota al empezar en `<informe>.progreso` (si el programa se cierra de golpe, dice dónde). `NUF_PRUEBA_SOLO` admite varios textos separados por `|`. El paso «Copiar y pegar cuerpos…» ya no hereda cambios de vista de pasos anteriores.
+
 ## 5 dic. 2026 — PE1: pestañas, pieza 1 (varias ventanas de diseño a la vez, sin pisarse, y empotrables)
 En `feature/pestanas-1` (sin fusionar; sin probar a mano: pasos de interfaz «Pestañas 1.1…1.7» y filas `PES.1…PES.8` de la guía). Prepara `MainWindow` para el anfitrión de pestañas (pieza 2).
 - **Qué cambia:** pueden existir varias `MainWindow` a la vez en el mismo proceso (cada una con su documento, historial, visor, copia de recuperación y bloqueo de archivo) y una `MainWindow` puede vivir dentro de otro widget (`MainWindow(parent, Qt::Widget)`). Nuevo: señal `titleChanged(nombre, sinGuardar)`, `bool maybeClose()` (pregunta si guardar; la usa `closeEvent` y la puede llamar el anfitrión), `displayName()`, `isModified()`. Archivo › **Nueva ventana** (Ctrl+Mayús+N). Abrir un archivo (Abrir, Recientes, arrastrar) estando la ventana con otro diseño ya **no lo sustituye**: lo abre en otra ventana (si la actual está en blanco, lo abre ahí). Salir cierra todas las ventanas (cada una pregunta).

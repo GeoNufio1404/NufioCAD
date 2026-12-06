@@ -12,6 +12,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QVariant>
 
 #include <algorithm>
 #include <cmath>
@@ -19,7 +20,10 @@
 namespace nuf::app {
 
 namespace {
+// El de la ventana que abrió la última herramienta: solo para los cuadros que aún no están dentro de una ventana.
 const document::Document* gDocument = nullptr;
+// La propiedad con que cada ventana marca de qué documento son los cuadros que contiene.
+constexpr const char* kScopeDocument = "nufExpressionDocument";
 
 QLineEdit* editOf(QAbstractSpinBox* box)
 {
@@ -130,9 +134,32 @@ ExpressionSpinBox::ExpressionSpinBox(QWidget* parent)
     });
 }
 
+void ExpressionSpinBox::setScopeDocument(QWidget* scope, const document::Document* document)
+{
+    scope->setProperty(kScopeDocument, QVariant::fromValue(quintptr(document)));
+}
+
 void ExpressionSpinBox::setDocument(const document::Document* document)
 {
     gDocument = document;
+}
+
+void ExpressionSpinBox::forgetDocument(const document::Document* document)
+{
+    if (gDocument == document) {
+        gDocument = nullptr;
+    }
+}
+
+const document::Document* ExpressionSpinBox::document() const
+{
+    for (const QWidget* widget = this; widget != nullptr; widget = widget->parentWidget()) {
+        const QVariant scoped = widget->property(kScopeDocument);
+        if (scoped.isValid()) {
+            return reinterpret_cast<const document::Document*>(scoped.value<quintptr>());
+        }
+    }
+    return gDocument;
 }
 
 QValidator::State ExpressionSpinBox::validate(QString& text, int&) const
@@ -154,8 +181,9 @@ double ExpressionSpinBox::valueFromText(const QString& text) const
     auto* self = const_cast<ExpressionSpinBox*>(this);
     try {
         const std::string source = t.toStdString();
+        const document::Document* owner = document();
         const document::ParameterLookup lookup =
-            gDocument != nullptr ? gDocument->lookup() : document::ParameterLookup([](std::string_view) { return std::nullopt; });
+            owner != nullptr ? owner->lookup() : document::ParameterLookup([](std::string_view) { return std::nullopt; });
         const double result = document::evaluateExpression(source, lookup);
         const bool plain = document::expressionNames(source).empty();
         // En un cuadro de longitud, un número a secas (sin letras: ni unidades ni parámetros) está en la

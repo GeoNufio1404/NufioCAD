@@ -63,6 +63,7 @@ NUF_EXTRA_STEP(CopyPasteBodies, "Copiar y pegar cuerpos entre diseños: copiar, 
 
     // Diseño nuevo (como Archivo › Nuevo): sin cuerpos y con otra sesión del diseño.
     w.commands_.markSaved();
+    w.setViewDirty(false);  // los pasos anteriores pueden dejar cambios de vista (cuerpos ocultos, sección…): sin esto, Nuevo pregunta si guardar
     w.newDocument();
     check.waitIdle();
     check.expect(w.document_.result().bodies.empty(), QStringLiteral("el diseño nuevo no está vacío"));
