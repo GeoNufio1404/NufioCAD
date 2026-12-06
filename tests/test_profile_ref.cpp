@@ -26,17 +26,6 @@ struct Case {
     std::size_t regions;
 };
 
-double polygonArea(const std::vector<sketch::Vec2>& p)
-{
-    double twice = 0.0;
-    for (std::size_t i = 0; i < p.size(); ++i) {
-        const sketch::Vec2& a = p[i];
-        const sketch::Vec2& b = p[(i + 1) % p.size()];
-        twice += a.x * b.y - b.x * a.y;
-    }
-    return 0.5 * std::abs(twice);
-}
-
 sketch::Vec2 polygonCentroid(const std::vector<sketch::Vec2>& p)
 {
     double twice = 0.0;

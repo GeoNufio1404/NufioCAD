@@ -264,9 +264,9 @@ void MainWindow::copyBodies()
                 return;
             }
             const std::string bytes = io::encodeBodyClipboard(origin, outcome->entries);
-            auto* data = new QMimeData;
-            data->setData(QString::fromLatin1(kBodiesMime), QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size())));
-            QGuiApplication::clipboard()->setMimeData(data);
+            auto* copied = new QMimeData;
+            copied->setData(QString::fromLatin1(kBodiesMime), QByteArray(bytes.data(), static_cast<qsizetype>(bytes.size())));
+            QGuiApplication::clipboard()->setMimeData(copied);
             const std::size_t n = outcome->entries.size();
             statusBar()->showMessage(n == 1 ? QStringLiteral("Copiado: Ctrl+V lo pega, aquí o en otro diseño")
                                             : QStringLiteral("Copiados %1 cuerpos: Ctrl+V los pega, aquí o en otro diseño").arg(n),

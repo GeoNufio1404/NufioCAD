@@ -382,7 +382,12 @@ std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
         std::size_t kept = 0;
         for (std::size_t i = 0; i < sources.size(); ++i) {
             if (!drop[i]) {
-                sources[kept++] = std::move(sources[i]);
+                // Sin moverse sobre sí misma: con libstdc++ (Linux) mover un vector sobre sí mismo lo vacía, y la polilínea vacía
+                // hacía caer después a casi todo lo que usa perfiles.
+                if (kept != i) {
+                    sources[kept] = std::move(sources[i]);
+                }
+                ++kept;
             }
         }
         sources.resize(kept);

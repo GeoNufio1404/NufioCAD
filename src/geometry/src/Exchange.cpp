@@ -937,7 +937,12 @@ StepImport readMesh(const std::filesystem::path& path)
         }
         return result;
     } catch (const Standard_Failure& e) {
-        throw GeometryError(std::string("No se pudo convertir la malla en un sólido: ") + e.what());
+#if OCC_VERSION_HEX >= 0x080000
+        const std::string detail = e.what();  // OCCT 8 hereda de std::exception
+#else
+        const std::string detail = e.GetMessageString();  // OCCT 7 (Fedora, Ubuntu)
+#endif
+        throw GeometryError(std::string("No se pudo convertir la malla en un sólido: ") + detail);
     }
 }
 

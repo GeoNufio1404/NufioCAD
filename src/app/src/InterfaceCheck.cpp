@@ -668,7 +668,7 @@ int InterfaceCheck::captureSketchCases(const QString& folder)
                 const geometry::Shape& shape = bodies[std::size_t(which)].shape;
                 for (int i = 0; i < shape.faceCount(); ++i) {
                     if (const auto plane = shape.facePlane(i); plane && plane->normal.z > 0.9) {
-                        (which == 0 ? joint->first_ : joint->second_) = {shape.faceRef(i), false};
+                        (which == 0 ? joint->first_ : joint->second_) = document::ElementPick{shape.faceRef(i), false};
                         break;
                     }
                 }
@@ -2883,7 +2883,7 @@ int InterfaceCheck::run()
             QElapsedTimer total;
             total.start();
             timed(QStringLiteral("lanzar la exportación a %1").arg(name), [&] {
-                window_.startExport({MainWindow::ExportJob{file, shapes, {}}}, format, quality);
+                window_.startExport({MainWindow::ExportJob{file, shapes, {}, {}}}, format, quality);
             });
             expect(window_.exportRun_.running(), QStringLiteral("la exportación a %1 no quedó en segundo plano").arg(name));
             waitIdle();

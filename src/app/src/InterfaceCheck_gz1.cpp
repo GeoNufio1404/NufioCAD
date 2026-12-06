@@ -77,7 +77,7 @@ constexpr double kGizmoSize = 90.0;  // Viewport::Impl::kGizmoPixels
 #define GZ1_SETUP                                                                                                  \
     MainWindow& w = check.window_;                                                                                 \
     render::Viewport* viewport = w.viewport_;                                                                      \
-    const auto fieldOf = [](FeatureTool* tool, const char* key) -> QDoubleSpinBox* {                               \
+    [[maybe_unused]] const auto fieldOf = [](FeatureTool* tool, const char* key) -> QDoubleSpinBox* {                            \
         for (const auto& [name, field] : tool->fields_) {                                                          \
             if (name == key) {                                                                                     \
                 return field;                                                                                      \

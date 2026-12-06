@@ -132,7 +132,7 @@ std::vector<PrintIssue> checkPrintable(const std::vector<std::pair<std::string, 
 {
     using Level = PrintIssue::Level;
     std::vector<PrintIssue> issues;
-    const auto add = [&](Level level, std::string text) { issues.push_back({level, std::move(text)}); };
+    const auto add = [&](Level level, std::string text) { issues.push_back({level, std::move(text), {}, {}}); };
 
     // Topes de caras, medidos en este equipo (ver el registro de cambios): las paredes tardan 0,2 s con 20 000 caras; los
     // voladizos, 0,25 s con 5 000. Más allá, un aviso dice que no se revisó.

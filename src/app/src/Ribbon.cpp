@@ -199,9 +199,9 @@ void Ribbon::adapt()
         }
         const QLayout* layout = group.widget->layout();
         const int gaps = std::max(0, int(group.entries.size()) - 1);
-        const int margins = layout != nullptr ? layout->contentsMargins().left() + layout->contentsMargins().right() : 8;
+        const int groupMargins = layout != nullptr ? layout->contentsMargins().left() + layout->contentsMargins().right() : 8;
         const int spacing = layout != nullptr ? std::max(0, layout->spacing()) : 1;
-        return std::max(total + gaps * spacing + margins, group.label != nullptr ? group.label->sizeHint().width() : 0);
+        return std::max(total + gaps * spacing + groupMargins, group.label != nullptr ? group.label->sizeHint().width() : 0);
     };
     const auto needed = [&](int firstHidden, bool icons = false) {
         int total = 0;

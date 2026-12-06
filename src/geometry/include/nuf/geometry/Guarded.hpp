@@ -16,13 +16,13 @@ bool runGuarded(void (*fn)(void*), void* context);
 template <typename Work>
 bool guarded(Work&& work)
 {
-    struct Box {
+    struct GuardedCall {  // (no «Box»: GCC avisa de que tapa el Box global de X11)
         Work* work;
         std::exception_ptr error;
     } box{&work, nullptr};
     const bool ok = runGuarded(
         [](void* raw) {
-            auto* b = static_cast<Box*>(raw);
+            auto* b = static_cast<GuardedCall*>(raw);
             try {
                 (*b->work)();
             } catch (...) {

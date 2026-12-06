@@ -512,6 +512,9 @@ public:
 class MotionLinkFeature final : public Feature {
 public:
     struct Member {
+        // Con constructor (no agregado): «{junta, razón}» deja «evaluated» vacío sin el aviso de campos sin iniciar de GCC.
+        Member() = default;
+        Member(FeatureId jointId, double ratioValue) : joint(jointId), ratio(ratioValue) {}
         FeatureId joint = 0;
         double ratio = 1.0;
         // Transitorio (no se guarda ni cuenta en ==): lo que dio la expresión al ligarla; en grados si gira, en mm si desliza.
