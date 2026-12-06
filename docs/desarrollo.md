@@ -8,7 +8,7 @@ Todo lo necesario para trabajar en el código de NufioCAD. Qué es cada módulo:
 |---|---|---|---|
 | Compilador C++20 | Visual Studio 2022 («Desarrollo para el escritorio con C++», trae CMake y Ninja) | `gcc-c++ cmake ninja-build` | `build-essential cmake ninja-build` |
 | Qt 6 (Widgets, OpenGL, SVG) | Instalador oficial, componente *MSVC 2022 64-bit* | `qt6-qtbase-devel qt6-qtsvg-devel` | `qt6-base-dev libqt6svg6-dev` |
-| OpenCASCADE, SQLite, Eigen, nlohmann/json, Catch2 | Por **vcpkg** (automático al configurar) | `opencascade-devel sqlite-devel eigen3-devel json-devel catch-devel` (y `tbb-devel` si CMake lo pide) | ver los paquetes en `.github/workflows/ci.yml` |
+| OpenCASCADE, SQLite, Eigen, nlohmann/json, Catch2 | Por **vcpkg** (automático al configurar) | `opencascade-devel sqlite-devel eigen3-devel json-devel catch-devel` `tbb-devel mesa-libGLU-devel` (comprobado en Fedora 45 el 6 dic. 2026: `sudo dnf install gcc-c++ cmake ninja-build qt6-qtbase-devel qt6-qtsvg-devel opencascade-devel sqlite-devel eigen3-devel json-devel catch-devel tbb-devel mesa-libGLU-devel`) | ver los paquetes en `.github/workflows/ci.yml` |
 
 ### Windows, una sola vez
 

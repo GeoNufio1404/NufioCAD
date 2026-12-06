@@ -10,6 +10,12 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## 6 dic. 2026 — Integración de las grandes (2): pestañas completas y Linux al día
+En `integracion/grandes` (sin fusionar en develop; sin probar a mano). Pieza 2 de las pestañas unida tras la revisión R-PE2.
+- **Pestañas:** los paneles flotantes de una pestaña se ocultan al pasar a otra y vuelven al regresar (`MainWindow::hideEvent/showEvent`; paso «Pestañas 2.7»). «Pestañas 1.7» prueba ahora Archivo › Nueva pestaña.
+- **Linux (Fedora 45, GCC 16, OCCT 7.9.3, Qt 6.11):** compila sin avisos y pasan las 496 pruebas (comprobado en un contenedor de Fedora). El fallo de fondo: `findProfiles` movía un elemento de un vector sobre sí mismo al quitar curvas encimadas; con MSVC no pasa nada, con libstdc++ vaciaba la polilínea y caían 186 pruebas (todo lo que usa perfiles). Además: mensaje de `Standard_Failure` en OCCT 7, y avisos de GCC tratados como errores (campos sin iniciar, nombres que tapan a otros, una asignación ambigua a `std::optional`, código sin usar).
+- **Para volver atrás:** `Profiles.cpp` (bloque «Curvas encimadas»), `Exchange.cpp` (importar malla), `Features.hpp` (`MotionLinkFeature::Member`); el resto son cambios de una línea.
+
 ## 5 dic. 2026 — PE2: pestañas, pieza 2 (el anfitrión de pestañas)
 En `feature/pestanas-2` (sin fusionar; sin probar a mano: pasos de interfaz «Pestañas 2.1…2.6» y filas `PES.10…PES.18` de la guía).
 - **Qué cambia:** NufioCAD abre en una ventana con pestañas (`TabHost`); cada pestaña es una `MainWindow` completa con su propio diseño. «+» (esquina) y Ctrl+T abren una pestaña vacía; Ctrl+W y la ✕ cierran (preguntan si guardar); Ctrl+Tab / Ctrl+Mayús+Tab / Ctrl+AvPág / Ctrl+RePág cambian de pestaña; se reordenan arrastrándolas. La pestaña muestra el nombre (con «●» si hay cambios sin guardar) y su ayuda da la ruta completa. Abrir un archivo que ya está en otra pestaña salta a ella (ya no avisa «abierto en otra ventana»); otro archivo, desde una pestaña con contenido, va a una pestaña nueva. Salir pregunta pestaña por pestaña (poniendo delante cada una con cambios) y, si se cancela, no descarta nada. Al cerrar la última pestaña queda una vacía.

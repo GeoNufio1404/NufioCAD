@@ -110,9 +110,14 @@ NUF_EXTRA_STEP(DocumentAlreadyOpen, "Documento ya abierto en otra ventana: bloqu
     DocumentLock::Result second = DocumentLock::acquire(doc);
     check.expect(second.lock == nullptr && second.busy, QStringLiteral("un documento ya abierto no se detectó"));
     check.expect(first.lock && first.lock->isFor(doc), QStringLiteral("el bloqueo no es del documento"));
-    // La misma ruta con otras mayúsculas y separadores es el mismo documento (Windows).
+    // La misma ruta con otra forma es el mismo documento: en Windows, otras mayúsculas y separadores; en Linux (donde las
+    // mayúsculas sí distinguen archivos), un «/./» de más.
+#ifdef Q_OS_WIN
     const std::filesystem::path alias =
         std::filesystem::path((dir.path().toUpper() + QStringLiteral("\\.\\OTRA.NUF")).toStdU16String());
+#else
+    const std::filesystem::path alias = std::filesystem::path((dir.path() + QStringLiteral("/./otra.nuf")).toStdU16String());
+#endif
     check.expect(DocumentLock::lockFileFor(alias) == DocumentLock::lockFileFor(doc),
                  QStringLiteral("la ruta con otra forma da otro bloqueo"));
     first.lock.reset();

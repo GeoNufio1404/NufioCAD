@@ -93,12 +93,12 @@ void press(TabHost* host, Qt::Key key, Qt::KeyboardModifiers modifiers)
 //  - activate(): pone el anfitrión en primer plano y espera a que esté activo (sin eso un atajo enviado no llega);
 //  - closeExtras(first): cierra las pestañas que sobran (todas menos «first»), sin preguntar, y deja «first» delante.
 #define PES2_TOOLS \
-    const auto activate = [&] { \
+    [[maybe_unused]] const auto activate = [&] { \
         host->raise(); \
         host->activateWindow(); \
         return check.waitFor([&] { return host->isActiveWindow(); }, 5000); \
     }; \
-    const auto closeExtras = [&](MainWindow& first) { \
+    [[maybe_unused]] const auto closeExtras = [&](MainWindow& first) { \
         for (int i = host->tabCount() - 1; i >= 0; --i) { \
             if (MainWindow* extra = host->tabAt(i); extra != &first) { \
                 host->closeTab(extra); \
