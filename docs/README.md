@@ -9,6 +9,7 @@
 | Compilar, probar, opciones de línea de comandos, ramas | [`desarrollo.md`](desarrollo.md) |
 | Ver qué está hecho, qué falta y el plan | [`hoja-de-ruta.md`](hoja-de-ruta.md) |
 | Saber qué cambió en cada entrega y cómo deshacerlo | [`registro-de-cambios.md`](registro-de-cambios.md) |
+| Aprender a usar el CAD haciendo piezas y mecanismos (34 ejercicios, de fácil a avanzado) | [`tutorial/`](tutorial/README.md) |
 | Probar la aplicación a mano, sección por sección | [`guia-de-pruebas.md`](guia-de-pruebas.md) |
 | Las medidas y convenciones de cada generador (Lightbox, Caja con tapa…) | [`generadores.md`](generadores.md) |
 | Cifras de rendimiento y cómo medir | [`rendimiento/mediciones.md`](rendimiento/mediciones.md) |
@@ -33,6 +34,7 @@ docs/
 ├── registro-de-cambios.md     entregas, archivos tocados y cómo volver atrás
 ├── guia-de-pruebas.md         pruebas manuales con IDs (SKC.12, ACA.6…)
 ├── generadores.md             medidas de cada generador
+├── tutorial/                  34 ejercicios (piezas y mecanismos), con imágenes (y el script que las dibuja)
 ├── rendimiento/
 │   └── mediciones.md          tiempos medidos (Debug y Release, Fedora y Windows)
 └── auditorias/

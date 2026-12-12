@@ -55,6 +55,7 @@ Va en el mismo orden que el programa: **1. General**, **2. Sketch**, **3. Sólid
 | 5.7 Indicador de carga y cierre con trabajo en marcha | `FLU` |
 | 5.8 Calcular menos (patrones, nombres, refresco y arrastre) | `FLU` |
 | 5.9 Memoria al exportar | `FLU` |
+| 5.10 Tutorial de ejercicios (1–25) | `TUT` |
 
 ---
 
@@ -1093,6 +1094,49 @@ Fase 13, F6. Mismos archivos que antes, con menos memoria.
 3. **Errores**: intenta romper cosas (radios enormes, borrar cosas de las que dependen otras, abrir un archivo vacío renombrado a `.nuf`).
 4. **Impresión 3D**: exporta STL de varias piezas y ábrelas en tu slicer (¿cerradas, en mm, sin caras invertidas?).
 5. **Claridad**: ¿qué cosa te costó descubrir sin ayuda? Eso es feedback de UX muy valioso.
+
+### 5.10 Tutorial de ejercicios (`TUT`)
+
+Código: **TUT**. Estado: **sin probar** (rama `feature/tutorial-ejercicios`). Los ejercicios de [`docs/tutorial/`](tutorial/README.md) se escribieron sin ejecutarlos en la ventana. Recórrelos **siguiendo solo el texto**, sin adivinar, y anota dónde el programa no hace lo que dice (otro nombre de botón, un valor que no se acepta, un resultado distinto de la imagen). Las imágenes son ilustraciones, no capturas: lo que debe coincidir es la **forma y las medidas**.
+
+| ID | Haz esto | Debe pasar |
+|---|---|---|
+| TUT.1 | [Ejercicio 1](tutorial/01-placa-de-montaje.md): placa de 60 × 40 × 5 con 4 agujeros y esquinas R5 | Medir da 40 entre dos agujeros contiguos de un lado; cambiar la distancia de la extrusión a 3 mantiene el redondeo |
+| TUT.2 | [Ejercicio 2](tutorial/02-escuadra-en-l.md): la L con la Línea tecleando longitud y ángulo, extrusión simétrica de 12,5 | El contorno se cierra solo en el origen; la escuadra mide 25 de ancho; el agujero horizontal necesita «Al otro lado» y el vertical no |
+| TUT.3 | [Ejercicio 3](tutorial/03-organizador.md): bloque, redondeo, vaciado, caja de divisor y patrón de la caja | Tres compartimentos; si el patrón no ofrece la caja como operación, el paso alternativo del texto da lo mismo |
+| TUT.4 | [Ejercicio 4](tutorial/04-pomo.md): perfil en XZ con la Línea, Revolución sobre el eje Z, redondeos, agujero ciego | El pomo sale derecho (la base en Z = 0); el agujero Ø4 de 10 mm sube desde la base con «Al otro lado» |
+| TUT.5 | [Ejercicio 5](tutorial/05-soporte-de-celular.md): perfil de 10 tramos, extrusión simétrica de 35, ranura con Caja que corta, redondeo por cara | La cota entre los tramos 3 y 4 marca 110°; el soporte mide 70 de ancho |
+| TUT.6 | [Ejercicio 6](tutorial/06-clip-para-cables.md): círculos, rectángulo, dos cotas punto–línea, dos recortes, extruir, abertura, agujero sobre una cara y patrón de ese agujero | Anillo con pie, abertura de 5 arriba y dos agujeros a ±8,5 del centro |
+| TUT.7 | [Ejercicio 7](tutorial/07-brida-parametrica.md): parámetros `D`, `d`, `esp`, `n`; cotas con ƒ; desfase inicial; patrón circular con `n` | Cambiar `n` a 8 y `D` a 100 rehace la brida sin errores |
+| TUT.8 | [Ejercicio 8](tutorial/08-abrazadera-de-tubo.md): recortes, extrusión, agujero y patrón, espejo en cuerpo nuevo, componentes, interferencias | Dos mitades idénticas que se tocan sin volumen común; `tubo = 20` actualiza las dos |
+| TUT.9 | [Ejercicio 9](tutorial/09-gancho-de-pared.md): trayectoria con Arco tangente, perfil en YZ, Barrido, cilindro, plano y agujeros avellanados | Un solo camino sin huecos; el brazo entra 4 mm en la placa; los agujeros se avellanan en la cara delantera |
+| TUT.10 | [Ejercicio 10](tutorial/10-jarron.md): dos planos, tres círculos, Loft suave y recto, vaciado | Forma lisa de 70 mm de alto; el vaciado deja paredes de 2 mm en la sección |
+| TUT.11 | [Ejercicio 11](tutorial/11-tornillo-y-tuerca.md): rosca exterior, plano a 25, hexágono, tuerca con rosca interior y Alinear | Tuerca y tornillo coaxiales y sin interferencias con la holgura de 0,2 |
+| TUT.12 | [Ejercicio 12](tutorial/12-caja-para-electronica.md): generador Caja con tapa con tornillos y ranuras, abertura USB, mover la tapa | Dos cuerpos (Caja y Tapa) en un componente; la tapa queda sobre los cuatro postes |
+| TUT.14 | Lee [los fundamentos](tutorial/mecanismos-fundamentos.md) y haz el [ejercicio 13](tutorial/13-bisagra-con-pasador.md): hojas, nudillos con 0,4 de aire, Unión giratoria con límite 0–110° | La hoja B no salta al unirse; a 100° se abre; a 180° se queda en el tope y avisa; Interferencias sin choques |
+| TUT.15 | [Ejercicio 14](tutorial/14-corredera-cola-de-milano.md): perfiles con ángulos tecleados, Mover y Unión deslizante entre la cara de arriba de la cola y el techo de la ranura | El carro queda centrado sobre el riel y corre **a lo largo** (si va de lado, anótalo); límite ±20 |
+| TUT.16 | [Ejercicio 15](tutorial/15-par-de-engranajes.md): Par de engranajes, base, ejes con cabeza, Uniones giratorias contra la cara de abajo de la cabeza, Enlace 1 / −0,5 | Las ruedas no saltan; a 90° de la 1 la 2 va a −45°; Revisar el giro sin choques |
+| TUT.17 | [Ejercicio 16](tutorial/16-cremallera-y-pinon.md): Cremallera, Guía como cuerpo aparte, Unión deslizante + Enlace con razón 20 (mm/rad) | A 90° del piñón la barra avanza ≈ 31,4 mm; si va al revés, la razón −20 lo arregla |
+| TUT.18 | [Ejercicio 17](tutorial/17-trinquete-y-gatillo.md): diente desde el origen, Patrón circular ×12, gatillo con Mover, comprobar el bloqueo con Interferencias | Rueda −10° pisa al gatillo; +20° con gatillo 0° pisa; con gatillo a 12° no pisa; +30° cae en el hueco siguiente |
+| TUT.19 | [Ejercicio 18](tutorial/18-leva-y-seguidor.md): disco excéntrico, guías separadas, seguidor con Unión deslizante, tabla s(θ) = 5·(1 − cos θ) | A 90° con desplazamiento 5 no hay interferencia; con 4 sí |
+| TUT.20 | [Ejercicio 19](tutorial/19-biela-manivela.md): manivela, biela, corredera; poner la posición θ = 60° con Mover y **Alinear** de ejes | Con el ángulo y el desplazamiento de la tabla la biela no pisa los pasadores (holgura 0,2) |
+| TUT.21 | [Ejercicio 20](tutorial/20-tornillo-sin-fin.md): generador con Ø tornillo 24, muñones en YZ, Enlace 1 / −1/30 | El resumen dice 30:1 y 4,8° (autobloqueante); 360° del tornillo = 12° de la rueda |
+| TUT.22 | [Ejercicio 21](tutorial/21-tren-planetario.md): generador, leer las uniones y el enlace, Reabrir con otros dientes | Razón 0,25 y −0,75; 5 planetas da el aviso; Revisar el giro sin choques |
+| TUT.23 | [Ejercicio 22](tutorial/22-caja-con-bisagra-y-clips.md): Caja con tapa con bisagra y clips, Eje de construcción y Mover alrededor de él | La tapa abre a 100° sin interferencias; con −20° sí hay |
+| TUT.24 | [Ejercicio 23](tutorial/23-cajon-con-cremallera.md): cajón con cremallera, piñón con pomo, Unión giratoria + deslizante + Enlace 9 mm/rad | A 180° el cajón sale ≈ 28,3 mm; Sección por Z = 22 muestra los dientes engranando |
+| TUT.25 | [Ejercicio 24](tutorial/24-corazon-push-push.md): contorno e isla con coordenadas tecleadas, corte de 1,6, nicho, estados con Mover | Interferencias sin choques con el pasador en los cinco estados de la tabla |
+| TUT.26 | [Ejercicio 25](tutorial/25-caja-push-push.md): carcasa, cajón con la ranura en la cara de abajo (plano a Z = 0,3), estados ①–⑤ | Cajón a −11,5 llega a la pared de atrás sin pisarla; Interferencias sin choques con el pasador |
+| TUT.27 | **Imprime** el cajón del 25 (solo el cajón y el pasador) y prueba el push-push; anota qué ajustaste en el corazón | El primer intento probablemente falla; la tabla de afinado del ejercicio 24 debe bastar para arreglarlo (si no, anótalo) |
+| TUT.28 | [Ejercicio 26](tutorial/26-gancho-a-presion.md): perfil con gancho tecleado, extruir 6, placa a 8 alturas con Interferencias | Invade 1,1 mm como máximo entre Y 10,5 y 12; a 10 queda enganchado; a 10,01 choca (retención) |
+| TUT.29 | [Ejercicio 27](tutorial/27-caja-con-tapa-deslizante.md): caja con hueco y ranuras (Cortar), tapa, Unión deslizante con distancia 13,2 y límite 0–50 | La tapa no salta, sale hacia +X y a 0, 10, 25 y 50 no hay choques |
+| TUT.30 | [Ejercicio 28](tutorial/28-bisagra-flexible.md): bloque 60 × 40 × 3 con surco de 3 que deja 0,5 | Un solo cuerpo; la banda mide 0,5 con Medir |
+| TUT.31 | [Ejercicio 29](tutorial/29-bisagra-pasador-conico.md): pasador cónico con Revolución, agujero cónico + 0,4, unión sobre las caras cónicas con distancia 2,3042 | La hoja B no salta (Z 4,4–8,4) y no hay choques de 0° a 270° |
+| TUT.32 | [Ejercicio 30](tutorial/30-cuatro-barras.md): cuatro barras, tres uniones giratorias, las 12 poses de la tabla | Sin choques en las 12 poses; con 3° de error en el balancín sí |
+| TUT.33 | [Ejercicio 31](tutorial/31-pinza-de-accion-rapida.md): pinza con a=25, b=20, c=25, d=40, poses hasta 84° | Sin choques hasta 84°; a 85° no cierra |
+| TUT.34 | [Ejercicio 32](tutorial/32-engranajes-conicos.md): generador cónicos, ejes, enlace 1 : −0,5 | Solape constante ≈ 10 mm³ con −0,5; sube a 22–37 mm³ con +0,5 |
+| TUT.35 | [Ejercicio 33](tutorial/33-muelles-impresos.md): zigzag con cajas unidas, hélice con Rosca + cortar el núcleo | Un solo sólido en los dos (≈ 250 y ≈ 590 mm³) |
+| TUT.36 | [Ejercicio 34](tutorial/34-rueda-de-ginebra.md): rueda de 4 ranuras, conductor con muesca, tabla β(α) | Sin choques con el pasador dentro ni con la rueda parada; con 3° de error sí choca |
+| TUT.13 | **Anota** los pasos que no se entendieron o no coinciden (ejercicio, paso, qué viste) con la plantilla de abajo | Son los pendientes del tutorial |
 
 ---
 
