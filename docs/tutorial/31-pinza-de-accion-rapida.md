@@ -6,6 +6,8 @@ La **pinza de acción rápida** (la de los talleres, la de los bancos de carpint
 dos barras quedan **alineadas**, y en esa posición la fuerza que viene de la pieza apretada **no puede devolver la palanca** (se «bloquea sola»). Es el mismo mecanismo de cuatro barras del
 [ejercicio 30](30-cuatro-barras.md) con otras medidas y mirado en un momento especial.
 
+![La pinza de acción rápida: las mismas cuatro barras con otras medidas (ilustración aproximada)](img/e31-pinza.png)
+
 ## Cómo funciona
 
 | Barra | Longitud |

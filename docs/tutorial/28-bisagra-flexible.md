@@ -5,6 +5,10 @@
 Una **bisagra flexible** no tiene piezas móviles: dos placas **unidas por una banda muy fina del mismo plástico** que se dobla. Es la bisagra de los botes de champú, de las cajas de
 bolígrafos, de las carpetas de plástico. Se **imprime de una vez**, sin montar nada. Aquí aprendes a **dejar una banda de grosor controlado** y a imprimirla para que **no se parta**.
 
+![La bisagra flexible: dos placas y una banda fina de 0,5 mm (ilustración aproximada)](img/e28-plana.png)
+
+![Doblada 55°: aún no se tocan las placas (ilustración aproximada)](img/e28-doblada.png)
+
 ## Cómo funciona
 
 Dos placas de 3 mm y entre ellas una banda de **0,5 mm**. Al doblar, la banda se **estira** y se **comprime**: solo funciona con plásticos **flexibles y dúctiles** (**PP**, **PETG**, **TPU**, nailon). El
@@ -16,7 +20,7 @@ Dos placas de 3 mm y entre ellas una banda de **0,5 mm**. Al doblar, la banda se
 | Surco | 3 mm de ancho, por arriba, que deja **0,5 mm** de banda en el fondo |
 | Banda | 0,5 mm de grueso, 40 mm de largo |
 
-**Ángulo de doblado.** El surco de 3 mm de ancho con paredes **verticales** deja doblar unos **62°** antes de que se toquen las dos placas (el surco se cierra: 2 · atan(1,5 / 2,5)). Para doblar **90°** el surco
+**Ángulo de doblado.** El surco de 3 mm de ancho con paredes **verticales** deja doblar unos **62°** antes de que se toquen las dos placas (el surco se cierra: 2 · atan(1,5 / 2,5)). *(Comprobado con **Mover**: una placa girada 55° alrededor de la banda no toca a la otra; a 68° sí.)* Para doblar **90°** el surco
 tiene que ser un **V de 90°** (flancos inclinados a 45°: 5 mm de ancho arriba para 2,5 de profundidad).
 
 ## Paso a paso

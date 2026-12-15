@@ -6,6 +6,10 @@ La caja de lápices de siempre: una **caja abierta por arriba y por un extremo**
 cola de milano del [ejercicio 14](14-corredera-cola-de-milano.md): allí el perfil se **dibujaba** con ángulos; aquí la guía son dos **cortes rectangulares**. (Con una cola de milano las paredes
 llevan el perfil del ejercicio 14 y la tapa no puede ir hacia arriba, pero el procedimiento de la unión es el mismo.)
 
+![La caja con la tapa cerrada (ilustración aproximada)](img/e27-cerrada.png)
+
+![La tapa a medio camino, corriendo por las ranuras (desplazamiento 25; ilustración aproximada)](img/e27-media.png)
+
 ## Cómo funciona
 
 Las paredes tienen una **ranura** de 1,5 mm de profundidad; la tapa mide 1,5 mm menos de cada lado… y lleva **0,3 mm de aire** a los lados y **0,2** arriba y abajo. Solo puede correr hacia

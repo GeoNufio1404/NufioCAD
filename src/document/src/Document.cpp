@@ -130,6 +130,15 @@ std::optional<ModelState::FaceHit> ModelState::findFace(const geometry::ElementR
     if (ref.empty()) {
         return std::nullopt;
     }
+    if (!ref.body.empty()) {   // el cuerpo donde se eligió, antes que cualquier otro con una cara del mismo nombre
+        for (std::size_t i = 0; i < bodies.size(); ++i) {
+            if (bodies[i].key == ref.body) {
+                if (const auto face = bodies[i].shape.findFace(ref)) {
+                    return FaceHit{i, *face};
+                }
+            }
+        }
+    }
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         if (const auto face = bodies[i].shape.findFace(ref)) {
             return FaceHit{i, *face};
@@ -142,6 +151,15 @@ std::optional<ModelState::EdgeHit> ModelState::findEdge(const geometry::ElementR
 {
     if (ref.empty()) {
         return std::nullopt;
+    }
+    if (!ref.body.empty()) {
+        for (std::size_t i = 0; i < bodies.size(); ++i) {
+            if (bodies[i].key == ref.body) {
+                if (const auto edge = bodies[i].shape.findEdge(ref)) {
+                    return EdgeHit{i, *edge};
+                }
+            }
+        }
     }
     for (std::size_t i = 0; i < bodies.size(); ++i) {
         if (const auto edge = bodies[i].shape.findEdge(ref)) {

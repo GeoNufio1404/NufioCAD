@@ -5,15 +5,19 @@
 #include <nuf/document/Features.hpp>
 #include <nuf/document/Generators.hpp>
 #include <nuf/document/Interference.hpp>
+#include <nuf/sketch/Solver.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <cstdio>
 #include <numbers>
 #include <optional>
+#include <utility>
+#include <vector>
 
 using namespace nuf;
 using namespace nuf::document;
@@ -854,8 +858,8 @@ TEST_CASE("Tutorial 22: la tapa de la caja con bisagra gira sobre un eje de cons
         const geometry::Box b = bodyNamed(doc, "Tapa").shape.bounds();
         const auto pairs = findInterferences(doc.result(), 0.5);
         std::printf("T22 tapa girada %+.0f°: %s | %zu parejas%s\n", deg, boxText(b).c_str(), pairs.size(), interferenceText(pairs).c_str());
-        if (deg == 100.0) {
-            CHECK(pairs.empty());   // abierta del todo: nada se pisa
+        if (deg > 0.0) {
+            CHECK(pairs.empty());   // al abrir, el labio no roza la pared de atrás en ningún ángulo (antes rozaba entre 5° y 40°)
         }
         if (deg == -20.0) {
             CHECK_FALSE(pairs.empty());   // hacia el otro lado se hunde en la caja
@@ -914,36 +918,204 @@ TEST_CASE("Tutorial 23: un cajón pegado a la cremallera sale al girar el pomo",
 }
 
 // --- Ejercicio 24: el corazón del push-push -----------------------------------------------------------------------------
+// Las mismas coordenadas (u = lado = Y del dibujo, v = recorrido = X del dibujo) que `docs/tutorial/_generador/pushpush.py`.
 
-TEST_CASE("Tutorial 24: la ranura del corazón deja pasar al pasador por sus cinco posiciones", "[tutorial][t24]")
+namespace {
+
+using UV = std::pair<double, double>;   // (u, v)
+
+const std::vector<UV> kPushContorno = {{-5.75, -1.0}, {-4.06, -1.0}, {5.75, 4.1}, {5.75, 13.4}, {4.1, 13.4},
+                                        {-0.6, 11.43}, {-0.6, 13.4}, {-1.88, 13.4}, {-5.75, 11.08}};
+const std::vector<UV> kPushCorazon = {{0, 3.6}, {3.0, 6.0}, {2.9, 7.6}, {2.0, 8.6}, {0, 7.0}, {-2.0, 8.6}, {-2.9, 7.6}, {-3.0, 6.0}};
+constexpr double kPushTope = 12.4;    // recorrido total del émbolo (centro del pasador)
+constexpr double kPushSuelto = -5.0;  // «soltar»: el muelle empuja hasta que el pasador topa con el suelo de la ranura
+
+bool pushInside(UV p, const std::vector<UV>& poly)
+{
+    bool c = false;
+    for (std::size_t i = 0; i < poly.size(); ++i) {
+        const UV a = poly[i], b = poly[(i + 1) % poly.size()];
+        if ((a.second > p.second) != (b.second > p.second) &&
+            p.first < (b.first - a.first) * (p.second - a.second) / (b.second - a.second) + a.first) {
+            c = !c;
+        }
+    }
+    return c;
+}
+
+double pushDist(UV p, const std::vector<UV>& poly)
+{
+    double best = 1e9;
+    for (std::size_t i = 0; i < poly.size(); ++i) {
+        const UV a = poly[i], b = poly[(i + 1) % poly.size()];
+        const double dx = b.first - a.first, dy = b.second - a.second;
+        const double t = std::clamp(((p.first - a.first) * dx + (p.second - a.second) * dy) / (dx * dx + dy * dy), 0.0, 1.0);
+        best = std::min(best, std::hypot(p.first - a.first - t * dx, p.second - a.second - t * dy));
+    }
+    return best;
+}
+
+// Con una varilla que pivota (largo «arm»), la punta se queda atrás un arco al desviarse de lado; 0 = movimiento recto.
+bool pushFree(double u, double v, double r, double arm)
+{
+    if (arm > 0.0) {
+        v += std::sqrt(arm * arm - u * u) - arm;
+    }
+    return pushInside({u, v}, kPushContorno) && pushDist({u, v}, kPushContorno) >= r - 1e-9 && !pushInside({u, v}, kPushCorazon) &&
+           pushDist({u, v}, kPushCorazon) >= r - 1e-9;
+}
+
+// El émbolo manda v; el pasador solo se mueve de lado: si su sitio choca, resbala al u libre más cercano (hasta 0,15); si no hay,
+// el émbolo se atasca. Devuelve donde se detiene.
+UV pushMove(UV pos, double target, double r, double arm)
+{
+    auto [u, v] = pos;
+    const double sg = target > v ? 1.0 : -1.0;
+    while (sg > 0 ? v < target - 1e-9 : v > target + 1e-9) {
+        const double nv = sg > 0 ? std::min(target, v + 0.02) : std::max(target, v - 0.02);
+        if (pushFree(u, nv, r, arm)) {
+            v = nv;
+            continue;
+        }
+        bool moved = false;
+        for (int i = 1; i <= 15 && !moved; ++i) {
+            for (const double s : {-1.0, 1.0}) {
+                if (pushFree(u + s * i * 0.01, nv, r, arm)) {
+                    u += s * i * 0.01;
+                    v = nv;
+                    moved = true;
+                    break;
+                }
+            }
+        }
+        if (!moved) {
+            break;
+        }
+    }
+    return {u, v};
+}
+
+// Tres vueltas completas; la última debe repetir a la anterior y pasar por los estados ② a ⑤ del ejercicio.
+bool pushCycleWorks(double r, double arm)
+{
+    UV pos = pushMove({-4.3, 1.0}, kPushSuelto, r, arm);   // el pasador se asienta en el reposo
+    UV last[4]{}, before[4]{};
+    for (int turn = 0; turn < 3; ++turn) {
+        for (int k = 0; k < 4; ++k) {
+            before[k] = last[k];
+            pos = pushMove(pos, k % 2 == 0 ? kPushTope : kPushSuelto, r, arm);
+            last[k] = pos;
+        }
+    }
+    bool same = true;
+    for (int k = 0; k < 4; ++k) {
+        same = same && std::abs(last[k].first - before[k].first) < 1e-6 && std::abs(last[k].second - before[k].second) < 1e-6;
+    }
+    return same && std::abs(last[0].second - kPushTope) < 1e-6 &&           // ② a tope
+           std::abs(last[1].first) < 0.1 && last[1].second > 7.0 && last[1].second < 9.5 &&   // ③ bloqueado en la hendidura
+           last[2].first > 3.0 &&                                           // ④ a tope, ya en el carril de la derecha
+           last[3].first < -3.0;                                            // ⑤ vuelve al reposo por la izquierda
+}
+
+}   // namespace
+
+TEST_CASE("Tutorial 24: el pasador recorre el corazón (pulsar, bloquear, pulsar, soltar) y el ciclo se repite", "[tutorial][t24]")
+{
+    // Pasador Ø1,7 a Ø2,0, con la varilla recta o pivotando (60, 34 o 28 mm): el mismo ciclo, sin atascarse.
+    for (const double arm : {0.0, 60.0, 34.0, 28.0}) {
+        for (const double r : {0.85, 0.875, 0.9, 1.0}) {
+            INFO("varilla " << arm << " mm, radio " << r);
+            CHECK(pushCycleWorks(r, arm));
+        }
+    }
+    // Demasiado fino (Ø1,6) o demasiado grueso (Ø2,6): no sigue el camino. Lo dice el ejercicio.
+    CHECK_FALSE(pushCycleWorks(0.8, 0.0));
+    CHECK_FALSE(pushCycleWorks(1.3, 0.0));
+}
+
+TEST_CASE("Tutorial 24: el émbolo se construye con los pasos y el pasador cabe en cada posición del camino", "[tutorial][t24]")
 {
     Document doc;
     // El émbolo, con la ranura en la cara de abajo (Z = 0): el boceto sale hacia +Z desde el plano XY, así que el corte entra 1,6.
+    // Dibujo (X, Y) = (v, u).
     box(doc, -8, -12, 0, 26, 24, 6);
-    extrudePolygon(doc, {{-1.2, -8.8}, {-1.2, 2.0}, {3.0, 8.8}, {12.4, 8.8}, {12.4, -8.8}}, OriginPlane::XY, 1.6, Operation::Cut);
+    std::vector<sketch::Vec2> outline, heart;
+    for (const auto& [u, v] : kPushContorno) {
+        outline.push_back({v, u});
+    }
+    for (const auto& [u, v] : kPushCorazon) {
+        heart.push_back({v, u});
+    }
+    extrudePolygon(doc, outline, OriginPlane::XY, 1.6, Operation::Cut);
     // La isla vuelve a su sitio (Unir): la ranura es el contorno menos la isla.
-    extrudePolygon(doc,
-                   {{7.2, 0}, {8.6, 1.2}, {9.2, 3.2}, {8.0, 5.0}, {6.0, 5.4}, {4.4, 4.4}, {2.8, 0}, {4.4, -4.4}, {6.0, -5.4}, {8.0, -5.0},
-                    {9.2, -3.2}, {8.6, -1.2}},
-                   OriginPlane::XY, 1.6, Operation::Join);
-    box(doc, 7.2, -1.2, 0, 2.4, 2.4, 2.2, Operation::Cut);   // el nicho, 0,6 más hondo
+    extrudePolygon(doc, heart, OriginPlane::XY, 1.6, Operation::Join);
     requireHealthy(doc);
     const double volume = bodyNamed(doc, "Caja 1").shape.volume();
     std::printf("T24 volumen del émbolo %.2f\n", volume);
-    // El pasador (Ø1,8) entra 1,4 mm por la cara de la ranura. Se prueba en cada estado: v = X del pasador, u = Y.
+    // El pasador (Ø1,75) entra 1,4 mm por la cara de la ranura. v = X del pasador, u = Y.
     struct State { const char* name; double v, u; bool free; };
     const State states[] = {
-        {"① suelto", 0, -7.6, true},     {"② a tope", 11.5, -7.6, true}, {"③ en el nicho", 8.2, 0, true},
-        {"④ a tope, al otro lado", 11.5, 1.2, true}, {"⑤ bajando", 4, 7.6, true},
-        {"control: dentro de la isla", 5.0, 0, false}, {"control: fuera del contorno", -3, 0, false},
+        {"① suelto", -0.1, -4.3, true},          {"② a tope", 12.4, -1.8, true},       {"③ bloqueado en la hendidura", 8.15, 0, true},
+        {"④ a tope, a la derecha", 12.4, 4.05, true}, {"⑤ bajando bajo la punta", 2.4, 0.5, true},
+        {"subiendo por la izquierda", 6.0, -4.3, true}, {"bajando por la derecha", 8.0, 4.05, true},
+        {"control: dentro de la isla", 5.0, 0, false},  {"control: fuera del contorno", -3, 0, false},
+        {"control: el techo inclinado cierra el paso recto", 12.4, 0, false},
     };
     for (const State& s : states) {
-        const FeatureId id = cyl(doc, s.v, s.u, -2, 1.8, 3.4, Operation::NewBody);
+        const FeatureId id = cyl(doc, s.v, s.u, -2, 1.75, 3.4, Operation::NewBody);
         requireHealthy(doc);
         const auto hits = findInterferences(doc.result(), 0.001);
         std::printf("T24 %-28s -> %s\n", s.name, hits.empty() ? "libre" : "choca");
+        INFO(s.name);
         CHECK(hits.empty() == s.free);
         doc.removeFeature(id);
+    }
+}
+
+// --- Ejercicio 25: la caja push-push ---------------------------------------------------------------------------------------
+// La carcasa (con el canal de la varilla, la ranura del pasador y el agujero del pivote), el cajón con el corazón grabado en su cara de
+// abajo y el pasador, en cada estado. Para no usar un plano de construcción, el cajón se apoya en Z = 0 y el suelo de la carcasa llega a
+// Z = −0,3 (en el ejercicio es al revés: suelo en 0 y cajón a 0,3; la geometría relativa es la misma).
+
+TEST_CASE("Tutorial 25: la caja push-push, con el pasador en cada estado, no choca con nada", "[tutorial][t25]")
+{
+    constexpr double kTipX = 8.0;   // X de la punta del pasador (fijo)
+    struct State { const char* name; double d, u; bool free; };
+    // d = lo que se ha metido el cajón desde el reposo (v + 0,1); u = Y de la punta del pasador.
+    const State states[] = {
+        {"① suelto", 0.0, -4.3, true},         {"② a tope", 12.5, -1.8, true},      {"③ bloqueado", 8.25, 0.0, true},
+        {"④ a tope, a la derecha", 12.5, 4.05, true}, {"⑤ bajando bajo la punta", 2.5, 0.5, true},
+        {"control: a tope con la punta en la hendidura", 12.5, 0.0, false},
+        {"control: cajón en reposo con la punta a la derecha", 0.0, 4.05, false},
+    };
+    for (const State& s : states) {
+        Document doc;
+        // Carcasa: 70 × 50 × 26, abierta por +X; suelo de 3 (Z de −3,3 a −0,3), paredes de 3.
+        box(doc, -35, -25, -3.3, 70, 50, 26);
+        box(doc, -32, -22, -0.3, 67, 44, 20, Operation::Cut);
+        // (El canal en abanico de la cara de abajo, por donde pasa la varilla, no toca al pasador: la ranura lo atraviesa de arriba abajo.)
+        // Ranura del pasador y agujero del pivote.
+        box(doc, kTipX - 1.4, -5.4, -3.3, 2.8, 10.6, 3.0, Operation::Cut);
+        cyl(doc, -29, 0, -3.3, 1.9, 3.0, Operation::Cut);
+        // Cajón: 60 × 43,2 × 19,4, hueco por arriba (pared y suelo de 3), con el corazón grabado en la cara de abajo (Z = 0).
+        box(doc, -19.5 - s.d, -21.6, 0, 60, 43.2, 19.4);
+        box(doc, -16.5 - s.d, -18.6, 3, 54, 37.2, 20, Operation::Cut);
+        std::vector<sketch::Vec2> outline, heart;
+        for (const auto& [u, v] : kPushContorno) {
+            outline.push_back({v + kTipX + 0.1 - s.d, u});
+        }
+        for (const auto& [u, v] : kPushCorazon) {
+            heart.push_back({v + kTipX + 0.1 - s.d, u});
+        }
+        extrudePolygon(doc, outline, OriginPlane::XY, 1.6, Operation::Cut);
+        extrudePolygon(doc, heart, OriginPlane::XY, 1.6, Operation::Join);
+        // El pasador (Ø1,75): de Z −2,3 (dentro del canal) a 1,4 (entra 1,4 en la ranura).
+        cyl(doc, kTipX, s.u, -2.3, 1.75, 3.7, Operation::NewBody);
+        requireHealthy(doc);
+        const auto hits = findInterferences(doc.result(), 0.001);
+        std::printf("T25 %-50s -> %s\n", s.name, hits.empty() ? "libre" : "choca");
+        INFO(s.name);
+        CHECK(hits.empty() == s.free);
     }
 }
 
@@ -1065,6 +1237,47 @@ TEST_CASE("Tutorial 30: cuatro barras manivela-balancín con pasadores sueltos",
 {
     const int poses = runFourBar(15, 40, 30, 40, {0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330}, "T30");
     CHECK(poses == 12);
+}
+
+TEST_CASE("Tutorial 30: el solver del sketch calcula las cuatro barras (la calculadora del reto)", "[tutorial][t30][solver]")
+{
+    // Cuatro líneas con cotas a = 15, b = 40, c = 30, d = 40 y una cota de ángulo para la manivela; se cambia ese ángulo y se lee dónde
+    // queda el pasador B. Debe coincidir con la cuenta de la tabla (closeFourBar).
+    using namespace nuf::sketch;
+    Sketch s;
+    const EntityId ground = s.addLine({0, 0}, {40, 0});
+    const EntityId crank = s.addLine({0, 0}, {15, 0});
+    const EntityId coupler = s.addLine({15, 0}, {40.5, 27});
+    const EntityId rocker = s.addLine({40, 0}, {40.5, 27});
+    s.addConstraint(Constraint::coincident(Ref::start(ground), Ref::of(Sketch::kOrigin)));
+    s.addConstraint(Constraint::horizontal(ground));
+    s.addConstraint(Constraint::length(ground, 40));
+    s.addConstraint(Constraint::coincident(Ref::start(crank), Ref::start(ground)));
+    s.addConstraint(Constraint::coincident(Ref::end(crank), Ref::start(coupler)));
+    s.addConstraint(Constraint::coincident(Ref::end(coupler), Ref::end(rocker)));
+    s.addConstraint(Constraint::coincident(Ref::start(rocker), Ref::end(ground)));
+    s.addConstraint(Constraint::length(crank, 15));
+    s.addConstraint(Constraint::length(coupler, 40));
+    s.addConstraint(Constraint::length(rocker, 30));
+    const ConstraintId theta = s.addConstraint(Constraint::angle(ground, crank, 0.0));
+    auto solver = makePlaneGcsSolver();
+    int checked = 0;
+    for (const double deg : {0.0, 5.0, 10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0, 120.0, 150.0, 180.0}) {
+        s.constraint(theta)->value = deg * kDeg;
+        const auto result = solver->solve(s);
+        REQUIRE(result.status == SolveStatus::Solved);
+        const auto a = s.point(Ref::end(crank));
+        const auto b = s.point(Ref::end(rocker));
+        REQUIRE(a.has_value());
+        REQUIRE(b.has_value());
+        sketch::Vec2 expected{};
+        REQUIRE(closeFourBar(15, 40, 30, 40, deg, {b->x, b->y}, expected));
+        std::printf("T30 solver θ=%.0f°: A (%.3f, %.3f), B (%.3f, %.3f), cuenta (%.3f, %.3f)\n", deg, a->x, a->y, b->x, b->y, expected.x, expected.y);
+        CHECK_THAT(std::hypot(a->x, a->y), WithinAbs(15.0, 1e-4));
+        CHECK_THAT(std::hypot(b->x - expected.x, b->y - expected.y), WithinAbs(0.0, 1e-3));
+        ++checked;
+    }
+    CHECK(checked == 12);
 }
 
 TEST_CASE("Tutorial 31: la pinza de acción rápida llega al punto muerto", "[tutorial][t31]")
@@ -1194,6 +1407,39 @@ TEST_CASE("Tutorial 28: una pieza con bisagra flexible sigue siendo una sola", "
     doc.removeFeature(above);
 }
 
+TEST_CASE("Tutorial 28: la placa gira sobre la banda hasta unos 62° antes de tocar la otra", "[tutorial][t28][doblado]")
+{
+    // La banda queda en z −0,5..0 (su cara de arriba en z = 0, sobre el eje Y del origen) y las placas llegan a z = 2,5 con 3 mm de surco:
+    // las dos caras interiores se tocan cuando 2·atan(1,5 / 2,5) = 61,9°. Aquí se miden las placas solas (la banda no estorba al girar).
+    const auto run = [](double deg, double sign) {
+        Document doc;
+        box(doc, -30, 0, -0.5, 28.5, 40, 3);                 // placa A (x −30..−1,5)
+        const FeatureId plateB = box(doc, 1.5, 0, -0.5, 28.5, 40, 3, Operation::NewBody);
+        (void)plateB;
+        requireHealthy(doc);
+        const Body b = bodyWith(doc, [](const geometry::Box& bx) { return bx.min.x > 0; });
+        auto move = std::make_unique<MoveFeature>();
+        move->body = b.key;
+        move->axis = 1;
+        move->aroundOrigin = true;
+        move->angle = sign * deg * kDeg;
+        doc.addFeature(std::move(move));
+        requireHealthy(doc);
+        return findInterferences(doc.result(), 0.001).size();
+    };
+    int closing = 0;
+    for (const double sign : {1.0, -1.0}) {
+        const std::size_t at55 = run(55, sign);
+        const std::size_t at68 = run(68, sign);
+        std::printf("T28 doblado signo %+.0f: a 55° %zu choques, a 68° %zu choques\n", sign, at55, at68);
+        CHECK(at55 == 0);
+        if (at68 > 0) {
+            ++closing;
+        }
+    }
+    CHECK(closing == 1);   // en un sentido las placas se cierran sobre el surco (y se tocan a 62°); en el otro se abren
+}
+
 // --- Ejercicio 29: bisagra con pasador cónico --------------------------------------------------------------------------
 
 namespace {
@@ -1229,20 +1475,20 @@ TEST_CASE("Tutorial 29: bisagra con pasador cónico que gira sin tocar", "[tutor
 {
     Document doc;
     box(doc, -25, -10, 0, 30, 20, 4);                       // hoja A, z 0..4
+    box(doc, -5, -10, 4.4, 30, 20, 4);                      // hoja B, z 4,4..8,4 (0,4 de aire sobre A)
     // Pasador cónico: radio 2,5 en z = 3 y 3,3 en z = 8,8 (más ancho arriba: la hoja B queda cautiva).
     const auto pinR = [](double z) { return 2.5 + (3.3 - 2.5) * (z - 3.0) / 5.8; };
-    revolveZ(doc, {{0, 3}, {pinR(3), 3}, {pinR(8.8), 8.8}, {0, 8.8}}, Operation::Join);
-    requireHealthy(doc);
-    const geometry::Box pinBox = doc.result().bodies.at(0).shape.bounds();
-    std::printf("T29 hoja A + pasador: %s\n", boxText(pinBox).c_str());
-    CHECK_THAT(pinBox.max.z, WithinAbs(8.8, 1e-6));     // el eje Z del revolve es el Z del mundo
-    box(doc, -5, -10, 4.4, 30, 20, 4);                      // hoja B, z 4,4..8,4 (0,4 de aire sobre A)
-    // Agujero cónico de B = cono del pasador + 0,4 de holgura en el radio.
+    // Agujero cónico de B = cono del pasador + 0,4 de holgura en el radio. Va ANTES que el pasador: un Cortar afecta a todos los
+    // cuerpos que toca, y el cono con holgura rodea al pasador y se lo comería.
     revolveZ(doc, {{0, 4.3}, {pinR(4.3) + 0.4, 4.3}, {pinR(8.5) + 0.4, 8.5}, {0, 8.5}}, Operation::Cut);
+    requireHealthy(doc);
+    revolveZ(doc, {{0, 3}, {pinR(3), 3}, {pinR(8.8), 8.8}, {0, 8.8}}, Operation::Join);   // se une a A: a B no la toca (0,4 de aire)
     requireHealthy(doc);
     for (const Body& x : doc.result().bodies) {
         std::printf("T29 cuerpo %s: %s\n", x.name.c_str(), boxText(x.shape.bounds()).c_str());
     }
+    const geometry::Box pinBox = bodyWith(doc, [](const geometry::Box& b) { return b.min.x < -20; }).shape.bounds();
+    CHECK_THAT(pinBox.max.z, WithinAbs(8.8, 1e-6));     // el eje Z del revolve es el Z del mundo
     REQUIRE(doc.result().bodies.size() == 2);
     const Body a = bodyWith(doc, [](const geometry::Box& b) { return b.min.x < -20; });
     const Body bBody = bodyWith(doc, [](const geometry::Box& b) { return b.max.x > 20; });
@@ -1253,10 +1499,11 @@ TEST_CASE("Tutorial 29: bisagra con pasador cónico que gira sin tocar", "[tutor
     for (const Body& x : doc.result().bodies) {
         std::printf("T29 tras la articulación %s: %s\n", x.name.c_str(), boxText(x.shape.bounds()).c_str());
     }
-    // El marco de una cara cónica no está a media altura: la hoja B salta. Se compensa con el desfase (lo que se vio saltar).
+    // El marco de una cara cónica está a media altura de la cara (antes quedaba hacia la base grande y la hoja B saltaba): al unir,
+    // B no se mueve en Z y no hace falta ningún desfase.
     const double jump = 4.4 - bodyNamed(doc, "Caja 2").shape.bounds().min.z;
     std::printf("T29 salto de B: %.4f\n", jump);
-    setJoint(doc, hinge, [&](JointFeature& j) { j.offset = jump; });
+    CHECK_THAT(jump, WithinAbs(0.0, 1e-3));
     for (const double deg : {0.0, 45.0, 90.0, 135.0, 180.0, 270.0}) {
         setJoint(doc, hinge, [&](JointFeature& j) { j.angle = deg * kDeg; });
         const geometry::Box moved = bodyNamed(doc, "Caja 2").shape.bounds();
@@ -1308,6 +1555,24 @@ TEST_CASE("Tutorial 33: muelle de zigzag y muelle helicoidal con la herramienta 
     CHECK(spring.shape.solidCount() == 1);
     CHECK(spring.shape.isValid());
     CHECK(spring.shape.volume() < rodVolume * 0.5);
+    // Rigidez: la sección del filete se mide con una loncha fina por el eje (volumen / grosor de la loncha) y se pasa a un muelle de hilo
+    // redondo equivalente (mismo área): k = G·d⁴ / (8·D³·n), con G ≈ 780 MPa (PETG: E ≈ 2100, ν ≈ 0,35), D = diámetro medio, n = vueltas.
+    const FeatureId slab = box(doc, 0, -0.05, -1, 8, 0.1, 32, Operation::Intersect);
+    requireHealthy(doc);
+    double slabVolume = 0.0;
+    for (const Body& x : doc.result().bodies) {
+        slabVolume += x.shape.volume();
+    }
+    doc.removeFeature(slab);
+    const double area = slabVolume / 0.1;                        // mm² de sección del hilo a un lado del eje, por todas las vueltas
+    const double turns = 30.0 / 5.0;
+    const double perTurn = area / turns;                          // la loncha corta el hilo una vez por vuelta
+    const double dEq = std::sqrt(4.0 * perTurn / kPi);
+    const double meanD = 10.0;
+    const double k = 780.0 * std::pow(dEq, 4) / (8.0 * std::pow(meanD, 3) * turns);
+    std::printf("T33 sección del hilo: loncha %.3f mm³ → %.2f mm² en total, %.2f mm² por corte; d equivalente %.2f mm; k ≈ %.2f N/mm\n",
+                slabVolume, area, perTurn, dEq, k);
+    CHECK(area > 0.0);
 }
 
 // --- Ejercicio 34: rueda de Ginebra ------------------------------------------------------------------------------------

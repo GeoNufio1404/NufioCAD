@@ -55,12 +55,11 @@ es una recta a lo largo de **X**, en **Y = 32,5** y **Z = 36,5** (lo muestra el 
    | Ángulo de la tapa | ¿Se pisan? |
    |---|---|
    | `0°` (cerrada) | no |
-   | `+10°`, `+20°`, `+30°` | **sí, un poco** (27–54 mm³): el **labio** de la tapa roza la pared de atrás de la caja porque el eje de giro queda fuera de la pared |
-   | `+45°`, `+60°`, `+100°`, `+120°` | no: ya abre libre |
+   | `+10°`, `+20°`, `+30°`, `+45°`, `+60°`, `+100°`, `+120°` | **no**: abre libre desde el primer grado |
    | `−20°` | sí, mucho (≈ 530 mm³): la tapa se hunde en la caja |
 
-   Lo que significa: con esta bisagra la tapa **se abre con un pequeño roce** entre unos 5° y 40° (el plástico del labio cede; en una impresión real se nota como un
-   «clic» suave) y, abierta, queda libre. Si quieres abrirla **sin roce**, aleja el eje de la pared (parámetro de la bisagra) o redondea el labio de atrás.
+   Lo que significa: el generador recorta en el labio de la tapa, junto a la bisagra, una **holgura de 0,9 mm** más allá de la pared de atrás (en una versión anterior el labio rozaba la pared
+   de atrás entre unos 5° y 40°, 27–54 mm³, porque el eje de giro queda fuera de la pared; **ya no pasa**). Si cambias la bisagra de sitio o de tamaño, repite esta tabla.
 8. Vuelve la tapa a su sitio: quita el Mover (o ponle `0°`).
 
 ### 3. Retocar el diseño: una muesca para abrir
@@ -84,7 +83,7 @@ Para abrir con la uña, necesitas un hueco en el borde de la tapa, al **lado con
 
 - ¿Qué pasa si el pasador mide 1,75 pero el agujero **también**? Que no gira. Por eso el generador suma **0,3**.
 - Con la caja de 100 mm de ancho, ¿cuánto vale `bisagra_largo` como máximo? 94 (ancho − 6).
-- ¿A partir de qué ángulo deja de rozar la tapa? Con el generador por defecto, a los **45°** (en 10°, 20° y 30° roza); anótalo para tu caja.
+- ¿Con qué ángulos roza la tapa? Con el generador por defecto, con **ninguno** de los positivos (hay una holgura de 0,9 mm en el labio, junto a la bisagra); con el ángulo negativo, la tapa se hunde en la caja.
 
 ## Imprimirla
 

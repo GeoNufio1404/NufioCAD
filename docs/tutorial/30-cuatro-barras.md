@@ -6,6 +6,8 @@ El **cuadrilátero articulado** es el mecanismo más usado después de la rueda:
 **bancada**, fija) unidas por cuatro articulaciones. Lo interesante: **al mover una barra, las demás se colocan solas**… y en la app **no lo hacen solas** porque el mecanismo es un **lazo cerrado** (ver
 [Fundamentos](mecanismos-fundamentos.md)). Tú calculas las posiciones con **geometría** (una cuenta que te da el ejercicio) y las comprobas con **Interferencias**: si los pasadores caben en sus agujeros, el lazo cierra.
 
+![Las cuatro barras con la manivela a 60°: manivela (naranja), acoplador (verde), balancín (azul) y la base (ilustración aproximada)](img/e30-cuatro-barras.png)
+
 ## Cómo funciona
 
 | Barra | Qué es | Longitud |
@@ -78,6 +80,6 @@ Todas las barras se dibujan con la manivela hacia +X: A = (15, 0) y B = (41,5; 2
 ## Reto
 
 **Calculadora con el sketch.** El **solver de restricciones** de los sketches puede hacer esta cuenta por ti: dibuja las cuatro barras como líneas, ponles las cotas (a, b, c, d) y una cota de **ángulo** para la manivela, y lee el
-ángulo de las otras dos (como cota de referencia). Cambia el ángulo de la manivela y apunta los otros dos: es la tabla de arriba sin fórmula. *(Idea sin probar en este tutorial; las cifras de la tabla sí están comprobadas.)*
+ángulo de las otras dos (como cota de referencia). Cambia el ángulo de la manivela y apunta los otros dos: es la tabla de arriba sin fórmula. *(Comprobado por prueba automática: con cuatro líneas, las cotas a = 15, b = 40, c = 30, d = 40 —la bancada con una de sus puntas en el origen y horizontal— y una cota de **ángulo** entre la bancada y la manivela, el solver da la posición del pasador B de la tabla en los 12 ángulos probados, de 0° a 180°, con una diferencia menor que 0,001 mm. Cambia la cota de ángulo y vuelve a leer: la manivela se mueve y el resto sigue.)*
 
 **Anterior:** [Ejercicio 29](29-bisagra-pasador-conico.md) · **Siguiente:** [Ejercicio 31 · Pinza de acción rápida](31-pinza-de-accion-rapida.md) · [Índice](README.md)

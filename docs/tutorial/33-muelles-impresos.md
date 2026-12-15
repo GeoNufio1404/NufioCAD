@@ -5,6 +5,10 @@
 Un muelle impreso es un trozo de plástico **diseñado para doblarse y volver**. No es tan duradero ni tan fuerte como uno de acero, pero sirve para **tapas, cierres, pulsadores y trinquetes**. Aquí construyes los dos
 tipos que se pueden hacer **solo con las herramientas del CAD**: un **zigzag plano** (de compresión) y un **muelle helicoidal** hecho con un truco de la herramienta Rosca.
 
+![El muelle de zigzag (ilustración aproximada)](img/e33-zigzag.png)
+
+![El muelle helicoidal: el hilo que queda de la rosca al vaciar el núcleo (ilustración aproximada)](img/e33-helicoidal.png)
+
 ## Cómo funciona
 
 Un muelle es una pieza **larga y delgada**: lo que se dobla es la **barra** (la flexión de una viga: cuanto más larga y delgada, más blanda) y **no el material**. La **rigidez** de una barra de sección rectangular
@@ -41,8 +45,9 @@ La herramienta **Rosca** fabrica una varilla roscada. Si le **vacías el núcleo
    *Resultado (comprobado):* un **solo sólido** válido, con volumen ≈ 590 mm³ (el 32 % de la varilla de 1 846): un hilo helicoidal de ≈ 12 mm de diámetro, 30 mm de largo y 6 vueltas, con **dos extremos planos**. Las vueltas **no se
    tocan** (la cresta es más estrecha que el paso).
 
-   > **Lo que no se ha comprobado.** Que el filete tenga la **rigidez** que esperas depende de su sección (un triángulo achatado de ≈ 2,5 mm de base y 0,6 de punta) y del material: **hay que imprimir un muelle de prueba**. Una hélice de
-   > plástico trabaja con la **torsión** del hilo; con PETG o nailon es muy blanda. Para más fuerza usa un diámetro de varilla más grande y un núcleo más pequeño (menos hueco).
+   > **Cuánto aguanta (estimación medida en el modelo).** Una **loncha** fina por el eje (una **Caja** de 0,1 mm de ancho con **Intersecar**) da la sección del hilo: **≈ 3,3 mm²** por vuelta, como un hilo redondo de **≈ 2 mm** de
+   > diámetro. Con la fórmula del muelle de hilo redondo (k = G · d⁴ / (8 · D³ · n), D = 10 mm de diámetro medio, n = 6 vueltas, G ≈ 780 MPa del PETG) sale **k ≈ 0,3 N/mm**: un muelle **muy blando** (3 mm de compresión por cada newton).
+   > Es una cifra de orden de magnitud —el filete no es redondo y la impresión no es isótropa—: **imprime uno de prueba** antes de fiarte. Para más fuerza usa una varilla más ancha o un núcleo más pequeño (más material).
 7. **Medir** (**I**) el paso: 5 mm; el largo libre: 30 mm.
 8. Guarda como `33-muelles.nuf`.
 

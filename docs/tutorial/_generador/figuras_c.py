@@ -410,69 +410,87 @@ def e23():
 
 
 # ------------------------------------------------------------------ 24 · El corazón del push-push
-ISLA = [(0, 7.2), (1.2, 8.6), (3.2, 9.2), (5.0, 8.0), (5.4, 6.0), (4.4, 4.4), (0, 2.8), (-4.4, 4.4), (-5.4, 6.0),
-        (-5.0, 8.0), (-3.2, 9.2), (-1.2, 8.6)]
-EXTERIOR = [(-8.8, -1.2), (2.0, -1.2), (8.8, 3.0), (8.8, 12.4), (-8.8, 12.4)]
-CAMINO = [(-7.6, 0), (-7.6, 11.5), (-1.6, 11.5), (0, 8.2), (0, 11.5), (7.6, 11.5), (7.6, 0), (-7.6, 0)]
+import pushpush as pp   # el mismo dibujo y la misma simulación que usa la prueba [t24]
+
+ISLA = pp.CORAZON
+EXTERIOR = pp.CONTORNO
+
+
+def _camino():
+    """El camino del centro del pasador en un ciclo completo (la simulación de pushpush.py, a pasos de 0,05 mm; se dibuja cada 6.º)."""
+    u, v = pp.mover(-4.3, 1.0, pp.SUELTO, 0.875)
+    pts = [(u, v)]
+    for destino in (pp.V_TOPE, pp.SUELTO, pp.V_TOPE, pp.SUELTO):
+        n = 0
+        while abs(v - destino) > 1e-6 and n < 600:
+            nu, nv = pp.mover(u, v, v + max(-0.05, min(0.05, destino - v)), 0.875)
+            n += 1
+            if (nu, nv) == (u, v):
+                break
+            u, v = nu, nv
+            if n % 6 == 0:
+                pts.append((u, v))
+        pts.append((u, v))
+    return pts
 
 
 def e24():
-    s = Sketch(-13, -4, 13, 16, scale=26, grid=5, title="Ranura del corazón (coordenadas: lateral u, recorrido v)",
+    s = Sketch(-8, -3, 9, 15, scale=30, grid=5, title="Ranura del corazón (coordenadas: lateral u, recorrido v)",
                show_axes=False)
     s.region(EXTERIOR, fill="#f6d9b0")
     s.poly(EXTERIOR, color="#c26a00")
     s.region(ISLA, fill="#ffffff")
     s.poly(ISLA)
-    s.poly(CAMINO, closed=False, color="#c26a00", width=1.6, dash="6 4")
-    marks = [((-7.6, 0), "①"), ((-7.6, 11.5), "②"), ((0, 8.2), "③"), ((0, 11.5), "④"), ((7.6, 11.5), "④'"),
-             ((7.6, 0), "⑤")]
-    for p, t in marks:
+    s.poly(_camino(), closed=False, color="#c2185b", width=1.6, dash="6 4")
+    marks = [((-4.3, -0.1), "①", (-6.9, -0.1)), ((-1.8, 12.4), "②", (-3.4, 12.9)), ((0, 8.15), "③", (0.9, 8.15)),
+             ((4.05, 12.4), "④", (5.0, 12.9)), ((0.5, 2.4), "⑤", (1.6, 2.1))]
+    for p, t, lp in marks:
         s.point(p, color="#c2185b", r=4.5)
-    s.label((-9.6, 0), "①", 16, color="#c2185b")
-    s.label((-9.6, 12.4), "②", 16, color="#c2185b")
-    s.label((0.4, 6.0), "③", 16, color="#c2185b")
-    s.label((2.2, 13.0), "④", 16, color="#c2185b")
-    s.label((9.6, 0), "⑤", 16, color="#c2185b")
-    s.label((0, 5.2), "isla", 12, color="#1f5fa8")
-    s.dim((-11.2, 0), (-11.2, 11.5), 0, "11,5", side=1)
-    s.dim((11.5, 8.2), (11.5, 11.5), 0, "3,3", side=1)
+        s.label(lp, t, 16, color="#c2185b")
+    s.label((0, 5.0), "isla", 12, color="#1f5fa8")
+    s.dim((-7.0, -0.1), (-7.0, 12.4), 0, "12,5", side=1)
+    s.dim((7.0, 8.15), (7.0, 12.4), 0, "4,25", side=1)
     s.svg(out("e24-corazon.svg"))
     # bloque 3D: ranura cortada en una placa; X = recorrido (v), Y = lateral (u)
     ran = cut2d(poly2d([(v, u) for (u, v) in EXTERIOR]), poly2d([(v, u) for (u, v) in ISLA]))
-    bloque = cut(extrude(rect2d(5, 0, 26, 24), 0, 6), extrude(ran, 4, 6.5))
-    pin = cylinder(0, -7.6, 3.0, 9, 0.9)
+    bloque = cut(extrude(rect2d(5, 0, 26, 24), 0, 6), extrude(ran, 4.4, 6.5))
+    pin = cylinder(-0.1, -4.3, 4.6, 9, 0.875)
     render(out("e24-bloque.png"), [(bloque, "azul"), (pin, "naranja")], bounds=((-8, -12, 0), (18, 12, 9)), zoom=1.1,
            view=(0.3, -0.8, 1.7))
 
 
 # ------------------------------------------------------------------ 25 · Caja push-push
-def _push(d):
-    """d = lo que se ha empujado el cajón desde el reposo (0 = fuera, 8,2 = enganchado, 11,5 = a tope)."""
+TIP_X = 8.0   # X de la punta del pasador (v = X − 8,1)
+
+
+def _push(d, u):
+    """d = lo que se ha empujado el cajón desde el reposo (0 = fuera, 8,25 = enganchado, 12,5 = a tope); u = Y de la punta."""
     carcasa = cut(box(0, 0, 10, 70, 50, 26), box(4, 0, 10, 72, 44, 20))
-    cx = 9.5 - d
+    carcasa = cut(carcasa, box(TIP_X, 0.1, -1.5, 2.8, 10.6, 3.0))      # la ranura del pasador, a través del suelo
+    cx = 10.5 - d
     cajon = cut(box(cx, 0, 10.0, 60, 43.2, 19.4), box(cx, 0, 13, 55.2, 38.4, 19.4))
-    ran = cut2d(poly2d([(-15 + v - d, u) for (u, v) in EXTERIOR]), poly2d([(-15 + v - d, u) for (u, v) in ISLA]))
-    cajon = cut(cajon, extrude(ran, -1, 1.5))
-    pin = cylinder(-15, -7.6, 0, 1.2, 0.9)
+    ran = cut2d(poly2d([(TIP_X + 0.1 + v - d, u2) for (u2, v) in EXTERIOR]), poly2d([(TIP_X + 0.1 + v - d, u2) for (u2, v) in ISLA]))
+    cajon = cut(cajon, extrude(ran, 0.2, 1.9))
+    pin = cylinder(TIP_X, u, -2, 1.7, 0.875)
     return carcasa, cajon, pin
 
 
 def e25():
     bb = ((-37, -27, 0), (65, 27, 26))
-    for nombre, d, sec in (("e25-abierta", 0.0, None), ("e25-cerrada", 8.2, None),
-                           ("e25-planta-abierta", 0.0, (2, 12, -1)), ("e25-planta-cerrada", 8.2, (2, 12, -1))):
-        carcasa, cajon, pin = _push(d)
+    for nombre, d, u, sec in (("e25-abierta", 0.0, -4.3, None), ("e25-cerrada", 8.25, 0.0, None),
+                              ("e25-planta-abierta", 0.0, -4.3, (2, 12, -1)), ("e25-planta-cerrada", 8.25, 0.0, (2, 12, -1))):
+        carcasa, cajon, pin = _push(d, u)
         kw = {"section": sec} if sec else {}
         vista = (0.2, -0.7, 1.7) if sec else (0.9, -1.1, 0.8)
         render(out(nombre + ".png"), [(carcasa, "gris"), (cajon, "azul"), (pin, "naranja")], bounds=bb, zoom=1.1,
                view=vista, **kw)
     # los cinco estados, esquema (vista desde arriba)
     s = Sketch(-2, -8, 158, 26, scale=5.2, grid=10, title="Los estados del cajón (vista desde arriba)", show_axes=False)
-    est = [(0.0, "① suelto"), (11.5, "② a tope"), (8.2, "③ cerrado"), (11.5, "④ a tope"), (0.0, "⑤ suelto")]
+    est = [(0.0, "① suelto"), (12.5, "② a tope"), (8.25, "③ cerrado"), (12.5, "④ a tope"), (0.0, "⑤ suelto")]
     for i, (d, t) in enumerate(est):
         ox = i * 31
         s.poly([(ox, 0), (ox + 28, 0), (ox + 28, 20), (ox, 20)], color="#8a8f98", width=2)
-        sh = 10 - d * 0.9
+        sh = 10 - d * 0.8
         s.region([(ox + 3 + sh, 2), (ox + 28 + sh - 2, 2), (ox + 28 + sh - 2, 18), (ox + 3 + sh, 18)], fill="#cfe0f5")
         s.label((ox + 14, -4.5), t, 12)
     s.svg(out("e25-estados.svg"))

@@ -323,6 +323,7 @@ void Viewport::Impl::pickedSketchPlane()
             if (const ShownBody* body = bodyOf(object)) {
                 if (const auto index = geometry::faceIndexOf(body->shape, face)) {
                     attachment.face = body->shape.faceRef(*index);
+                    attachment.face.body = body->key;
                 }
             }
         }

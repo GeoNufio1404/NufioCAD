@@ -56,7 +56,7 @@ centro, holguras, receta); es corto y todo lo demás se apoya en él. Del 15 en 
 | [26](26-gancho-a-presion.md) | Gancho a presión (snap-fit) | La viga en voladizo y su deformación | Perfil con coordenadas, Interferencias a media inserción | 35 min |
 | [27](27-caja-con-tapa-deslizante.md) | Caja con tapa deslizante | Guía por ranuras | Caja (Cortar), Unión deslizante con desfase | 45 min |
 | [28](28-bisagra-flexible.md) | Bisagra flexible (living hinge) | Una banda fina que se dobla | Corte con grosor controlado | 25 min |
-| [29](29-bisagra-pasador-conico.md) | Bisagra «impresa en su sitio» con pasador cónico | Unión sobre caras cónicas | Revolución (Unir/Cortar), desfase de la unión | 50 min |
+| [29](29-bisagra-pasador-conico.md) | Bisagra «impresa en su sitio» con pasador cónico | Unión sobre caras cónicas | Revolución (Unir/Cortar), orden de las operaciones | 50 min |
 | [30](30-cuatro-barras.md) | Mecanismo de cuatro barras | Lazo cerrado calculado | Tabla de poses, Interferencias como prueba de cierre | 80 min |
 | [31](31-pinza-de-accion-rapida.md) | Pinza de acción rápida | El punto muerto | Cuatro barras y su límite | 70 min |
 | [32](32-engranajes-conicos.md) | Engranajes cónicos | Cambiar la dirección del giro | Generador, ejes en XY y en YZ, enlace 1 : −0,5 | 55 min |
@@ -71,9 +71,9 @@ confirma las medidas, las caras que se eligen en cada unión y los signos. **No*
 
 | Estado | Ejercicios |
 |---|---|
-| ✅ Comprobado por prueba automática | 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 26, 27, 28, 29, 30, 31, 32, 33, 34 |
+| ✅ Comprobado por prueba automática | 13, 14, 15, 16, 17, 18, 19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34 |
 | ✅ Comprobado por la prueba del generador (`test_assembly.cpp`) | 21 (tren planetario) |
-| ⚠️ **Experimental** (geometría comprobada, **comportamiento no**) | 24 y 25 (push-push): una simulación plana dice que el pasador no se desvía con ese dibujo; hay que imprimir y ajustar |
+| ⚠️ Con una salvedad | 24 y 25 (push-push): el recorrido del pasador está simulado (`_generador/pushpush.py`, `nuf_tests "[t24]"`, `"[t25]"`) pero **sin rozamiento**; hay que imprimir el cajón y afinar |
 
 Orden: 13–14 las uniones; 15–16 los engranajes; 17–19 los mecanismos clásicos de movimiento; 20–21 la reducción; 22–25 los proyectos
 completos; 26–29 los ajustes y bisagras para imprimir; 30–31 los mecanismos de barras; 32–34 engranajes cónicos, muelles y la rueda de Ginebra. Los ejercicios 17 a 19 y 24 a 25 incluyen **cuentas a mano** (tablas de ángulos y posiciones): la app mueve cada unión, pero

@@ -6,6 +6,8 @@ El **ajuste a presión** (*snap-fit*) es el «clic» de las tapas de los mandos 
 Al empujar, la viga **se dobla**, el gancho pasa por una ventana y la viga **vuelve a su sitio**: el gancho queda detrás y la pieza no sale. Es un mecanismo **sin ninguna pieza más**: el
 muelle es el propio plástico. Aquí lo dibujas, mides **cuánto tiene que doblarse** y compruebas que **se traba**.
 
+![El perfil de la viga con su gancho (verde) y la placa con la ventana (azul), vista desde arriba (ilustración aproximada)](img/e26-gancho.png)
+
 ## Cómo funciona
 
 El gancho tiene dos caras: una **rampa de entrada** (inclinada: deja pasar) y una **cara de retención** (recta, perpendicular a la viga: no deja volver).

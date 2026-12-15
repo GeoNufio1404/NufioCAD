@@ -177,7 +177,14 @@ sk::Plane plane(const Json& j)
     return p;
 }
 
-Json toJson(const geo::ElementRef& r) { return {{"name", r.name}, {"occurrence", r.occurrence}}; }
+Json toJson(const geo::ElementRef& r)
+{
+    Json j = {{"name", r.name}, {"occurrence", r.occurrence}};
+    if (!r.body.empty()) {
+        j["body"] = r.body;
+    }
+    return j;
+}
 Json toJson(const std::vector<geo::ElementRef>& refs)
 {
     Json list = Json::array();
@@ -191,6 +198,9 @@ geo::ElementRef elementRef(const Json& j)
     geo::ElementRef r;
     r.name = text(j, "name");
     r.occurrence = j.at("occurrence").get<int>();
+    if (j.contains("body")) {
+        r.body = text(j, "body");
+    }
     return r;
 }
 
@@ -739,6 +749,9 @@ FeatureRow rowOf(const Feature& f)
         break;
     }
     }
+    if (!f.targetBodies.empty()) {
+        params["targetBodies"] = f.targetBodies;
+    }
     if (!f.expressions.empty()) {
         params["expressions"] = f.expressions;
     }
@@ -1076,6 +1089,9 @@ std::unique_ptr<Feature> featureOf(const FeatureRow& row, const NufFile& file)
     feature->setId(static_cast<FeatureId>(row.id));
     feature->setName(row.name);
     feature->setSuppressed(row.suppressed);
+    if (p.contains("targetBodies")) {
+        feature->targetBodies = p.at("targetBodies").get<std::vector<std::string>>();
+    }
     if (p.contains("expressions")) {
         for (const auto& [key, expression] : p.at("expressions").items()) {
             feature->expressions[key] = expression.get<std::string>();

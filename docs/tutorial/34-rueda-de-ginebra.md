@@ -6,6 +6,8 @@ La **rueda de Ginebra** convierte un giro **continuo** en un giro **a saltos**: 
 entra en una **ranura** de la rueda conducida, la empuja un cuarto de vuelta y sale; mientras tanto, un **disco de bloqueo** la mantiene **quieta**. Es el ejercicio más fino del tutorial: las dos ruedas giran **sin relación lineal** (no se puede usar el Enlace de movimiento) y hay
 que calcular cada pose.
 
+![La rueda de Ginebra de 4 ranuras con el conductor y su pasador (ilustración aproximada)](img/e34-ginebra.png)
+
 ## Cómo funciona (4 ranuras)
 
 | Pieza | Medida |

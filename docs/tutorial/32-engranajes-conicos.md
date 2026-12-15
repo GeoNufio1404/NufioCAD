@@ -5,6 +5,8 @@
 Los **engranajes cónicos** (o «de ángulo») **cambian la dirección del giro**: la manivela de un taladro de mano, el diferencial de un coche, el cambio de dirección de la transmisión de una bici de cardán. Los dos ejes se
 **cortan a 90°**, y los dientes se tallan sobre **conos** que comparten el vértice. El generador ya hace las dos piezas; tú las **montas sobre sus ejes** y las **enlazas**.
 
+![El piñón (azul) y la corona (verde) con los vértices de sus conos en el mismo punto (ilustración aproximada)](img/e32-conicos.png)
+
 ## Cómo funciona
 
 El generador crea un **piñón** (eje Z) y una **corona** (eje X) con los **vértices de sus conos en el mismo punto**. Con los valores por defecto (módulo 2, 15 dientes y 30):

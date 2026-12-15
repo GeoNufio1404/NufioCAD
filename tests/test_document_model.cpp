@@ -382,3 +382,74 @@ TEST_CASE("Documento: lo proyectado sigue a la arista al cambiar la pieza", "[do
     doc.setSuppressed(ex, true);
     REQUIRE(doc.status(sk2).health == Health::Warning);
 }
+
+TEST_CASE("Una cara con el mismo nombre en dos cuerpos se resuelve al cuerpo elegido", "[document][refs]")
+{
+    Document doc;
+    const auto box = [&](double x, Operation op, double w) {
+        auto f = std::make_unique<BoxFeature>();
+        f->x = x;
+        f->y = 0;
+        f->z = 0;
+        f->width = w;
+        f->depth = 10;
+        f->height = 10;
+        f->operation = op;
+        return doc.addFeature(std::move(f));
+    };
+    box(0, Operation::NewBody, 10);
+    box(20, Operation::NewBody, 10);
+    // Segundo corte que atraviesa los dos cuerpos a la vez: las caras nuevas nacen de la misma operación.
+    auto wide = std::make_unique<BoxFeature>();
+    wide->x = -2;
+    wide->y = 3;
+    wide->z = 3;
+    wide->width = 40;
+    wide->depth = 4;
+    wide->height = 4;
+    wide->operation = Operation::Cut;
+    doc.addFeature(std::move(wide));
+    const auto& bodies = doc.result().bodies;
+    REQUIRE(bodies.size() == 2);
+    // Una cara que existe, con el mismo nombre, en los dos cuerpos.
+    geometry::ElementRef shared;
+    for (int i = 0; i < bodies[1].shape.faceCount() && shared.empty(); ++i) {
+        const auto ref = bodies[1].shape.faceRef(i);
+        if (bodies[0].shape.findFace(ref)) {
+            shared = ref;
+        }
+    }
+    REQUIRE_FALSE(shared.empty());
+    // Sin pista: el primer cuerpo. Con la pista del segundo: el segundo.
+    REQUIRE(doc.result().findFace(shared));
+    CHECK(doc.result().findFace(shared)->body == 0);
+    shared.body = bodies[1].key;
+    CHECK(doc.result().findFace(shared)->body == 1);
+}
+
+TEST_CASE("Cortar con cuerpos de destino solo afecta a esos cuerpos", "[document][targets]")
+{
+    Document doc;
+    const auto add = [&](double x, double w, double h, double z, Operation op, std::vector<std::string> targets = {}) {
+        auto f = std::make_unique<BoxFeature>();
+        f->x = x;
+        f->y = 0;
+        f->z = z;
+        f->width = w;
+        f->depth = 10;
+        f->height = h;
+        f->operation = op;
+        f->targetBodies = std::move(targets);
+        return doc.addFeature(std::move(f));
+    };
+    add(0, 10, 10, 0, Operation::NewBody);
+    add(20, 10, 10, 0, Operation::NewBody);
+    const std::string second = doc.result().bodies[1].key;
+    const double v0 = doc.result().bodies[0].shape.volume(), v1 = doc.result().bodies[1].shape.volume();
+    add(-2, 40, 4, 3, Operation::Cut, {second});   // atraviesa los dos, pero solo se elige el segundo
+    REQUIRE(doc.result().bodies.size() == 2);
+    CHECK_THAT(doc.result().bodies[0].shape.volume(), WithinAbs(v0, 1e-6));
+    CHECK(doc.result().bodies[1].shape.volume() < v1 - 1.0);
+    add(-2, 40, 2, 3, Operation::Cut);   // sin destino: afecta a todos los que toca, como siempre
+    CHECK(doc.result().bodies[0].shape.volume() < v0 - 1.0);
+}

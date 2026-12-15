@@ -30,9 +30,12 @@ namespace nuf::geometry {
 struct ElementRef {
     std::string name;
     int occurrence = 0;
+    // Pista: la clave del cuerpo donde se eligió. Dos cuerpos pueden tener una cara con el mismo nombre (una misma operación que
+    // corta varios); con la pista se resuelve al cuerpo elegido y no al primero. No cuenta para comparar referencias.
+    std::string body{};
 
     bool empty() const { return name.empty(); }
-    friend bool operator==(const ElementRef&, const ElementRef&) = default;
+    friend bool operator==(const ElementRef& a, const ElementRef& b) { return a.name == b.name && a.occurrence == b.occurrence; }
 };
 
 struct Box {

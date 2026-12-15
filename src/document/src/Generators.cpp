@@ -722,6 +722,11 @@ public:
                 recipe.features.push_back(piece("Tapa: labio", Operation::Join, lipW, lipD, lidZ + " - " + labio, labio + " + 0.01", lidX, ""));
                 recipe.features.push_back(piece("Tapa: hueco del labio", Operation::Cut, lipInW, lipInD, lidZ + " - " + labio + " - 1",
                                                 labio + " + 1", lidX, ""));
+                // Al abrir, el labio gira sobre un eje que queda por fuera de la pared de atrás y por debajo del borde: su parte de
+                // atrás se mueve hacia la pared y la roza entre unos 5° y 40°. Se le quita el lado de atrás (1,9 mm de fondo).
+                recipe.features.push_back(addBox("Tapa: holgura del labio junto a la bisagra", Operation::Cut, lipW, "1.9",
+                                                 lidZ + " - " + labio + " - 1", labio + " + 1", "", "",
+                                                 fondo + "/2 - " + pared + " - " + holgura + " - 0.9"));
             } else {
                 recipe.features.push_back(piece("Tapa: labio", Operation::Join, lipW, lipD, tapa + " - 0.01", labio + " + 0.01", lidX, ""));
                 recipe.features.push_back(piece("Tapa: hueco del labio", Operation::Cut, lipInW, lipInD, tapa, labio + " + 1", lidX, ""));

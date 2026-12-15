@@ -544,11 +544,15 @@ ModelSelection Viewport::Impl::modelSelection() const
         const TopoDS_Shape& picked = context->SelectedShape();
         if (picked.ShapeType() == TopAbs_FACE) {
             if (const auto index = geometry::faceIndexOf(body->shape, picked)) {
-                result.faces.push_back({body->key, body->shape.faceRef(*index)});
+                geometry::ElementRef ref = body->shape.faceRef(*index);
+                ref.body = body->key;
+                result.faces.push_back({body->key, std::move(ref)});
             }
         } else if (picked.ShapeType() == TopAbs_EDGE) {
             if (const auto index = geometry::edgeIndexOf(body->shape, picked)) {
-                result.edges.push_back({body->key, body->shape.edgeRef(*index)});
+                geometry::ElementRef ref = body->shape.edgeRef(*index);
+                ref.body = body->key;
+                result.edges.push_back({body->key, std::move(ref)});
             }
         }
     }

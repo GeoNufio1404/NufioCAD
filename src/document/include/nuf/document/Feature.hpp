@@ -150,6 +150,8 @@ public:
 
     // clave de un campo → expresión (si está ligado a parámetros).
     std::map<std::string, std::string> expressions;
+    // Cortar, Unir e Intersecar: las claves de los cuerpos a los que afecta. Vacío = todos los que toca (como siempre).
+    std::vector<std::string> targetBodies;
 
     // Si la creó un generador (lead = 0: no).
     GeneratorOrigin origin;
