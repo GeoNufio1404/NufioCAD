@@ -32,7 +32,6 @@ public:
     const sketch::Sketch& sketch() const { return *sketch_; }
     void setSketch(sketch::Sketch sketch);
     const SketchAttachment& attachment() const { return attachment_; }
-    void setAttachment(SketchAttachment attachment) { attachment_ = std::move(attachment); }
 
     FeatureKind kind() const override { return FeatureKind::Sketch; }
     std::unique_ptr<Feature> clone() const override { return std::make_unique<SketchFeature>(*this); }

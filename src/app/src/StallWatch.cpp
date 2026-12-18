@@ -210,7 +210,6 @@ void StallWatch::run()
 
 void StallWatch::report(qint64 durationMs, const QString& stack)
 {
-    ++stalls_;
     QFile file(reportPath_);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
         return;

@@ -4,7 +4,7 @@
 #            avisos de licencias de terceros.
 #   Linux:   .tar.gz, .deb y .rpm con el ejecutable, la entrada de menú, los iconos y el tipo MIME; el AppImage se hace con
 #            packaging/linux/crear-appimage.sh.
-# Los pasos completos (y cómo firmar) están en docs/distribucion.md.
+# Los pasos completos están en docs/distribucion.md.
 
 if(NOT NUF_BUILD_APP)
     return()
@@ -59,7 +59,5 @@ elseif(UNIX AND NOT APPLE)
     set(CPACK_RPM_FILE_NAME RPM-DEFAULT)
 endif()
 
-# Firma de los binarios antes de empaquetar (solo con NUF_FIRMAR=1; ver cmake/FirmarPaquete.cmake y docs/distribucion.md).
-set(CPACK_PRE_BUILD_SCRIPTS "${PROJECT_SOURCE_DIR}/cmake/FirmarPaquete.cmake")
 
 include(CPack)
