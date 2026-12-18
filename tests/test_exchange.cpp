@@ -403,34 +403,6 @@ TEST_CASE("3MF: el negro puro es un color elegido y dos cuerpos con el mismo nom
     CHECK(materialColors(threeMfXml(parts)) == std::vector<std::string>{"#000000FF", "#FF0000FF", "#27AE60FF"});
 }
 
-TEST_CASE("Voladizos: el informe dice qué caras son", "[exchange][overhang]")
-{
-    const Shape base = extrudedRectangle(10, 10, 10);
-    const Shape lifted = placeBody("w", extrudedRectangle(30, 10, 10), sketch::Plane::xy(),
-                                   sketch::Plane::fromPointAndNormal({0, 0, 10}, {0, 0, 1}));
-    const Shape both = boolean(BooleanOp::Fuse, base, lifted);
-    const OverhangReport step = analyzeOverhang(both, MeshQuality::low(), 45.0);
-    REQUIRE_FALSE(step.faces.empty());
-    for (const int face : step.faces) {
-        const auto plane = both.facePlane(face);
-        REQUIRE(plane.has_value());
-        CHECK(plane->normal.z < -0.99);  // el techo de la placa: mira hacia abajo
-    }
-    CHECK(analyzeOverhang(extrudedRectangle(10, 20, 30), MeshQuality::low(), 45.0).faces.empty());
-
-    // Y la revisión para imprimir lo pasa al aviso, con el nombre del cuerpo.
-    const auto issues = checkPrintable({{"Placa", both}}, {});
-    const PrintIssue* overhang = nullptr;
-    for (const PrintIssue& issue : issues) {
-        if (issue.text.find("voladizo") != std::string::npos) {
-            overhang = &issue;
-        }
-    }
-    REQUIRE(overhang != nullptr);
-    CHECK(overhang->body == "Placa");
-    CHECK(overhang->faces == step.faces);
-}
-
 namespace {
 
 // Una placa de 5 mm con perSide × perSide agujeros cuadrados de 1 mm separados por tabiques de «web» mm: 4 caras por agujero.
@@ -521,11 +493,8 @@ TEST_CASE("Medida: coste de la revisión para imprimir", "[.][medida-impresion]"
         start = std::chrono::steady_clock::now();
         const bool valid = shape.isValid();
         const double validMs = since(start);
-        start = std::chrono::steady_clock::now();
-        (void)analyzeOverhang(shape, MeshQuality::low(), 45.0);
-        const double overhangMs = since(start);
-        std::printf("MEDIDA %s caras=%d aviso_paredes=%d valido=%d total=%.1f ms isValid=%.1f ms voladizos=%.1f ms resto(paredes y demas)=%.1f ms\n",
-                    kind.c_str(), shape.faceCount(), int(hasWallIssue(issues)), int(valid), total, validMs, overhangMs, total - validMs - overhangMs);
+        std::printf("MEDIDA %s caras=%d aviso_paredes=%d valido=%d total=%.1f ms isValid=%.1f ms resto(paredes y demas)=%.1f ms\n",
+                    kind.c_str(), shape.faceCount(), int(hasWallIssue(issues)), int(valid), total, validMs, total - validMs);
     }
 }
 
@@ -544,22 +513,6 @@ TEST_CASE("Revisión de la malla: una caja y un cilindro salen cerrados, bien or
     const Shape round = cylinder(5, 8);
     CHECK(analyzeMesh(round, MeshQuality::low()).volumeDeviation() > analyzeMesh(round, MeshQuality::high()).volumeDeviation());
     CHECK(analyzeMesh(Shape{}, MeshQuality::medium()).triangles == 0);
-}
-
-TEST_CASE("Voladizos: una caja apoyada no tiene; un escalón en voladizo sí", "[exchange][overhang]")
-{
-    // Una caja apoyada en la cama: su cara de abajo está en la Z mínima, no es voladizo
-    const OverhangReport box = analyzeOverhang(extrudedRectangle(10, 20, 30), MeshQuality::medium(), 45.0);
-    CHECK(box.overhangArea == 0.0);
-    CHECK(box.totalArea == Catch::Approx(2.0 * (10 * 20 + 10 * 30 + 20 * 30)).epsilon(1e-6));
-    // Dos cajas, la de arriba más ancha: su cara de abajo (el techo) mira hacia abajo sin apoyarse
-    const Shape base = extrudedRectangle(10, 10, 10);
-    const Shape wide = extrudedRectangle(30, 10, 10);
-    const auto planeUp = sketch::Plane::fromPointAndNormal({0, 0, 10}, {0, 0, 1});
-    const Shape lifted = placeBody("w", wide, sketch::Plane::xy(), planeUp);
-    const Shape both = boolean(BooleanOp::Fuse, base, lifted);
-    const OverhangReport step = analyzeOverhang(both, MeshQuality::medium(), 45.0);
-    CHECK(step.overhangArea == Catch::Approx(20.0 * 10.0).epsilon(1e-6));  // la parte de la placa que sobresale de la base
 }
 
 namespace {

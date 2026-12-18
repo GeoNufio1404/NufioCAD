@@ -79,7 +79,7 @@ brazo curvo de Ø8. El brazo se hace con un **Barrido**: un perfil (un círculo)
 ## Imprimirlo
 
 De lado (apoyado sobre el plano del brazo) y con la placa en vertical: así las capas siguen la curva del gancho y no se
-parte al tirar. Orienta con **Imprimir…** y revisa los avisos de voladizo.
+parte al tirar. Orienta con **Imprimir…** y revisa los avisos.
 
 ## Reto
 

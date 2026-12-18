@@ -71,7 +71,7 @@ operaciones normales con parámetros que puedes editar después.
 
 ### 5. Exportar
 
-10. **Archivo › Imprimir…** (**Ctrl+P**) abre la revisión: lee los avisos (paredes finas, voladizos) y elige el material. O
+10. **Archivo › Imprimir…** (**Ctrl+P**) abre la revisión: lee los avisos (paredes finas) y elige el material. O
     **Archivo › Exportar…** para sacar un STL (o abrirlo en el slicer).
 
 ## Comprueba

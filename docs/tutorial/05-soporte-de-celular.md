@@ -86,7 +86,7 @@ lado y se le da ancho. Esa es la técnica de casi todas las piezas «de perfil»
 ## Imprimirlo
 
 Se imprime **tumbado sobre una cara lateral**: así el perfil queda plano sobre la cama y las capas siguen la silueta (más
-resistencia en el respaldo). Con **Archivo › Imprimir…** (**Ctrl+P**) la revisión te avisa si hay voladizos.
+resistencia en el respaldo). Con **Archivo › Imprimir…** (**Ctrl+P**) la revisión te avisa de paredes finas y de lo que no es hermético.
 
 ## Reto
 

@@ -77,7 +77,7 @@ rosca **interior** (un agujero que se corta), con la **holgura** que necesita un
 ## Comprueba
 
 - **Medir**: el diámetro exterior de la rosca es Ø8 y el diámetro menor, 6,47.
-- Archivo › **Imprimir…** con los dos cuerpos: léete los avisos (voladizos, paredes finas). La rosca es fina, así que es
+- Archivo › **Imprimir…** con los dos cuerpos: léete los avisos (paredes finas). La rosca es fina, así que es
   normal que avise de detalles pequeños.
 
 ## Imprimirlos
