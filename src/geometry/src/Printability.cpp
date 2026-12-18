@@ -12,10 +12,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <locale>
 #include <map>
 #include <optional>
-#include <sstream>
 #include <utility>
 
 namespace nuf::geometry {
@@ -134,10 +132,9 @@ std::vector<PrintIssue> checkPrintable(const std::vector<std::pair<std::string, 
     std::vector<PrintIssue> issues;
     const auto add = [&](Level level, std::string text) { issues.push_back({level, std::move(text)}); };
 
-    // Topes de caras, medidos en este equipo (ver el registro de cambios): las paredes tardan 0,2 s con 20 000 caras; los
-    // voladizos, 0,25 s con 5 000. Más allá, un aviso dice que no se revisó.
+    // Topes de caras, medidos en este equipo (ver el registro de cambios): las paredes tardan 0,2 s con 20 000 caras.
+    // Más allá, un aviso dice que no se revisó.
     constexpr int kMaxFacesForWalls = 20000;
-    constexpr int kMaxFacesForOverhang = 5000;
     Box all;
     for (const auto& [name, shape] : bodies) {
         if (shape.isNull() || shape.solidCount() == 0) {
@@ -169,23 +166,6 @@ std::vector<PrintIssue> checkPrintable(const std::vector<std::pair<std::string, 
                     issues.back().body = name;
                     issues.back().faces = wallFaces;
                 }
-            }
-        }
-        // Voladizos: caras que miran hacia abajo más de 45° sin apoyarse en la cama; se avisa si pasan de 5 mm² (lo menor es ruido).
-        if (valid && shape.faceCount() > kMaxFacesForOverhang) {
-            add(Level::Info, "«" + name + "» tiene demasiadas caras para revisar sus voladizos");
-        } else if (valid) {
-            const OverhangReport overhang = analyzeOverhang(shape, MeshQuality::low(), settings.overhangAngle);
-            if (overhang.overhangArea > 5.0) {
-                std::ostringstream text;
-                text.imbue(std::locale::classic());
-                text.setf(std::ios::fixed);
-                text.precision(0);
-                text << "«" << name << "» tiene unos " << overhang.overhangArea / 100.0 << " cm² de voladizo (caras que miran hacia abajo más de " << settings.overhangAngle << "°): "
-                     << "necesitará soportes o girar la pieza";
-                add(Level::Warning, text.str());
-                issues.back().body = name;
-                issues.back().faces = overhang.faces;
             }
         }
         const Box box = shape.bounds();

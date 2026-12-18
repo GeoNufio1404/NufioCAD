@@ -80,7 +80,7 @@ la sigue. Es la primera pieza con **varios cuerpos**.
 ## Imprimirla
 
 Cada mitad se imprime **apoyada sobre su cara de unión** (la plana, que da con la otra mitad). Con **Archivo › Imprimir…**
-la revisión de voladizos no debe avisar. Imprime con 4 perímetros: la abrazadera trabaja a tensión.
+la revisión no debe avisar de nada. Imprime con 4 perímetros: la abrazadera trabaja a tensión.
 
 ## Reto
 

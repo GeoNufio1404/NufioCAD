@@ -10,6 +10,11 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Aviso de voladizos retirado (18 dic. 2026, rama `feature/quitar-voladizos`)
+
+- **Qué:** la revisión para imprimir ya no avisa de voladizos. Quitados `analyzeOverhang` y `OverhangReport` (`Exchange.cpp/.hpp`), el bloque de `Printability.cpp`, `PrintSettings::overhangAngle` y el cuadro **Voladizo máximo** de «Mi impresora» (`ExportDialog`), con sus pruebas y filas de la guía (IMP.PK5.2, MOD.12, MOD.16) y los avisos citados en los tutoriales 05, 08, 09, 11 y 12.
+- **Cómo volver atrás:** `git revert -m 1` sobre la fusión de esa rama en `develop`. El ajuste guardado `print/overhang` queda inofensivo en la configuración de quien lo usó.
+
 ## Limpieza y refactorización (18 dic. 2026, rama `feature/limpieza-docs-y-firma` y anteriores)
 
 - **Qué:** archivos grandes partidos por responsabilidad, sin cambiar el comportamiento: `InterfaceCheck::run`, `MainWindow::createMenus`, `Modeling.cpp` (`GearModeling.cpp`, `ThreadModeling.cpp`), `Generators.cpp` (`GeneratorsBoxes/Sign/Gears.cpp`), `findProfiles` (clase `ProfileFinder`), `Edit.cpp` (`EditCurves.cpp`), `Svg.cpp` (`SvgPath.cpp`, `SvgXml.cpp`) y `DocumentFile.cpp` (`DocumentFeatures.cpp`, `BodyClipboard.cpp`). Cada uno con su encabezado interno `*Support.hpp`.
