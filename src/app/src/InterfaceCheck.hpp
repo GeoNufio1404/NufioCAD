@@ -47,6 +47,14 @@ public:
     int captureInventory(const QString& folder);
 
 private:
+    // run() repartido por áreas (antes una sola función de ~2.200 líneas); cada una conserva el orden de sus pasos.
+    void checkStartScreen();
+    void checkArrows();
+    void checkToolsAndPresets();
+    void checkGizmoAndPreview();
+    void checkAssembly();
+    void checkSketchAndPanels();
+    void checkFilesAndExport();
     struct Result {
         QString name;
         bool ok = true;
