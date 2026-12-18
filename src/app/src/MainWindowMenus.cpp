@@ -108,13 +108,170 @@ void resolveMnemonics(const QList<QAction*>& actions)
     }
 }
 
+using Tool = SketchSession::Tool;
+struct ToolEntry {
+    Tool tool;
+    QString text;
+    QKeySequence key;
+    QString icon;
+};
+
+const std::vector<std::pair<QString, std::vector<ToolEntry>>>& sketchToolFamilies()
+{
+    using Tool = SketchSession::Tool;
+    static const std::vector<std::pair<QString, std::vector<ToolEntry>>> families{
+        {QStringLiteral("Línea"), {{Tool::Line, QStringLiteral("Línea"), QKeySequence(Qt::Key_L), QStringLiteral("line")}}},
+        {QStringLiteral("Rectángulo"),
+         {{Tool::Rectangle, QStringLiteral("Rectángulo por 2 esquinas"), QKeySequence(Qt::Key_R), QStringLiteral("rectangle")},
+          {Tool::Rectangle3Point, QStringLiteral("Rectángulo por 3 puntos"), {}, QStringLiteral("rectangle-3point")},
+          {Tool::RectangleCenter, QStringLiteral("Rectángulo por centro"), {}, QStringLiteral("rectangle-center")}}},
+        {QStringLiteral("Círculo"),
+         {{Tool::Circle, QStringLiteral("Círculo por centro y diámetro"), QKeySequence(Qt::Key_C), QStringLiteral("circle")},
+          {Tool::Circle2Point, QStringLiteral("Círculo por 2 puntos"), {}, QStringLiteral("circle-2point")},
+          {Tool::Circle3Point, QStringLiteral("Círculo por 3 puntos"), {}, QStringLiteral("circle-3point")},
+          {Tool::CircleTangent2, QStringLiteral("Círculo tangente a 2 curvas"), {}, QStringLiteral("circle-tangent2")},
+          {Tool::CircleTangent3, QStringLiteral("Círculo tangente a 3 curvas"), {}, QStringLiteral("circle-tangent3")}}},
+        {QStringLiteral("Arco"),
+         {{Tool::Arc, QStringLiteral("Arco por 3 puntos"), QKeySequence(Qt::Key_A), QStringLiteral("arc")},
+          {Tool::ArcCenter, QStringLiteral("Arco por centro"), {}, QStringLiteral("arc-center")},
+          {Tool::ArcTangent, QStringLiteral("Arco tangente"), {}, QStringLiteral("arc-tangent")}}},
+        {QStringLiteral("Polígono"),
+         {{Tool::PolygonCircumscribed, QStringLiteral("Polígono circunscrito"), QKeySequence(Qt::Key_P), QStringLiteral("polygon-circumscribed")},
+          {Tool::PolygonInscribed, QStringLiteral("Polígono inscrito"), {}, QStringLiteral("polygon-inscribed")},
+          {Tool::PolygonEdge, QStringLiteral("Polígono por lado"), {}, QStringLiteral("polygon-edge")}}},
+        {QStringLiteral("Ranura"),
+         {{Tool::SlotCenterToCenter, QStringLiteral("Ranura centro a centro"), {}, QStringLiteral("slot-center-to-center")},
+          {Tool::SlotOverall, QStringLiteral("Ranura total"), {}, QStringLiteral("slot-overall")},
+          {Tool::SlotCenterPoint, QStringLiteral("Ranura por punto central"), {}, QStringLiteral("slot-center-point")},
+          {Tool::SlotArc, QStringLiteral("Ranura en arco"), {}, QStringLiteral("slot-arc")}}},
+        {QStringLiteral("Elipse"),
+         {{Tool::Ellipse, QStringLiteral("Elipse"), {}, QStringLiteral("ellipse")},
+          {Tool::EllipseArc, QStringLiteral("Arco de elipse"), {}, QStringLiteral("ellipse-arc")}}},
+        {QStringLiteral("Spline"),
+         {{Tool::SplineFit, QStringLiteral("Spline por puntos de paso"), {}, QStringLiteral("spline-fit")},
+          {Tool::SplineControl, QStringLiteral("Spline por polos"), {}, QStringLiteral("spline-control")}}},
+        {QStringLiteral("Cónica"), {{Tool::Conic, QStringLiteral("Curva cónica"), {}, QStringLiteral("conic")}}},
+        {QStringLiteral("Punto"), {{Tool::Point, QStringLiteral("Punto"), {}, QStringLiteral("point")}}},
+        // Modificar
+        {QStringLiteral("Recortar"),
+         {{Tool::Trim, QStringLiteral("Recortar"), QKeySequence(Qt::Key_T), QStringLiteral("trim")},
+          {Tool::Extend, QStringLiteral("Extender"), {}, QStringLiteral("extend")},
+          {Tool::Break, QStringLiteral("Partir"), {}, QStringLiteral("break")}}},
+        {QStringLiteral("Empalme"),
+         {{Tool::Fillet, QStringLiteral("Empalme"), {}, QStringLiteral("fillet")},
+          {Tool::Chamfer, QStringLiteral("Chaflán"), {}, QStringLiteral("chamfer")}}},
+        {QStringLiteral("Desfase"), {{Tool::Offset, QStringLiteral("Desfase"), QKeySequence(Qt::Key_O), QStringLiteral("offset")}}},
+        {QStringLiteral("Simetría"), {{Tool::Mirror, QStringLiteral("Simetría"), {}, QStringLiteral("mirror")}}},
+        {QStringLiteral("Mover"),
+         {{Tool::Move, QStringLiteral("Mover"), QKeySequence(Qt::Key_M), QStringLiteral("move")},
+          {Tool::Copy, QStringLiteral("Copiar"), {}, QStringLiteral("copy")},
+          {Tool::Rotate, QStringLiteral("Girar"), {}, QStringLiteral("rotate")},
+          {Tool::Scale, QStringLiteral("Escalar"), {}, QStringLiteral("scale")}}},
+        {QStringLiteral("Patrón"),
+         {{Tool::PatternRectangular, QStringLiteral("Patrón rectangular"), {}, QStringLiteral("pattern-rectangular")},
+          {Tool::PatternCircular, QStringLiteral("Patrón circular"), {}, QStringLiteral("pattern-circular")}}},
+        {QStringLiteral("Proyectar"), {{Tool::Project, QStringLiteral("Proyectar aristas"), QKeySequence(Qt::Key_P | Qt::ShiftModifier), QStringLiteral("project")}}},
+        {QStringLiteral("Texto"),
+         {{Tool::Text, QStringLiteral("Texto"), {}, QStringLiteral("text")},
+          {Tool::Image, QStringLiteral("Imagen de referencia"), {}, QStringLiteral("image")}}},
+    };
+    return families;
+}
+
+QString actionHelp(const QString& name)
+{
+    static const std::vector<std::pair<QString, QString>> table = {
+        {QStringLiteral("Nuevo diseño"), QStringLiteral("Empieza un diseño vacío (pregunta si hay cambios sin guardar)")},
+        {QStringLiteral("Abrir…"), QStringLiteral("Abre un diseño guardado (.nuf)")},
+        {QStringLiteral("Recientes…"), QStringLiteral("Lista los diseños abiertos hace poco")},
+        {QStringLiteral("Guardar"), QStringLiteral("Guarda el diseño en su archivo")},
+        {QStringLiteral("Guardar como…"), QStringLiteral("Guarda el diseño con otro nombre o en otra carpeta")},
+        {QStringLiteral("Importar STEP, STL u OBJ…"), QStringLiteral("Trae un cuerpo desde un archivo STEP o desde una malla STL u OBJ hermética")},
+        {QStringLiteral("Exportar…"), QStringLiteral("Saca los cuerpos a STL, OBJ u otros formatos")},
+        {QStringLiteral("Imprimir…"), QStringLiteral("Revisa los cuerpos y los prepara para imprimir en 3D")},
+        {QStringLiteral("Deshacer"), QStringLiteral("Quita el último cambio")},
+        {QStringLiteral("Rehacer"), QStringLiteral("Vuelve a poner el cambio deshecho")},
+        {QStringLiteral("Renombrar diseño…"), QStringLiteral("Cambia el nombre del diseño")},
+        {QStringLiteral("Borrar"), QStringLiteral("Borra lo seleccionado en el sketch")},
+        {QStringLiteral("Importar DXF…"), QStringLiteral("Trae un dibujo DXF al sketch")},
+        // Herramientas de dibujo (por icono)
+        {QStringLiteral("line"), QStringLiteral("Dibuja líneas encadenadas; arrastra para continuar con un arco tangente")},
+        {QStringLiteral("rectangle"), QStringLiteral("Rectángulo con dos esquinas opuestas")},
+        {QStringLiteral("rectangle-3point"), QStringLiteral("Rectángulo girado: un lado y la altura")},
+        {QStringLiteral("rectangle-center"), QStringLiteral("Rectángulo desde su centro hasta una esquina")},
+        {QStringLiteral("circle"), QStringLiteral("Círculo con el centro y un punto del borde")},
+        {QStringLiteral("circle-2point"), QStringLiteral("Círculo con los dos extremos de un diámetro")},
+        {QStringLiteral("circle-3point"), QStringLiteral("Círculo que pasa por tres puntos")},
+        {QStringLiteral("circle-tangent2"), QStringLiteral("Círculo tangente a dos curvas")},
+        {QStringLiteral("circle-tangent3"), QStringLiteral("Círculo tangente a tres curvas")},
+        {QStringLiteral("arc"), QStringLiteral("Arco con inicio, fin y un punto por el que pasa")},
+        {QStringLiteral("arc-center"), QStringLiteral("Arco con el centro, el inicio y el fin")},
+        {QStringLiteral("arc-tangent"), QStringLiteral("Arco que continúa tangente desde el extremo de una curva")},
+        {QStringLiteral("polygon-circumscribed"), QStringLiteral("Polígono regular que rodea un círculo (centro y punto medio de un lado)")},
+        {QStringLiteral("polygon-inscribed"), QStringLiteral("Polígono regular dentro de un círculo (centro y vértice)")},
+        {QStringLiteral("polygon-edge"), QStringLiteral("Polígono regular a partir de un lado")},
+        {QStringLiteral("slot-center-to-center"), QStringLiteral("Ranura con los centros de sus extremos y el ancho")},
+        {QStringLiteral("slot-overall"), QStringLiteral("Ranura con su longitud total y el ancho")},
+        {QStringLiteral("slot-center-point"), QStringLiteral("Ranura desde su punto central y el ancho")},
+        {QStringLiteral("slot-arc"), QStringLiteral("Ranura curva sobre un arco y el ancho")},
+        {QStringLiteral("ellipse"), QStringLiteral("Elipse con centro, eje mayor y eje menor")},
+        {QStringLiteral("ellipse-arc"), QStringLiteral("Un trozo de elipse: elipse más inicio y fin")},
+        {QStringLiteral("spline-fit"), QStringLiteral("Curva suave que pasa por los puntos que marcas (Enter termina)")},
+        {QStringLiteral("spline-control"), QStringLiteral("Curva suave guiada por puntos de control (Enter termina)")},
+        {QStringLiteral("point"), QStringLiteral("Punto suelto: marca un centro, un agujero o una referencia")},
+        {QStringLiteral("conic"), QStringLiteral("Curva cónica (elipse, parábola o hipérbola) con inicio, fin y vértice")},
+        {QStringLiteral("trim"), QStringLiteral("Recorta una curva hasta la siguiente que la cruza")},
+        {QStringLiteral("extend"), QStringLiteral("Alarga una curva hasta la siguiente")},
+        {QStringLiteral("break"), QStringLiteral("Parte una curva en el punto donde cruza otra")},
+        {QStringLiteral("fillet"), QStringLiteral("Redondea la esquina entre dos líneas con un radio")},
+        {QStringLiteral("chamfer"), QStringLiteral("Corta la esquina entre dos líneas con una distancia")},
+        {QStringLiteral("offset"), QStringLiteral("Copia una curva (y las unidas a ella) a una distancia")},
+        {QStringLiteral("mirror"), QStringLiteral("Refleja lo seleccionado respecto a una línea")},
+        {QStringLiteral("move"), QStringLiteral("Mueve lo seleccionado de un punto base a otro")},
+        {QStringLiteral("copy"), QStringLiteral("Copia lo seleccionado de un punto base a otro")},
+        {QStringLiteral("rotate"), QStringLiteral("Gira lo seleccionado alrededor de un centro")},
+        {QStringLiteral("scale"), QStringLiteral("Cambia el tamaño de lo seleccionado con un factor")},
+        {QStringLiteral("pattern-rectangular"), QStringLiteral("Repite lo seleccionado en filas y columnas")},
+        {QStringLiteral("pattern-circular"), QStringLiteral("Repite lo seleccionado alrededor de un centro")},
+        {QStringLiteral("project"), QStringLiteral("Trae al sketch las aristas de la pieza como referencia")},
+        {QStringLiteral("text"), QStringLiteral("Escribe un texto que luego se puede extruir")},
+        {QStringLiteral("image"), QStringLiteral("Pone una imagen de referencia para calcar")},
+        // Restricciones (por texto)
+        {QStringLiteral("Coincidente"), QStringLiteral("Une dos puntos, o un punto con una curva")},
+        {QStringLiteral("Horizontal"), QStringLiteral("Deja una línea (o dos puntos) a la misma altura")},
+        {QStringLiteral("Vertical"), QStringLiteral("Deja una línea (o dos puntos) alineados en vertical")},
+        {QStringLiteral("Paralela"), QStringLiteral("Hace que dos líneas tengan la misma dirección")},
+        {QStringLiteral("Perpendicular"), QStringLiteral("Hace que dos líneas formen 90°")},
+        {QStringLiteral("Tangente"), QStringLiteral("Hace que dos curvas se toquen sin cortarse")},
+        {QStringLiteral("Igual"), QStringLiteral("Iguala el largo de dos líneas o el radio de dos círculos")},
+        {QStringLiteral("Colineal"), QStringLiteral("Pone dos líneas sobre la misma recta")},
+        {QStringLiteral("Concéntrica"), QStringLiteral("Da el mismo centro a dos círculos o arcos")},
+        {QStringLiteral("Punto medio"), QStringLiteral("Deja un punto en el medio de una línea")},
+        {QStringLiteral("Simetría"), QStringLiteral("Hace simétricos dos puntos respecto a una línea")},
+        {QStringLiteral("Fijar"), QStringLiteral("Fija un punto o una curva para que no se mueva")},
+        {QStringLiteral("Curvatura (G2)"), QStringLiteral("Une dos curvas con la misma tangente y curvatura")},
+        {QStringLiteral("Cota"), QStringLiteral("Mide y fija una distancia, un radio o un ángulo")},
+        {QStringLiteral("Intersección con la pieza"), QStringLiteral("Traza la intersección de la pieza con el plano del sketch")},
+        {QStringLiteral("Alternar construcción"), QStringLiteral("Convierte la geometría en auxiliar (no forma perfiles)")},
+        {QStringLiteral("Alternar bloqueo"), QStringLiteral("Impide mover la geometría seleccionada")},
+    };
+    for (const auto& [key, text] : table) {
+        if (key == name) {
+            return text;
+        }
+    }
+    return {};
+}
+
 } // namespace
 
-void MainWindow::createMenus()
+struct MainWindow::MenuRefs {
+    QMenu* sketch = nullptr;
+    QMenu* constraints = nullptr;
+};
+
+void MainWindow::createFileMenu()
 {
-    // Barras con icono y el nombre debajo; el tooltip da el detalle.
-    setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-    setIconSize(QSize(24, 24));
     QMenu* file = menuBar()->addMenu(QStringLiteral("&Archivo"));
     const auto addFile = [&](const QString& text, const QKeySequence& shortcut, const QString& icon, auto slot) {
         QAction* action = file->addAction(text);
@@ -124,89 +281,6 @@ void MainWindow::createMenus()
         return action;
     };
     // Ayuda breve de cada acción (se ve al dejar el ratón encima, en la barra y en los menús).
-    const auto help = [](const QString& name) -> QString {
-        static const std::vector<std::pair<QString, QString>> table = {
-            {QStringLiteral("Nuevo diseño"), QStringLiteral("Empieza un diseño vacío (pregunta si hay cambios sin guardar)")},
-            {QStringLiteral("Abrir…"), QStringLiteral("Abre un diseño guardado (.nuf)")},
-            {QStringLiteral("Recientes…"), QStringLiteral("Lista los diseños abiertos hace poco")},
-            {QStringLiteral("Guardar"), QStringLiteral("Guarda el diseño en su archivo")},
-            {QStringLiteral("Guardar como…"), QStringLiteral("Guarda el diseño con otro nombre o en otra carpeta")},
-            {QStringLiteral("Importar STEP, STL u OBJ…"), QStringLiteral("Trae un cuerpo desde un archivo STEP o desde una malla STL u OBJ hermética")},
-            {QStringLiteral("Exportar…"), QStringLiteral("Saca los cuerpos a STL, OBJ u otros formatos")},
-            {QStringLiteral("Imprimir…"), QStringLiteral("Revisa los cuerpos y los prepara para imprimir en 3D")},
-            {QStringLiteral("Deshacer"), QStringLiteral("Quita el último cambio")},
-            {QStringLiteral("Rehacer"), QStringLiteral("Vuelve a poner el cambio deshecho")},
-            {QStringLiteral("Renombrar diseño…"), QStringLiteral("Cambia el nombre del diseño")},
-            {QStringLiteral("Borrar"), QStringLiteral("Borra lo seleccionado en el sketch")},
-            {QStringLiteral("Importar DXF…"), QStringLiteral("Trae un dibujo DXF al sketch")},
-            // Herramientas de dibujo (por icono)
-            {QStringLiteral("line"), QStringLiteral("Dibuja líneas encadenadas; arrastra para continuar con un arco tangente")},
-            {QStringLiteral("rectangle"), QStringLiteral("Rectángulo con dos esquinas opuestas")},
-            {QStringLiteral("rectangle-3point"), QStringLiteral("Rectángulo girado: un lado y la altura")},
-            {QStringLiteral("rectangle-center"), QStringLiteral("Rectángulo desde su centro hasta una esquina")},
-            {QStringLiteral("circle"), QStringLiteral("Círculo con el centro y un punto del borde")},
-            {QStringLiteral("circle-2point"), QStringLiteral("Círculo con los dos extremos de un diámetro")},
-            {QStringLiteral("circle-3point"), QStringLiteral("Círculo que pasa por tres puntos")},
-            {QStringLiteral("circle-tangent2"), QStringLiteral("Círculo tangente a dos curvas")},
-            {QStringLiteral("circle-tangent3"), QStringLiteral("Círculo tangente a tres curvas")},
-            {QStringLiteral("arc"), QStringLiteral("Arco con inicio, fin y un punto por el que pasa")},
-            {QStringLiteral("arc-center"), QStringLiteral("Arco con el centro, el inicio y el fin")},
-            {QStringLiteral("arc-tangent"), QStringLiteral("Arco que continúa tangente desde el extremo de una curva")},
-            {QStringLiteral("polygon-circumscribed"), QStringLiteral("Polígono regular que rodea un círculo (centro y punto medio de un lado)")},
-            {QStringLiteral("polygon-inscribed"), QStringLiteral("Polígono regular dentro de un círculo (centro y vértice)")},
-            {QStringLiteral("polygon-edge"), QStringLiteral("Polígono regular a partir de un lado")},
-            {QStringLiteral("slot-center-to-center"), QStringLiteral("Ranura con los centros de sus extremos y el ancho")},
-            {QStringLiteral("slot-overall"), QStringLiteral("Ranura con su longitud total y el ancho")},
-            {QStringLiteral("slot-center-point"), QStringLiteral("Ranura desde su punto central y el ancho")},
-            {QStringLiteral("slot-arc"), QStringLiteral("Ranura curva sobre un arco y el ancho")},
-            {QStringLiteral("ellipse"), QStringLiteral("Elipse con centro, eje mayor y eje menor")},
-            {QStringLiteral("ellipse-arc"), QStringLiteral("Un trozo de elipse: elipse más inicio y fin")},
-            {QStringLiteral("spline-fit"), QStringLiteral("Curva suave que pasa por los puntos que marcas (Enter termina)")},
-            {QStringLiteral("spline-control"), QStringLiteral("Curva suave guiada por puntos de control (Enter termina)")},
-            {QStringLiteral("point"), QStringLiteral("Punto suelto: marca un centro, un agujero o una referencia")},
-            {QStringLiteral("conic"), QStringLiteral("Curva cónica (elipse, parábola o hipérbola) con inicio, fin y vértice")},
-            {QStringLiteral("trim"), QStringLiteral("Recorta una curva hasta la siguiente que la cruza")},
-            {QStringLiteral("extend"), QStringLiteral("Alarga una curva hasta la siguiente")},
-            {QStringLiteral("break"), QStringLiteral("Parte una curva en el punto donde cruza otra")},
-            {QStringLiteral("fillet"), QStringLiteral("Redondea la esquina entre dos líneas con un radio")},
-            {QStringLiteral("chamfer"), QStringLiteral("Corta la esquina entre dos líneas con una distancia")},
-            {QStringLiteral("offset"), QStringLiteral("Copia una curva (y las unidas a ella) a una distancia")},
-            {QStringLiteral("mirror"), QStringLiteral("Refleja lo seleccionado respecto a una línea")},
-            {QStringLiteral("move"), QStringLiteral("Mueve lo seleccionado de un punto base a otro")},
-            {QStringLiteral("copy"), QStringLiteral("Copia lo seleccionado de un punto base a otro")},
-            {QStringLiteral("rotate"), QStringLiteral("Gira lo seleccionado alrededor de un centro")},
-            {QStringLiteral("scale"), QStringLiteral("Cambia el tamaño de lo seleccionado con un factor")},
-            {QStringLiteral("pattern-rectangular"), QStringLiteral("Repite lo seleccionado en filas y columnas")},
-            {QStringLiteral("pattern-circular"), QStringLiteral("Repite lo seleccionado alrededor de un centro")},
-            {QStringLiteral("project"), QStringLiteral("Trae al sketch las aristas de la pieza como referencia")},
-            {QStringLiteral("text"), QStringLiteral("Escribe un texto que luego se puede extruir")},
-            {QStringLiteral("image"), QStringLiteral("Pone una imagen de referencia para calcar")},
-            // Restricciones (por texto)
-            {QStringLiteral("Coincidente"), QStringLiteral("Une dos puntos, o un punto con una curva")},
-            {QStringLiteral("Horizontal"), QStringLiteral("Deja una línea (o dos puntos) a la misma altura")},
-            {QStringLiteral("Vertical"), QStringLiteral("Deja una línea (o dos puntos) alineados en vertical")},
-            {QStringLiteral("Paralela"), QStringLiteral("Hace que dos líneas tengan la misma dirección")},
-            {QStringLiteral("Perpendicular"), QStringLiteral("Hace que dos líneas formen 90°")},
-            {QStringLiteral("Tangente"), QStringLiteral("Hace que dos curvas se toquen sin cortarse")},
-            {QStringLiteral("Igual"), QStringLiteral("Iguala el largo de dos líneas o el radio de dos círculos")},
-            {QStringLiteral("Colineal"), QStringLiteral("Pone dos líneas sobre la misma recta")},
-            {QStringLiteral("Concéntrica"), QStringLiteral("Da el mismo centro a dos círculos o arcos")},
-            {QStringLiteral("Punto medio"), QStringLiteral("Deja un punto en el medio de una línea")},
-            {QStringLiteral("Simetría"), QStringLiteral("Hace simétricos dos puntos respecto a una línea")},
-            {QStringLiteral("Fijar"), QStringLiteral("Fija un punto o una curva para que no se mueva")},
-            {QStringLiteral("Curvatura (G2)"), QStringLiteral("Une dos curvas con la misma tangente y curvatura")},
-            {QStringLiteral("Cota"), QStringLiteral("Mide y fija una distancia, un radio o un ángulo")},
-            {QStringLiteral("Intersección con la pieza"), QStringLiteral("Traza la intersección de la pieza con el plano del sketch")},
-            {QStringLiteral("Alternar construcción"), QStringLiteral("Convierte la geometría en auxiliar (no forma perfiles)")},
-            {QStringLiteral("Alternar bloqueo"), QStringLiteral("Impide mover la geometría seleccionada")},
-        };
-        for (const auto& [key, text] : table) {
-            if (key == name) {
-                return text;
-            }
-        }
-        return {};
-    };
     addFile(QStringLiteral("&Nuevo diseño"), QKeySequence(QKeySequence::New), QStringLiteral("file-new"),
             &MainWindow::newDocument);
     addFile(QStringLiteral("&Abrir…"), QKeySequence(QKeySequence::Open), QStringLiteral("file-open"),
@@ -242,6 +316,10 @@ void MainWindow::createMenus()
     QAction* quitAction = file->addAction(QStringLiteral("&Salir"), QKeySequence(QKeySequence::Quit), this, &QWidget::close);
     addHint(quitAction, QStringLiteral("Cierra el programa; si hay cambios sin guardar, pregunta antes"));
 
+}
+
+void MainWindow::createEditMenu()
+{
     QMenu* edit = menuBar()->addMenu(QStringLiteral("&Editar"));
     // Mientras se edita un sketch, deshacer/rehacer actúan dentro del sketch.
     undoAction_ = edit->addAction(QStringLiteral("Deshacer"), QKeySequence(QKeySequence::Undo), this, [this] {
@@ -278,7 +356,12 @@ void MainWindow::createMenus()
     connect(cancelAction, &QAction::triggered, this, &MainWindow::cancel);
     addAction(cancelAction);
 
-    QMenu* sketchMenu = menuBar()->addMenu(QStringLiteral("&Sketch"));
+}
+
+void MainWindow::createSketchAndSolidMenus(MenuRefs& refs)
+{
+    QMenu*& sketchMenu = refs.sketch;
+    sketchMenu = menuBar()->addMenu(QStringLiteral("&Sketch"));
     createSketchAction_ = sketchMenu->addAction(QStringLiteral("&Crear sketch"), this, &MainWindow::createSketch);
     decorate(createSketchAction_, QStringLiteral("create-sketch"),
              QStringLiteral("Crear un sketch en un plano de origen o en una cara plana"));
@@ -476,6 +559,10 @@ void MainWindow::createMenus()
         }
     }
 
+}
+
+void MainWindow::createGeneratorMenu()
+{
     // Herramientas generadoras: hacen unas preguntas y crean un diseño normal en el historial.
     QMenu* toolsMenu = menuBar()->addMenu(QStringLiteral("&Herramientas"));
     QString currentGroup;
@@ -500,69 +587,14 @@ void MainWindow::createMenus()
 
     // Herramientas de dibujo por familias (como en Fusion 360); la primera
     // de cada familia lleva su tecla.
+}
+
+void MainWindow::createSketchToolMenus(MenuRefs& refs)
+{
+    QMenu*& sketchMenu = refs.sketch;
+    QMenu*& constraintMenu = refs.constraints;
     using Tool = SketchSession::Tool;
-    struct ToolEntry {
-        Tool tool;
-        QString text;
-        QKeySequence key;
-        QString icon;
-    };
-    const std::vector<std::pair<QString, std::vector<ToolEntry>>> families{
-        {QStringLiteral("Línea"), {{Tool::Line, QStringLiteral("Línea"), QKeySequence(Qt::Key_L), QStringLiteral("line")}}},
-        {QStringLiteral("Rectángulo"),
-         {{Tool::Rectangle, QStringLiteral("Rectángulo por 2 esquinas"), QKeySequence(Qt::Key_R), QStringLiteral("rectangle")},
-          {Tool::Rectangle3Point, QStringLiteral("Rectángulo por 3 puntos"), {}, QStringLiteral("rectangle-3point")},
-          {Tool::RectangleCenter, QStringLiteral("Rectángulo por centro"), {}, QStringLiteral("rectangle-center")}}},
-        {QStringLiteral("Círculo"),
-         {{Tool::Circle, QStringLiteral("Círculo por centro y diámetro"), QKeySequence(Qt::Key_C), QStringLiteral("circle")},
-          {Tool::Circle2Point, QStringLiteral("Círculo por 2 puntos"), {}, QStringLiteral("circle-2point")},
-          {Tool::Circle3Point, QStringLiteral("Círculo por 3 puntos"), {}, QStringLiteral("circle-3point")},
-          {Tool::CircleTangent2, QStringLiteral("Círculo tangente a 2 curvas"), {}, QStringLiteral("circle-tangent2")},
-          {Tool::CircleTangent3, QStringLiteral("Círculo tangente a 3 curvas"), {}, QStringLiteral("circle-tangent3")}}},
-        {QStringLiteral("Arco"),
-         {{Tool::Arc, QStringLiteral("Arco por 3 puntos"), QKeySequence(Qt::Key_A), QStringLiteral("arc")},
-          {Tool::ArcCenter, QStringLiteral("Arco por centro"), {}, QStringLiteral("arc-center")},
-          {Tool::ArcTangent, QStringLiteral("Arco tangente"), {}, QStringLiteral("arc-tangent")}}},
-        {QStringLiteral("Polígono"),
-         {{Tool::PolygonCircumscribed, QStringLiteral("Polígono circunscrito"), QKeySequence(Qt::Key_P), QStringLiteral("polygon-circumscribed")},
-          {Tool::PolygonInscribed, QStringLiteral("Polígono inscrito"), {}, QStringLiteral("polygon-inscribed")},
-          {Tool::PolygonEdge, QStringLiteral("Polígono por lado"), {}, QStringLiteral("polygon-edge")}}},
-        {QStringLiteral("Ranura"),
-         {{Tool::SlotCenterToCenter, QStringLiteral("Ranura centro a centro"), {}, QStringLiteral("slot-center-to-center")},
-          {Tool::SlotOverall, QStringLiteral("Ranura total"), {}, QStringLiteral("slot-overall")},
-          {Tool::SlotCenterPoint, QStringLiteral("Ranura por punto central"), {}, QStringLiteral("slot-center-point")},
-          {Tool::SlotArc, QStringLiteral("Ranura en arco"), {}, QStringLiteral("slot-arc")}}},
-        {QStringLiteral("Elipse"),
-         {{Tool::Ellipse, QStringLiteral("Elipse"), {}, QStringLiteral("ellipse")},
-          {Tool::EllipseArc, QStringLiteral("Arco de elipse"), {}, QStringLiteral("ellipse-arc")}}},
-        {QStringLiteral("Spline"),
-         {{Tool::SplineFit, QStringLiteral("Spline por puntos de paso"), {}, QStringLiteral("spline-fit")},
-          {Tool::SplineControl, QStringLiteral("Spline por polos"), {}, QStringLiteral("spline-control")}}},
-        {QStringLiteral("Cónica"), {{Tool::Conic, QStringLiteral("Curva cónica"), {}, QStringLiteral("conic")}}},
-        {QStringLiteral("Punto"), {{Tool::Point, QStringLiteral("Punto"), {}, QStringLiteral("point")}}},
-        // Modificar
-        {QStringLiteral("Recortar"),
-         {{Tool::Trim, QStringLiteral("Recortar"), QKeySequence(Qt::Key_T), QStringLiteral("trim")},
-          {Tool::Extend, QStringLiteral("Extender"), {}, QStringLiteral("extend")},
-          {Tool::Break, QStringLiteral("Partir"), {}, QStringLiteral("break")}}},
-        {QStringLiteral("Empalme"),
-         {{Tool::Fillet, QStringLiteral("Empalme"), {}, QStringLiteral("fillet")},
-          {Tool::Chamfer, QStringLiteral("Chaflán"), {}, QStringLiteral("chamfer")}}},
-        {QStringLiteral("Desfase"), {{Tool::Offset, QStringLiteral("Desfase"), QKeySequence(Qt::Key_O), QStringLiteral("offset")}}},
-        {QStringLiteral("Simetría"), {{Tool::Mirror, QStringLiteral("Simetría"), {}, QStringLiteral("mirror")}}},
-        {QStringLiteral("Mover"),
-         {{Tool::Move, QStringLiteral("Mover"), QKeySequence(Qt::Key_M), QStringLiteral("move")},
-          {Tool::Copy, QStringLiteral("Copiar"), {}, QStringLiteral("copy")},
-          {Tool::Rotate, QStringLiteral("Girar"), {}, QStringLiteral("rotate")},
-          {Tool::Scale, QStringLiteral("Escalar"), {}, QStringLiteral("scale")}}},
-        {QStringLiteral("Patrón"),
-         {{Tool::PatternRectangular, QStringLiteral("Patrón rectangular"), {}, QStringLiteral("pattern-rectangular")},
-          {Tool::PatternCircular, QStringLiteral("Patrón circular"), {}, QStringLiteral("pattern-circular")}}},
-        {QStringLiteral("Proyectar"), {{Tool::Project, QStringLiteral("Proyectar aristas"), QKeySequence(Qt::Key_P | Qt::ShiftModifier), QStringLiteral("project")}}},
-        {QStringLiteral("Texto"),
-         {{Tool::Text, QStringLiteral("Texto"), {}, QStringLiteral("text")},
-          {Tool::Image, QStringLiteral("Imagen de referencia"), {}, QStringLiteral("image")}}},
-    };
+    const auto& families = sketchToolFamilies();
     // A partir de esta familia van a la barra «Modificar».
     const std::size_t firstModifyFamily = 10;
     auto* toolGroup = new QActionGroup(this);
@@ -574,7 +606,7 @@ void MainWindow::createMenus()
             QAction* action = menu->addAction(entry.text);
             action->setShortcut(entry.key);
             action->setCheckable(true);
-            decorate(action, entry.icon, help(entry.icon), family);
+            decorate(action, entry.icon, actionHelp(entry.icon), family);
             toolGroup->addAction(action);
             connect(action, &QAction::triggered, this, [this, tool = entry.tool](bool checked) {
                 if (sketch_) {
@@ -616,7 +648,7 @@ void MainWindow::createMenus()
              QStringLiteral("Bloqueo"));
 
     // Restricciones y cotas: se seleccionan las entidades y se aplica.
-    QMenu* constraintMenu = sketchMenu->addMenu(QStringLiteral("Res&tricciones"));
+    constraintMenu = sketchMenu->addMenu(QStringLiteral("Res&tricciones"));
     using T = sketch::ConstraintType;
     for (const auto& [type, text, icon] :
          {std::tuple{T::Coincident, QStringLiteral("Coincidente"), QStringLiteral("c-coincident")},
@@ -633,7 +665,7 @@ void MainWindow::createMenus()
           std::tuple{T::Fix, QStringLiteral("Fijar"), QStringLiteral("c-fix")},
           std::tuple{T::Curvature, QStringLiteral("Curvatura (G2)"), QStringLiteral("c-curvature")}}) {
         QAction* action = constraintMenu->addAction(text, this, [this, type = type] { sketch_->applyConstraint(type); });
-        decorate(action, icon, help(text) + QStringLiteral(" · selecciona las entidades y aplica"));
+        decorate(action, icon, actionHelp(text) + QStringLiteral(" · selecciona las entidades y aplica"));
         constraintActions_.push_back(action);
     }
     dimensionAction_ = sketchMenu->addAction(QStringLiteral("C&ota"), QKeySequence(Qt::Key_D), this,
@@ -692,6 +724,12 @@ void MainWindow::createMenus()
         }
     }
 
+}
+
+void MainWindow::createRibbon(MenuRefs& refs)
+{
+    QMenu* constraintMenu = refs.constraints;
+    const auto& families = sketchToolFamilies();
     // Cinta al estilo de Fusion 360: pestaña Sólido y, mientras se edita un
     // sketch, la pestaña Sketch con «Terminar sketch» al final.
     ribbon_ = new Ribbon(this);
@@ -804,6 +842,10 @@ void MainWindow::createMenus()
     ribbonBar->addWidget(ribbon_);
 
 
+}
+
+void MainWindow::createViewMenu()
+{
     QMenu* view = menuBar()->addMenu(QStringLiteral("&Ver"));
     QAction* homeAction = view->addAction(QStringLiteral("Vista &inicial"), QKeySequence(Qt::Key_Home), this,
                                           [this] { viewport_->resetView(); });
@@ -956,18 +998,38 @@ void MainWindow::createMenus()
         themeGroup->addAction(action);
     }
 
+}
+
+void MainWindow::applyActionHints()
+{
     // Todas las acciones con ayuda breve en su tooltip, y los menús la enseñan
     // también (por defecto un menú no muestra tooltips).
     for (QAction* action : findChildren<QAction*>()) {
         QString name = action->text();
         name.remove(QLatin1Char('&'));
-        if (const QString text = help(name); !text.isEmpty() && !action->menu()) {
+        if (const QString text = actionHelp(name); !text.isEmpty() && !action->menu()) {
             addHint(action, text);
         }
     }
     for (QMenu* menu : findChildren<QMenu*>()) {
         menu->setToolTipsVisible(true);
     }
+}
+
+void MainWindow::createMenus()
+{
+    // Barras con icono y el nombre debajo; el tooltip da el detalle.
+    setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    setIconSize(QSize(24, 24));
+    MenuRefs refs;
+    createFileMenu();
+    createEditMenu();
+    createSketchAndSolidMenus(refs);
+    createGeneratorMenu();
+    createSketchToolMenus(refs);
+    createRibbon(refs);
+    createViewMenu();
+    applyActionHints();
     assignShortcuts();
     createSketchPalette();
     resolveMnemonics(menuBar()->actions());

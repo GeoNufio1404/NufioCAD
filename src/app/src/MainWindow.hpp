@@ -95,6 +95,16 @@ protected:
 
 private:
     void createMenus();
+    // createMenus() repartido por menús (antes una sola función de ~860 líneas); MenuRefs lleva los menús que comparten.
+    struct MenuRefs;
+    void createFileMenu();
+    void createEditMenu();
+    void createSketchAndSolidMenus(MenuRefs& refs);
+    void createGeneratorMenu();
+    void createSketchToolMenus(MenuRefs& refs);
+    void createRibbon(MenuRefs& refs);
+    void createViewMenu();
+    void applyActionHints();
     void createDocks();
     // Fase 20, R4: en ventanas angostas o bajas el navegador y la línea de tiempo se pliegan solos y la cinta se compacta;
     // al agrandar la ventana vuelven (solo los que se plegaron solos, no los que el usuario cerró).

@@ -905,7 +905,7 @@ int InterfaceCheck::captureInventory(const QString& folder)
     return problems > 0 ? 3 : 0;
 }
 
-int InterfaceCheck::run()
+void InterfaceCheck::checkStartScreen()
 {
     settle(300);
     step(QStringLiteral("La ventana empieza vacía"), [&] {
@@ -1164,6 +1164,11 @@ int InterfaceCheck::run()
     // Píxeles del color exacto de la flecha que tiene que sumar una flecha por pequeña que sea. Sin flecha el conteo es
     // siempre 0 (no hay otra cosa de ese color), así que no hace falta un mínimo alto: la más pequeña (el ángulo de hélice
     // del engranaje) suma unos 35.
+}
+
+void InterfaceCheck::checkArrows()
+{
+    const std::vector<QAction*> generators = window_.generatorActions_;
     constexpr long kMinArrowPixels = 15;
     const auto arrowCheck = [&](const QString& name, QAction* action, int spinIndex, bool needsBody = false,
                                 std::optional<double> preset = std::nullopt,
@@ -1327,6 +1332,10 @@ int InterfaceCheck::run()
 
     // Colocar un cuerpo nuevo arrastrando las flechas X e Y: la posición cambia al arrastrar (con la sombra siguiendo, sin
     // recalcular), y al soltar el cuerpo se calcula en su sitio nuevo.
+}
+
+void InterfaceCheck::checkToolsAndPresets()
+{
     step(QStringLiteral("Colocar un engranaje arrastrando las flechas"), [&] {
         blocking(QStringLiteral("abrir Engranaje"), [&] { window_.gearAction_->trigger(); });
         waitIdle();
@@ -1713,6 +1722,11 @@ int InterfaceCheck::run()
     });
 
     // La vista previa de un generador es azul translúcida y, al terminar de calcular, no queda el «Calculando…».
+}
+
+void InterfaceCheck::checkGizmoAndPreview()
+{
+    const std::vector<QAction*> generators = window_.generatorActions_;
     step(QStringLiteral("Vista previa translúcida de un generador"), [&] {
         QAction* lightbox = nullptr;
         for (QAction* action : generators) {
@@ -2051,6 +2065,11 @@ int InterfaceCheck::run()
     });
 
     // Un letrero con el texto «en otro cuerpo» son dos cuerpos (placa y texto): mover con los dos marcados los lleva juntos.
+}
+
+void InterfaceCheck::checkAssembly()
+{
+    const std::vector<QAction*> generators = window_.generatorActions_;
     step(QStringLiteral("Mover los dos cuerpos de un letrero a la vez"), [&] {
         QAction* sign = nullptr;
         for (QAction* action : generators) {
@@ -2414,6 +2433,10 @@ int InterfaceCheck::run()
 
     // Categoría T (4f): la copia de recuperación se escribe, la ve como huérfana otra ejecución cuando la ventana muere sin
     // borrarla (aquí: un objeto que se destruye sin `discard`) y desaparece al descartarla.
+}
+
+void InterfaceCheck::checkSketchAndPanels()
+{
     step(QStringLiteral("Recuperación: copia huérfana, ofrecida y descartada"), [&] {
         const auto has = [](const QString& id) {
             for (const Recovery::Orphan& orphan : Recovery::orphans()) {
@@ -2768,6 +2791,10 @@ int InterfaceCheck::run()
     // Reproducen lo que hoy se hace en el hilo de la interfaz y puede tardar (ver docs/auditorias/auditoria-3-fluidez.md).
     // Solo fallan por el umbral general: su fin es MEDIR antes de cambiar nada; las llamadas que pasen de 100 ms se
     // anotan en el informe con su tiempo.
+}
+
+void InterfaceCheck::checkFilesAndExport()
+{
     const auto note = [&](const QString& text) {
         if (current_ != nullptr) {
             current_->detail += (current_->detail.isEmpty() ? QString() : QStringLiteral("; ")) + text;
@@ -3054,6 +3081,17 @@ int InterfaceCheck::run()
     });
 
     // Los pasos extra de otros archivos (InterfaceCheck_<paquete>.cpp), antes de la comprobación final.
+}
+
+int InterfaceCheck::run()
+{
+    checkStartScreen();
+    checkArrows();
+    checkToolsAndPresets();
+    checkGizmoAndPreview();
+    checkAssembly();
+    checkSketchAndPanels();
+    checkFilesAndExport();
     for (const ExtraStep& extra : sortedExtraSteps()) {
         step(extra.name, [&] { extra.run(*this); });
     }
