@@ -10,6 +10,11 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Tiempo de la suite medido (18 dic. 2026)
+
+- **Qué:** `nuf_tests` tarda 355 s (474 casos, Release, equipo en reposo), no los ~16 s de la medición del 16 nov. (265 casos). No es una regresión: los 265 casos de entonces suman hoy **10,9 s** (`--durations yes`); los 209 nuevos suman ~346 s, y 12 de ellos (planetario 55 s, medidas de flechas de todos los generadores 33 s, todos los generadores con cada opción 32 s, reabrir cualquiera 30 s, tutoriales 20 y 32…) pesan 264 s. Los tutoriales en conjunto, ~61 s.
+- **Para iterar:** filtra por etiqueta o nombre (`nuf_tests "<filtro>"`); la suite completa solo una vez al final.
+
 ## Aviso de voladizos retirado (18 dic. 2026, rama `feature/quitar-voladizos`)
 
 - **Qué:** la revisión para imprimir ya no avisa de voladizos. Quitados `analyzeOverhang` y `OverhangReport` (`Exchange.cpp/.hpp`), el bloque de `Printability.cpp`, `PrintSettings::overhangAngle` y el cuadro **Voladizo máximo** de «Mi impresora» (`ExportDialog`), con sus pruebas y filas de la guía (IMP.PK5.2, MOD.12, MOD.16) y los avisos citados en los tutoriales 05, 08, 09, 11 y 12.

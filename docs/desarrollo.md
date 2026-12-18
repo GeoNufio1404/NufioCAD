@@ -71,7 +71,7 @@ vcpkg compila OpenCASCADE solo para Release (triplete `x64-windows-release`) la 
 
 | Qué | Cómo | Cubre |
 |---|---|---|
-| Pruebas del núcleo (Catch2, ~250 casos) | `ctest --preset <preset>` o `nuf_tests` | Sketch, solver, geometría, historial, archivo, comandos, generadores. Sin Qt |
+| Pruebas del núcleo (Catch2, 474 casos, ~6 min en Release) | `ctest --preset <preset>` o `nuf_tests` | Sketch, solver, geometría, historial, archivo, comandos, generadores. Sin Qt |
 | Medidas de tiempo (ocultas) | `nuf_tests "[.bench]"`, `nuf_tests "[.perf]"` | Banco del sketch grande, rosca, engranaje, historial largo |
 | Prueba automática de la interfaz | `NufioCAD --prueba-interfaz [--informe archivo.txt] [--umbral-ms N]` | Abre la ventana real, recorre ~36 pasos y mide la **parada máxima de la interfaz** de cada uno (un vigilante anota la pila si se pasa del umbral) |
 | Pruebas manuales | [`guia-de-pruebas.md`](guia-de-pruebas.md) | Lo que no ve una prueba automática: claridad, fluidez, aspecto |
