@@ -36,7 +36,6 @@ public:
     // Carpeta del informe (la de los cierres inesperados).
     static QString defaultDirectory();
 
-    int stalls() const { return stalls_.load(); }
     QString reportPath() const { return reportPath_; }
 
 private:
@@ -48,7 +47,6 @@ private:
     void* mainThread_ = nullptr;
     std::atomic<qint64> heartbeat_{0};
     std::atomic<bool> running_{false};
-    std::atomic<int> stalls_{0};
     std::thread thread_;
 };
 

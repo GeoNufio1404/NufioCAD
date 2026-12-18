@@ -10,6 +10,13 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Limpieza y refactorización (18 dic. 2026, rama `feature/limpieza-docs-y-firma` y anteriores)
+
+- **Qué:** archivos grandes partidos por responsabilidad, sin cambiar el comportamiento: `InterfaceCheck::run`, `MainWindow::createMenus`, `Modeling.cpp` (`GearModeling.cpp`, `ThreadModeling.cpp`), `Generators.cpp` (`GeneratorsBoxes/Sign/Gears.cpp`), `findProfiles` (clase `ProfileFinder`), `Edit.cpp` (`EditCurves.cpp`), `Svg.cpp` (`SvgPath.cpp`, `SvgXml.cpp`) y `DocumentFile.cpp` (`DocumentFeatures.cpp`, `BodyClipboard.cpp`). Cada uno con su encabezado interno `*Support.hpp`.
+- **Código quitado:** `StallWatch::stalls()` y `SketchFeature::setAttachment()` (sin usos); `cmake/FirmarPaquete.cmake` y las plantillas de winget.
+- **Planes descartados** (hoja de ruta, distribución y decisiones): pruebas manuales P1, firma con certificado (D3, D4, D6), pruebas de instaladores, avisos de voladizos y litofanías.
+- **Cómo volver atrás:** `git revert -m 1` sobre las fusiones de esa rama en `develop`.
+
 ## Versión 0.2.3: mejoras pequeñas y arreglos de la prueba manual (3 dic. 2026)
 
 Resumen para quien la instala (las notas completas están en la Release de GitHub):
