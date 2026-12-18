@@ -78,6 +78,13 @@ public:
     // Al cerrar la herramienta: se cancela la vista previa que estuviera esperando su turno (si no, se
     // calcularía y se dibujaría después de aceptar o cancelar).
     virtual void stopPreview();
+    // Quita de la vista todo lo de la herramienta (flechas, sombra, ayuda de aristas…). Se llama al cerrarla: su destrucción
+    // llega después, cuando la herramienta siguiente ya puede haber puesto lo suyo.
+    void leaveViewport();
+    // true si la herramienta puede necesitar bocetos (perfiles, puntos, trayectorias): mientras está abierta se ven
+    // todos. Las que solo eligen caras o aristas del cuerpo (Redondeo, Chaflán, Vaciado) dicen false, para que un boceto
+    // no tape las aristas de la base ni se pueda elegir por error.
+    virtual bool usesSketches() const { return true; }
 
 signals:
     void accepted();
@@ -123,6 +130,9 @@ protected:
     bool placementSelection(Placement& placement, const render::ModelSelection& selection);
     document::SketchAttachment placementAttachment(const Placement& placement) const;
     bool placementOnFace(const Placement& placement) const;
+    // Flechas X e Y en la vista para arrastrar la posición de lo que se está colocando (sobre un plano de origen XY): así
+    // se aparta el cuerpo nuevo de lo que ya hay en el origen sin escribir números. createPlacement() lo activa.
+    void syncPlacementGizmo();
     // Registra un cuadro numérico como el campo «key» de la operación, para
     // poder ligarlo a parámetros (se llama al crearlo en createFields).
     void field(const char* key, QDoubleSpinBox* box)
@@ -176,6 +186,14 @@ protected:
     QLabel* statusLabel_ = nullptr;
     QPushButton* okButton_ = nullptr;
     bool updating_ = false;  // al rellenar los campos, sin vista previa
+    bool left_ = false;      // ya se quitó de la vista
+    Placement* movable_ = nullptr;        // la colocación que se arrastra con flechas, si la herramienta tiene
+    bool placementDragging_ = false;
+    double dragStartX_ = 0.0;
+    double dragStartY_ = 0.0;
+    // Lo que la última vista previa dibujó de nuevo (el cuerpo que se está colocando): al arrastrar las flechas se
+    // muestra como una sombra que sigue al cursor, sin recalcular nada hasta soltar.
+    std::vector<geometry::Shape> previewShapes_;
 
     // Aviso que no viene del cálculo sino de algo que la herramienta puso sola (un ángulo recomendado, por ejemplo): sale
     // en naranja bajo los cuadros y el cuadro «field» se marca también; se quita al cambiar ese cuadro a mano.
@@ -192,6 +210,8 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    friend class InterfaceCheck;  // la prueba de interfaz recorre los campos y sus flechas
+    friend struct InterfaceCheckSteps;  // los pasos extra (InterfaceCheck_*.cpp) también
     std::vector<std::pair<std::string, QDoubleSpinBox*>> fields_;
     std::vector<std::pair<std::string, QDoubleSpinBox*>> arrowBoxes_;  // los que tienen flecha
     std::string focusedKey_;                                           // la medida que se edita ahora
@@ -296,6 +316,7 @@ public:
              Style style = Style::Fillet);
 
     std::unique_ptr<document::Feature> build() const override;
+    bool usesSketches() const override { return false; }
 
 protected:
     QString title() const override;
@@ -307,8 +328,15 @@ protected:
     void afterPreview(const document::ModelState& before) override;
 
 private:
+    friend class InterfaceCheck;  // la prueba de interfaz elige una cara sin ratón (flechas de Redondeo)
+    // Las aristas que salen de las caras elegidas: con una cara, todas las suyas; con dos o más, solo las que comparten
+    // (la unión entre ellas). Se rehacen al elegir o quitar una cara; las aristas elegidas una a una no se tocan.
+    void applyFaces();
+
     Style style_;
     std::vector<geometry::ElementRef> edges_;
+    std::vector<geometry::ElementRef> pickedFaces_;
+    std::vector<geometry::ElementRef> faceEdges_;  // las que sumó applyFaces (para quitarlas al rehacer)
     QDoubleSpinBox* size_ = nullptr;
     QCheckBox* variable_ = nullptr;      // redondeo: radio variable
     QComboBox* chamferKind_ = nullptr;  // chaflán: igual, dos distancias, distancia y ángulo
@@ -326,6 +354,7 @@ public:
     ShellTool(document::Document& document, render::Viewport& viewport, std::optional<document::FeatureId> editing);
 
     std::unique_ptr<document::Feature> build() const override;
+    bool usesSketches() const override { return false; }
 
 protected:
     QString title() const override { return QStringLiteral("Vaciado"); }
@@ -337,6 +366,7 @@ protected:
     bool removesMaterial() const override { return false; }
 
 private:
+    friend class InterfaceCheck;  // la prueba de interfaz elige una cara sin ratón (flechas de Vaciado)
     std::vector<geometry::ElementRef> faces_;
     QDoubleSpinBox* thickness_ = nullptr;
     QCheckBox* closed_ = nullptr;
@@ -425,6 +455,7 @@ protected:
     void createFields(QFormLayout* form) override;
     void selectionChanged(const render::ModelSelection& selection) override;
     QString inputsText() const override;
+    std::optional<Arrow> dimensionArrow(const std::string& key) const override;
     bool removesMaterial() const override { return false; }
 
 private:
@@ -511,6 +542,7 @@ protected:
     bool removesMaterial() const override { return false; }
 
 private:
+    friend class InterfaceCheck;  // la prueba de interfaz arrastra las flechas de colocación
     // En una cara, «Cortar» va hacia dentro de la pieza y lo demás hacia fuera (el signo del ancho).
     void adjustDirection();
     // Pone los valores de fábrica del tipo elegido (dientes, módulo, ancho…), sin tocar la colocación ni la operación.
@@ -587,6 +619,9 @@ private:
     QDoubleSpinBox* z_ = nullptr;
     QDoubleSpinBox* diameter_ = nullptr;
     QDoubleSpinBox* height_ = nullptr;
+    QDoubleSpinBox* baseRound_ = nullptr;
+    QDoubleSpinBox* topChamfer_ = nullptr;
+    QDoubleSpinBox* innerDiameter_ = nullptr;
     QCheckBox* symmetric_ = nullptr;
     QComboBox* operation_ = nullptr;
 };
@@ -860,6 +895,7 @@ private:
     double cylinderDiameter_ = 0.0;
     bool cylinderHole_ = false;
     double cylinderLength_ = 0.0;
+    QDoubleSpinBox* z_ = nullptr;
     QDoubleSpinBox* clearance_ = nullptr;
     QComboBox* standard_ = nullptr;
     QComboBox* profile_ = nullptr;

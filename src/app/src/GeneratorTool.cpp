@@ -162,7 +162,7 @@ void GeneratorTool::createFields(QFormLayout* form)
         form->addRow(QString::fromStdString(f.label), container);
         rows_.push_back({f, widget, container});
         // Las preguntas que son una medida sobre una pieza señalan esa medida en la vista mientras se editan.
-        if (generator_.arrows().count(f.key) != 0 && f.kind != document::GeneratorField::Kind::Choice &&
+        if ((generator_.arrows().count(f.key) != 0 || generator_.arcs().count(f.key) != 0) && f.kind != document::GeneratorField::Kind::Choice &&
             f.kind != document::GeneratorField::Kind::Text && f.kind != document::GeneratorField::Kind::Font) {
             track(f.key.c_str(), static_cast<QDoubleSpinBox*>(widget));
         }
@@ -235,15 +235,21 @@ void GeneratorTool::resetValues()
 
 void GeneratorTool::updateVisibility()
 {
-    for (const Row& row : rows_) {
-        bool visible = true;
-        if (!row.field.showKey.empty()) {
-            for (const Row& other : rows_) {
-                if (other.field.key == row.field.showKey) {
-                    visible = static_cast<QComboBox*>(other.widget)->currentIndex() == row.field.showIndex;
-                }
+    // Una pregunta se ve si la elección de la que depende vale lo que toca y esa elección se ve también (las
+    // preguntas pueden depender unas de otras: la forma, luego el cierre, luego las medidas del cierre).
+    const std::function<bool(const Row&)> shown = [&](const Row& row) {
+        if (row.field.showKey.empty()) {
+            return true;
+        }
+        for (const Row& other : rows_) {
+            if (other.field.key == row.field.showKey) {
+                return static_cast<QComboBox*>(other.widget)->currentIndex() == row.field.showIndex && shown(other);
             }
         }
+        return true;
+    };
+    for (const Row& row : rows_) {
+        const bool visible = shown(row);
         form_->setRowVisible(row.container, visible && !collapsedGroups_.contains(row.field.group));
     }
 }
@@ -282,12 +288,12 @@ document::GeneratorValues GeneratorTool::values() const
 document::Recipe GeneratorTool::recipe() const
 {
     const document::GeneratorValues v = values();
-    const std::string suffix = lead_ != 0 ? suffix_ : document::freeSuffix(document_, generator_, v);
-    if (lastRecipe_ && lastKey_ == suffix + '\n' + document::encodeValues(v)) {
+    if (lastRecipe_ && lastKey_ == document::encodeValues(v)) {
         // Las mismas respuestas que la vista previa: se copia su receta en vez de armarla otra vez.
         document::Recipe copy;
         copy.parameters = lastRecipe_->parameters;
         copy.bodyNames = lastRecipe_->bodyNames;
+        copy.fixedBodies = lastRecipe_->fixedBodies;
         copy.component = lastRecipe_->component;
         copy.origin = lastRecipe_->origin;
         for (const auto& feature : lastRecipe_->features) {
@@ -295,6 +301,7 @@ document::Recipe GeneratorTool::recipe() const
         }
         return copy;
     }
+    const std::string suffix = lead_ != 0 ? suffix_ : document::freeSuffix(document_, generator_, v);
     document::Recipe made = generator_.make(v, suffix);
     made.origin = {generator_.id(), suffix, document::encodeValues(v), 0};
     return made;
@@ -360,9 +367,8 @@ void GeneratorTool::updatePreview()
     // aplicarla corren en el hilo de trabajo, sobre copias.
     auto calculation = std::make_shared<Calculation>();
     const document::GeneratorValues v = values();
-    const std::string suffix = lead_ != 0 ? suffix_ : document::freeSuffix(document_, generator_, v);
     const document::Generator& generator = generator_;  // un generador es un objeto fijo, sin estado
-    const std::string key = suffix + '\n' + document::encodeValues(v);
+    const std::string key = document::encodeValues(v);
     const auto present = [this, calculation, first, key] {
         emit computingChanged(false);
         if (panel_) {
@@ -381,7 +387,9 @@ void GeneratorTool::updatePreview()
     });
     emit computingChanged(true);
     previewRun_.start(
-        [calculation, v, suffix, &generator] {
+        // El sufijo libre de los parámetros también se busca allí: arma la receta (con medidas imposibles lanza una excepción,
+        // que aquí se explica y en el hilo de la interfaz cerraría el programa).
+        [calculation, v, &generator, fixed = lead_ != 0, own = suffix_, used = document_.parameters()] {
             document::Document& scratch = calculation->scratch;
             std::string& problem = calculation->problem;
             const auto explain = [&problem](const char* what) {
@@ -391,6 +399,7 @@ void GeneratorTool::updatePreview()
                 }
             };
             try {
+                const std::string suffix = fixed ? own : document::freeSuffix(used, generator, v);
                 document::Recipe made = generator.make(v, suffix);
                 made.origin = {generator.id(), suffix, document::encodeValues(v), 0};
                 calculation->recipe = std::make_shared<const document::Recipe>(std::move(made));
@@ -463,14 +472,29 @@ std::optional<FeatureTool::Arrow> GeneratorTool::dimensionArrow(const std::strin
     const auto specs = generator_.arrows();
     const auto spec = specs.find(key);
     const auto row = std::ranges::find_if(rows_, [&](const Row& r) { return r.field.key == key; });
-    if (spec == specs.end() || row == rows_.end() || spec->second.body < 0 || std::size_t(spec->second.body) >= bounds_.size()) {
+    if (spec == specs.end() || row == rows_.end()) {
+        return std::nullopt;
+    }
+    const document::GeneratorValues answers = values();
+    const char axis = spec->second.axisOf ? spec->second.axisOf(answers) : spec->second.axis;
+    if (spec->second.body == document::Generator::kWorld) {
+        // Un punto del diseño: no hace falta la vista previa (la flecha sale aunque la pieza aún se esté calculando).
+        const std::array<double, 3> start = spec->second.at(answers);
+        const double length = spec->second.length ? spec->second.length(answers) : static_cast<QDoubleSpinBox*>(row->widget)->value();
+        const sketch::Vec3 along = axis == 'x' ? sketch::Vec3{1.0, 0.0, 0.0} : axis == 'y' ? sketch::Vec3{0.0, 1.0, 0.0} : sketch::Vec3{0.0, 0.0, 1.0};
+        sketch::Vec3 first{start[0], start[1], start[2]};
+        if (spec->second.centered) {
+            first = {first.x - along.x * length / 2.0, first.y - along.y * length / 2.0, first.z - along.z * length / 2.0};
+        }
+        return arrowAlong(first, along, length);
+    }
+    if (spec->second.body < 0 || std::size_t(spec->second.body) >= bounds_.size()) {
         return std::nullopt;
     }
     const geometry::Box& box = bounds_[std::size_t(spec->second.body)];
     if (box.empty) {
         return std::nullopt;
     }
-    const document::GeneratorValues answers = values();
     const double value = spec->second.length ? spec->second.length(answers) : static_cast<QDoubleSpinBox*>(row->widget)->value();
     const sketch::Vec3 center{(box.min.x + box.max.x) / 2.0, (box.min.y + box.max.y) / 2.0, (box.min.z + box.max.z) / 2.0};
     sketch::Vec3 from = center;
@@ -481,14 +505,13 @@ std::optional<FeatureTool::Arrow> GeneratorTool::dimensionArrow(const std::strin
         const std::array<double, 3> offset = spec->second.at(answers);
         const auto place = [](double low, double middle, double shift) { return std::isnan(shift) ? middle : low + shift; };
         from = {place(box.min.x, center.x, offset[0]), place(box.min.y, center.y, offset[1]), place(box.min.z, center.z, offset[2])};
-        const char axis = spec->second.axis;
         dir = axis == 'x' ? sketch::Vec3{1.0, 0.0, 0.0} : axis == 'y' ? sketch::Vec3{0.0, 1.0, 0.0} : sketch::Vec3{0.0, 0.0, 1.0};
         if (centered) {
             return arrowAlong({from.x - dir.x * value / 2.0, from.y - dir.y * value / 2.0, from.z - dir.z * value / 2.0}, dir, value);
         }
         return arrowAlong(from, dir, value);
     }
-    switch (spec->second.axis) {
+    switch (axis) {
     case 'x':
         from.x = spec->second.fromMax ? box.max.x : box.min.x;
         dir = {1.0, 0.0, 0.0};
@@ -506,6 +529,28 @@ std::optional<FeatureTool::Arrow> GeneratorTool::dimensionArrow(const std::strin
         return arrowAlong({from.x - dir.x * value / 2.0, from.y - dir.y * value / 2.0, from.z - dir.z * value / 2.0}, dir, value);
     }
     return arrowAlong(from, dir, spec->second.fromMax ? -value : value);
+}
+
+std::optional<FeatureTool::Arc> GeneratorTool::dimensionArc(const std::string& key) const
+{
+    // Una pregunta que es un ángulo (presión, hélice): el arco sale de lo que dice el generador, en coordenadas del diseño.
+    const auto specs = generator_.arcs();
+    const auto spec = specs.find(key);
+    const auto row = std::ranges::find_if(rows_, [&](const Row& r) { return r.field.key == key; });
+    if (spec == specs.end() || row == rows_.end()) {
+        return std::nullopt;
+    }
+    const document::GeneratorValues answers = values();
+    const auto direction = [](char axis) {
+        return axis == 'x' ? sketch::Vec3{1.0, 0.0, 0.0} : axis == 'y' ? sketch::Vec3{0.0, 1.0, 0.0} : sketch::Vec3{0.0, 0.0, 1.0};
+    };
+    const std::array<double, 3> at = spec->second.center(answers);
+    const sketch::Vec3 center{at[0], at[1], at[2]};
+    const sketch::Vec3 start = direction(spec->second.startAxis);
+    const double radius = spec->second.radius(answers) * spec->second.startSign;
+    constexpr double kDegrees = 3.14159265358979323846 / 180.0;
+    return Arc{center, direction(spec->second.axis), {center.x + start.x * radius, center.y + start.y * radius, center.z + start.z * radius},
+               static_cast<QDoubleSpinBox*>(row->widget)->value() * kDegrees};
 }
 
 } // namespace nuf::app

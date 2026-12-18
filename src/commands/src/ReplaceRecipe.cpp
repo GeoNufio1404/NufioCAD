@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <nuf/document/Features.hpp>
 #include <iterator>
 
 namespace nuf::commands {
@@ -28,7 +30,121 @@ bool hasTag(const std::string& key, const document::Feature& f)
     return key.rfind(tag, 0) == 0 && (key.size() == tag.size() || !std::isdigit(static_cast<unsigned char>(key[tag.size()])));
 }
 
+bool near(double a, double b)
+{
+    return std::abs(a - b) <= 1e-7 * std::max({1.0, std::abs(a), std::abs(b)});
+}
+
+bool sameSketch(const sketch::Sketch& a, const sketch::Sketch& b, const document::Feature& owner)
+{
+    if (a.entities().size() != b.entities().size() || a.constraints().size() != b.constraints().size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.entities().size(); ++i) {
+        const sketch::Entity& x = a.entities()[i];
+        const sketch::Entity& y = b.entities()[i];
+        if (x.geometry.index() != y.geometry.index() || x.construction != y.construction) {
+            return false;
+        }
+        const auto px = sketch::polyline(x.geometry);
+        const auto py = sketch::polyline(y.geometry);
+        if (px.size() != py.size()) {
+            return false;
+        }
+        for (std::size_t k = 0; k < px.size(); ++k) {
+            if (!near(px[k].x, py[k].x) || !near(px[k].y, py[k].y)) {
+                return false;
+            }
+        }
+    }
+    for (std::size_t i = 0; i < a.constraints().size(); ++i) {
+        const sketch::Constraint& x = a.constraints()[i];
+        const sketch::Constraint& y = b.constraints()[i];
+        if (x.type != y.type || x.driving != y.driving) {
+            return false;
+        }
+        // Una cota ligada a una expresión se compara por la expresión (ya se hizo), no por el valor calculado.
+        if (sketch::isDimensional(x.type) && !owner.expressions.contains("c" + std::to_string(x.id)) && !near(x.value, y.value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// ¿La operación del documento es la que daría la receta?
+bool sameAsRecipe(const document::Feature& current, const document::Feature& expected)
+{
+    if (current.expressions != expected.expressions || current.dependencies() != expected.dependencies()) {
+        return false;
+    }
+    if (current.kind() == document::FeatureKind::Sketch) {
+        const auto& a = static_cast<const document::SketchFeature&>(current);
+        const auto& b = static_cast<const document::SketchFeature&>(expected);
+        if (!sameSketch(a.sketch(), b.sketch(), current)) {
+            return false;
+        }
+    }
+    auto a = current.clone();
+    auto b = expected.clone();
+    const auto fa = a->numericFields();
+    const auto fb = b->numericFields();
+    if (fa.size() != fb.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < fa.size(); ++i) {
+        if (fa[i].key != fb[i].key) {
+            return false;
+        }
+        if (!current.expressions.contains(fa[i].key) && !near(fa[i].get(), fb[i].get())) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
+
+std::vector<std::string> ReplaceRecipe::handEdited(const document::Document& doc, document::FeatureId lead)
+{
+    std::vector<std::string> edited;
+    const std::vector<document::FeatureId> group = document::generatedGroup(doc, lead);
+    if (group.empty()) {
+        return edited;
+    }
+    try {
+        const document::GeneratorOrigin& origin = doc.findFeature(group.front())->origin;
+        const document::Generator* generator = document::findGenerator(origin.generator);
+        if (generator == nullptr) {
+            return edited;
+        }
+        const document::Recipe recipe = generator->make(document::decodeValues(origin.values), origin.suffix);
+        if (!sameShape(doc, group, recipe)) {
+            return edited;  // otra estructura (el generador cambió de versión o se borró algo): no se puede comparar
+        }
+        document::FeatureId recipeSketch = 0;
+        std::vector<document::FeatureId> ids;
+        for (std::size_t k = 0; k < group.size(); ++k) {
+            const document::Feature& current = *doc.findFeature(group[k]);
+            const auto expected = document::instantiate(*recipe.features[k], recipeSketch, ids);
+            if (current.kind() == document::FeatureKind::Sketch) {
+                recipeSketch = current.id();
+            }
+            ids.push_back(current.id());
+            if (!sameAsRecipe(current, *expected)) {
+                edited.push_back(current.name());
+            }
+        }
+        for (const document::Parameter& p : recipe.parameters) {
+            const auto found = std::ranges::find_if(doc.parameters(), [&](const document::Parameter& d) { return d.name == p.name; });
+            if (found != doc.parameters().end() && found->expression != p.expression) {
+                edited.push_back("parámetro " + p.name);
+            }
+        }
+    } catch (const std::exception&) {
+        edited.clear();
+    }
+    return edited;
+}
 
 ReplaceRecipe::ReplaceRecipe(document::FeatureId lead, document::Recipe recipe, std::string title)
     : lead_(lead)
@@ -183,38 +299,47 @@ void ReplaceRecipe::execute(document::Document& doc)
                 parameters);
 
     // Los cuerpos nuevos de la receta (sin nombre propio todavía) reciben los nombres y el componente de la receta.
-    // (Con el cálculo en segundo plano hay que esperarlo: si no, el resultado es el de antes y no se los encuentra.)
-    doc.waitForCompute();
+    // (Con el cálculo en segundo plano se hace cuando llega el resultado, sin dejar la interfaz esperando.)
+    naming_ = std::make_shared<bool>(true);
+    doc.afterCompute([&doc, naming = naming_, ids = ids_, names = recipe_.bodyNames, fixed = recipe_.fixedBodies,
+                      componentBase = recipe_.component, keptComponent] {
+    if (!*naming) {
+        return;
+    }
     std::map<std::string, document::BodyInfo> info = doc.bodyInfo();
     // El componente que ya tienen los cuerpos de la receta (con su número); si no tienen, uno nuevo numerado.
     std::string component;
     for (const document::Body& body : doc.result().bodies) {
-        const bool ours = std::ranges::any_of(ids_, [&](document::FeatureId id) { return hasTag(body.key, *doc.findFeature(id)); });
+        const bool ours = std::ranges::any_of(ids, [&](document::FeatureId id) { const document::Feature* f = doc.findFeature(id); return f != nullptr && hasTag(body.key, *f); });
         if (ours && info.contains(body.key) && !info.at(body.key).component.empty()) {
             component = info.at(body.key).component;
             break;
         }
     }
     if (component.empty()) {
-        component = !keptComponent.empty() ? keptComponent : document::numberedComponent(info, recipe_.component);
+        component = !keptComponent.empty() ? keptComponent : document::numberedComponent(info, componentBase);
     }
     std::size_t next = 0;
     for (const document::Body& body : doc.result().bodies) {
-        const bool ours = std::ranges::any_of(ids_, [&](document::FeatureId id) { return hasTag(body.key, *doc.findFeature(id)); });
+        const bool ours = std::ranges::any_of(ids, [&](document::FeatureId id) { const document::Feature* f = doc.findFeature(id); return f != nullptr && hasTag(body.key, *f); });
         if (!ours) {
             continue;
         }
         if (!info.contains(body.key)) {
-            info[body.key] = {next < recipe_.bodyNames.size() ? recipe_.bodyNames[next] : std::string(), component, std::string(),
-                              std::ranges::find(recipe_.fixedBodies, int(next)) != recipe_.fixedBodies.end()};
+            info[body.key] = {next < names.size() ? names[next] : std::string(), component, std::string(),
+                              std::ranges::find(fixed, int(next)) != fixed.end()};
         }
         ++next;
     }
     doc.setBodyInfo(info);
+    });
 }
 
 void ReplaceRecipe::undo(document::Document& doc)
 {
+    if (naming_) {
+        *naming_ = false;
+    }
     std::vector<std::unique_ptr<document::Feature>> features;
     for (const auto& f : oldFeatures_) {
         features.push_back(f->clone());

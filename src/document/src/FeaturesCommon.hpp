@@ -15,6 +15,7 @@
 #include <numbers>
 #include <map>
 #include <set>
+#include <utility>
 
 namespace nuf::document {
 
@@ -44,13 +45,16 @@ inline std::optional<std::string> joinWarnings(const std::vector<std::string>& w
     return joined;
 }
 
-// Los perfiles elegidos, agrupados por sketch y ya en su plano.
+// Los perfiles elegidos, agrupados por sketch y ya en su plano. «owner» es el nombre de la operación, para los avisos.
 inline std::vector<geometry::SketchRegion> regionsOf(const ModelState& state, const std::vector<ProfileRef>& refs,
-                                              std::vector<std::string>& warnings)
+                                              std::vector<std::string>& warnings, const std::string& owner = {})
 {
     std::map<FeatureId, geometry::SketchRegion> bySketch;
     std::map<FeatureId, std::vector<sketch::Profile>> found;
+    std::set<std::pair<FeatureId, std::size_t>> taken;
     int lost = 0;
+    int repeated = 0;
+    int ambiguous = 0;
     for (const ProfileRef& ref : refs) {
         const auto out = state.sketches.find(ref.sketch);
         if (out == state.sketches.end()) {
@@ -60,21 +64,40 @@ inline std::vector<geometry::SketchRegion> regionsOf(const ModelState& state, co
         if (fresh) {
             it->second = sketch::findProfiles(*out->second.sketch);
         }
-        const auto profile = resolveProfile(it->second, ref);
-        if (!profile) {
+        const ProfileMatch match = matchProfile(it->second, ref);
+        if (!match.index) {
             ++lost;
+            continue;
+        }
+        if (match.ambiguous) {
+            ++ambiguous;
+        }
+        // Dos referencias que dan a la misma región: se usa una sola vez.
+        if (!taken.emplace(ref.sketch, *match.index).second) {
+            ++repeated;
             continue;
         }
         auto& region = bySketch[ref.sketch];
         region.sketch = out->second.sketch.get();
         region.plane = out->second.plane;
-        region.profiles.push_back(*profile);
+        region.profiles.push_back(it->second[*match.index]);
     }
     if (bySketch.empty()) {
         throw FeatureError("Los perfiles elegidos ya no existen en el sketch");
     }
     if (lost > 0) {
         warnings.push_back(lost == 1 ? "Un perfil elegido ya no existe." : "Algunos perfiles elegidos ya no existen.");
+    }
+    const std::string subject = owner.empty() ? "La operación" : "“" + owner + "”";
+    if (ambiguous > 0) {
+        warnings.push_back(ambiguous == 1
+                               ? "Una región elegida en " + subject +
+                                     " no se distingue de otra con las mismas curvas: edita la operación y vuelve a elegirla."
+                               : "Varias regiones elegidas en " + subject +
+                                     " no se distinguen de otras con las mismas curvas: edita la operación y vuelve a elegirlas.");
+    }
+    if (repeated > 0) {
+        warnings.push_back(subject + " elige más de una vez la misma región: se usa una sola vez.");
     }
     std::vector<geometry::SketchRegion> regions;
     for (auto& [id, region] : bySketch) {

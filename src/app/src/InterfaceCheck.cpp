@@ -1,4 +1,5 @@
 #include "InterfaceCheck.hpp"
+#include "InterfaceCheckExtras.hpp"
 #include "Recovery.hpp"
 #include "StallWatch.hpp"
 #include "Theme.hpp"
@@ -10,6 +11,9 @@
 #include "ParametersDialog.hpp"
 #include "SettingsDialog.hpp"
 #include "FeatureToolsCommon.hpp"
+#include "GeneratorTool.hpp"
+
+#include <nuf/document/Expression.hpp>
 #include "MainWindow.hpp"
 #include "SketchSession.hpp"
 #include "Ribbon.hpp"
@@ -36,10 +40,15 @@
 #include <QDateTime>
 #include <QDir>
 #include <QWheelEvent>
+#include <QAbstractScrollArea>
+#include <QKeyEvent>
+#include <QScrollBar>
+#include <QGroupBox>
 #include <QLabel>
 #include <QDockWidget>
 #include <QRegularExpression>
 #include <QColor>
+#include <cstdio>
 #include <optional>
 #include <QCheckBox>
 #include <QComboBox>
@@ -380,6 +389,63 @@ int InterfaceCheck::captureThemes(const QString& folder)
         }
         window_.finishSketch();
         waitIdle();
+    }
+    // El bote con tapa (rosca y bayoneta) con la flecha de una de sus medidas: la pieza y la vista previa del generador.
+    for (QAction* action : window_.generatorActions_) {
+        if (action->text() != QStringLiteral("Bote con tapa")) {
+            continue;
+        }
+        undoAll();
+        QSettings().remove(QStringLiteral("generator/bote-con-tapa"));
+        action->trigger();
+        waitIdle();
+        auto* tool = dynamic_cast<GeneratorTool*>(window_.tool_.get());
+        if (tool == nullptr) {
+            continue;
+        }
+        for (const auto& [file, closure, key] : {std::tuple{"bote-rosca", 0, "rosca_alto"}, std::tuple{"bote-bayoneta", 1, "pin_sale"}}) {
+            for (const GeneratorTool::Row& row : tool->rows_) {
+                if (row.field.key == "cierre") {
+                    static_cast<QComboBox*>(row.widget)->setCurrentIndex(closure);
+                }
+            }
+            waitIdle();
+            window_.viewport_->resetView();
+            settle(800);
+            window_.viewport_->fitAll();
+            if (const auto arrow = tool->dimensionArrow(key)) {
+                window_.viewport_->showDimensionArrow(arrow->first, arrow->second);
+            }
+            settle(500);
+            window_.viewport_->grabFramebuffer().save(QDir(folder).filePath(QString::fromLatin1(file) + QStringLiteral(".png")));
+        }
+        // El bote de rosca aceptado y cortado por la mitad, para ver el hueco y el hombro del cuello.
+        for (const GeneratorTool::Row& row : tool->rows_) {
+            if (row.field.key == "cierre") {
+                static_cast<QComboBox*>(row.widget)->setCurrentIndex(0);
+            }
+        }
+        waitIdle();
+        window_.finishTool(true);
+        waitIdle();
+        {
+            auto split = std::make_unique<document::BoxFeature>();
+            split->base.origin = document::OriginPlane::XY;
+            split->x = -100.0;
+            split->y = -200.0;
+            split->z = -10.0;
+            split->width = 400.0;
+            split->depth = 200.0;
+            split->height = 200.0;
+            split->operation = document::Operation::Cut;
+            window_.commands_.push(std::make_unique<commands::AddFeature>(std::move(split)));
+        }
+        waitIdle();
+        window_.viewport_->resetView();
+            settle(800);
+            window_.viewport_->fitAll();
+        settle(500);
+        window_.viewport_->grabFramebuffer().save(QDir(folder).filePath(QStringLiteral("bote-rosca-corte.png")));
     }
     // Sin cambios pendientes, para que cerrar la ventana no pregunte si guardar.
     undoAll();
@@ -877,6 +943,10 @@ int InterfaceCheck::run()
         expect(menu != nullptr && menu->isVisible(), QStringLiteral("no se abrió el menú radial"));
         if (menu != nullptr) {
             expect(menu->count() == 8, QStringLiteral("el menú radial debería tener 8 sectores"));
+            // El centro del anillo cae sobre el cursor.
+            const QPoint ringCenter = menu->mapToGlobal(QPoint(menu->width() / 2, menu->height() / 2));
+            expect((ringCenter - window_.viewport_->mapToGlobal(at.toPoint())).manhattanLength() <= 1,
+                   QStringLiteral("el menú radial no está centrado en el cursor"));
             // El sector de la Caja (el cuarto): se elige y abre la herramienta.
             const int boxSector = 3;
             expect(menu->choose(boxSector), QStringLiteral("elegir un sector no lanzó la acción"));
@@ -904,6 +974,30 @@ int InterfaceCheck::run()
         {
             const auto* left = window_.viewport_->findChild<RadialMenu*>();
             expect(left == nullptr || !left->isVisible(), QStringLiteral("el menú radial no se cerró"));
+        }
+        // Cerca del borde de la vista el anillo sigue centrado en el cursor (no se corre para no salirse de la vista).
+        {
+            const QPointF edge(20.0, 20.0);
+            QMouseEvent edgePress(QEvent::MouseButtonPress, edge, edge, Qt::RightButton, Qt::RightButton, Qt::NoModifier);
+            QMouseEvent edgeRelease(QEvent::MouseButtonRelease, edge, edge, Qt::RightButton, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(window_.viewport_, &edgePress);
+            QApplication::sendEvent(window_.viewport_, &edgeRelease);
+            settle(100);
+            RadialMenu* near = nullptr;
+            for (RadialMenu* m : window_.viewport_->findChildren<RadialMenu*>()) {
+                if (m->isVisible()) {
+                    near = m;
+                }
+            }
+            expect(near != nullptr && near->isVisible(), QStringLiteral("no se abrió el menú radial junto al borde"));
+            if (near != nullptr) {
+                const QPoint ringCenter = near->mapToGlobal(QPoint(near->width() / 2, near->height() / 2));
+                expect((ringCenter - window_.viewport_->mapToGlobal(edge.toPoint())).manhattanLength() <= 1,
+                       QStringLiteral("junto al borde el menú radial se corrió del cursor"));
+                near->hide();
+                near->deleteLater();
+                settle(100);
+            }
         }
     });
 
@@ -1072,13 +1166,30 @@ int InterfaceCheck::run()
     // del engranaje) suma unos 35.
     constexpr long kMinArrowPixels = 15;
     const auto arrowCheck = [&](const QString& name, QAction* action, int spinIndex, bool needsBody = false,
-                                std::optional<double> preset = std::nullopt) {
+                                std::optional<double> preset = std::nullopt,
+                                const std::function<void(const render::ModelSelection&)>& choose = {}) {
         step(QStringLiteral("Flecha de la medida que se edita: %1").arg(name), [&] {
             if (needsBody) {
                 expect(openChangeAccept(window_.boxAction_, 3) == 1, QStringLiteral("no se creó la caja de apoyo"));
             }
             blocking(QStringLiteral("abrir la herramienta"), [&] { action->trigger(); });
             waitIdle();
+            if (choose) {
+                // Redondeo y Vaciado: la flecha sale de lo elegido, así que se elige una cara del cuerpo sin ratón.
+                const auto& bodies = window_.document_.result().bodies;
+                expect(!bodies.empty(), QStringLiteral("no hay cuerpo donde elegir"));
+                if (!bodies.empty()) {
+                    render::ModelSelection selection;
+                    for (int face = 0; face < bodies.front().shape.faceCount(); ++face) {
+                        if (bodies.front().shape.facePlane(face)) {
+                            selection.faces.push_back({bodies.front().key, bodies.front().shape.faceRef(face)});
+                            break;
+                        }
+                    }
+                    blocking(QStringLiteral("elegir una cara"), [&] { choose(selection); });
+                    waitIdle();
+                }
+            }
             // Píxeles turquesa de la flecha: «amplio» (cualquier turquesa, también el de un plano de construcción o un
             // arco medio tapado) y «exacto» (el color de la flecha, 3FD0E0, sin mezclar con nada: solo lo que dibuja la
             // flecha, aunque el fondo ya sea turquesa).
@@ -1125,7 +1236,21 @@ int InterfaceCheck::run()
                     }
                 };
                 focusBox();
-                settle(400);
+                if (!box->hasFocus() && !window_.isActiveWindow()) {
+                    // Alguien está usando el equipo y Windows no cede el primer plano: sin foco no hay flecha que mirar (que
+                    // todas las medidas tengan la suya lo comprueba, sin foco, el paso «Cada medida de cada herramienta…»).
+                    current_->detail += QStringLiteral(" OMITIDO: Windows no dio el foco a la ventana");
+                    if (QPushButton* cancel = button(QStringLiteral("Cancelar"))) {
+                        cancel->click();
+                    }
+                    settle(200);
+                    undoAll();
+                    return;
+                }
+                // La flecha sale cuando el foco asienta y el visor repinta: se espera a verla, no un tiempo fijo.
+                for (int attempt = 0; attempt < 10 && turquoise(true) <= withoutExact + kMinArrowPixels; ++attempt) {
+                    settle(200);
+                }
                 const long with = turquoise();
                 const long withExact = turquoise(true);
                 expect(box->hasFocus(), QStringLiteral("el cuadro no recibió el foco"));
@@ -1170,7 +1295,7 @@ int InterfaceCheck::run()
     };
     arrowCheck(QStringLiteral("Caja"), window_.boxAction_, 3);
     arrowCheck(QStringLiteral("Cilindro"), window_.cylinderAction_, 3);
-    arrowCheck(QStringLiteral("Rosca"), window_.threadAction_, 2);
+    arrowCheck(QStringLiteral("Rosca"), window_.threadAction_, 3);
     arrowCheck(QStringLiteral("Engranaje"), window_.gearAction_, 2);
     arrowCheck(QStringLiteral("Plano (ángulo)"), window_.planeAction_, 1, false, 30.0);
     arrowCheck(QStringLiteral("Mover cuerpo (X)"), window_.moveAction_, 0, true, 20.0);
@@ -1180,6 +1305,16 @@ int InterfaceCheck::run()
     arrowCheck(QStringLiteral("Engranaje (ángulo de presión)"), window_.gearAction_, 5);
     arrowCheck(QStringLiteral("Engranaje (giro inicial)"), window_.gearAction_, 4, false, 30.0);
     arrowCheck(QStringLiteral("Engranaje (ángulo de hélice)"), window_.gearAction_, 8, false, 15.0);
+    arrowCheck(QStringLiteral("Redondeo (radio)"), window_.filletAction_, 0, true, 2.0, [&](const render::ModelSelection& s) {
+        if (auto* tool = dynamic_cast<EdgeTool*>(window_.tool_.get())) {
+            tool->selectionChanged(s);
+        }
+    });
+    arrowCheck(QStringLiteral("Vaciado (espesor)"), window_.shellAction_, 0, true, 2.0, [&](const render::ModelSelection& s) {
+        if (auto* tool = dynamic_cast<ShellTool*>(window_.tool_.get())) {
+            tool->selectionChanged(s);
+        }
+    });
     for (QAction* action : generators) {
         const QString name = action->text();
         if (name.contains(QStringLiteral("Caja con tapa")) || name.contains(QStringLiteral("Lightbox"))) {
@@ -1189,6 +1324,393 @@ int InterfaceCheck::run()
             arrowCheck(name + QStringLiteral(" (módulo)"), action, 0);
         }
     }
+
+    // Colocar un cuerpo nuevo arrastrando las flechas X e Y: la posición cambia al arrastrar (con la sombra siguiendo, sin
+    // recalcular), y al soltar el cuerpo se calcula en su sitio nuevo.
+    step(QStringLiteral("Colocar un engranaje arrastrando las flechas"), [&] {
+        blocking(QStringLiteral("abrir Engranaje"), [&] { window_.gearAction_->trigger(); });
+        waitIdle();
+        settle(200);
+        auto* tool = dynamic_cast<GearTool*>(window_.tool_.get());
+        expect(tool != nullptr, QStringLiteral("no se abrió Engranaje"));
+        if (tool == nullptr) {
+            return;
+        }
+        auto* viewport = window_.viewport_;
+        blocking(QStringLiteral("agarrar la flecha X"), [&] { emit viewport->gizmoPressed(0); });
+        blocking(QStringLiteral("arrastrar la flecha X"), [&] { emit viewport->gizmoDragged(0, 40.0); });
+        expect(std::abs(tool->placement_.x->value() - 40.0) < 0.01, QStringLiteral("la flecha X no cambió la posición X (%1)").arg(tool->placement_.x->value()));
+        blocking(QStringLiteral("arrastrar la flecha X más"), [&] { emit viewport->gizmoDragged(0, 55.0); });
+        expect(std::abs(tool->placement_.x->value() - 55.0) < 0.01, QStringLiteral("la flecha X no siguió al cursor (%1)").arg(tool->placement_.x->value()));
+        blocking(QStringLiteral("soltar la flecha"), [&] { emit viewport->gizmoReleased(0); });
+        settle(300);
+        waitIdle();
+        expect(std::abs(tool->placement_.x->value() - 55.0) < 0.01, QStringLiteral("al soltar la posición X cambió (%1)").arg(tool->placement_.x->value()));
+        expect(tool->okButton_ != nullptr && tool->okButton_->isEnabled(), QStringLiteral("tras soltar no hay vista previa válida"));
+        blocking(QStringLiteral("cancelar la herramienta"), [&] { window_.finishTool(false); });
+        waitIdle();
+        undoAll();
+    });
+
+    // Aislamiento (ACID): si otra ventana guardó el mismo archivo, guardar no lo pisa sin preguntar; un cambio solo de fecha no
+    // cuenta. Y los nombres de los cuerpos recién generados entran en el archivo aunque se guarde antes de acabar el cálculo.
+    step(QStringLiteral("Guardar: detecta que el archivo cambió en el disco y espera los nombres"), [&] {
+        const std::filesystem::path path = std::filesystem::temp_directory_path() / "nufiocad-prueba-disco.nuf";
+        std::error_code ignored;
+        std::filesystem::remove(path, ignored);
+        for (QAction* action : window_.generatorActions_) {
+            if (action->text() == QStringLiteral("Caja con tapa")) {
+                blocking(QStringLiteral("abrir el generador"), [&] { action->trigger(); });
+                waitIdle();
+                blocking(QStringLiteral("aceptar"), [&] { window_.finishTool(true); });
+                expect(window_.writeTo(path), QStringLiteral("no se pudo guardar"));  // sin esperar a que acabe el cálculo
+            }
+        }
+        document::Document saved;
+        io::ViewState view;
+        io::loadDocument(path, saved, view);
+        expect(view.warning.empty(), QStringLiteral("el archivo recién guardado no coincide con su huella"));
+        int named = 0;
+        for (const auto& [key, info] : saved.bodyInfo()) {
+            named += info.name == "Caja" || info.name == "Tapa" ? 1 : 0;
+        }
+        expect(named == 2, QStringLiteral("los nombres de los cuerpos no se guardaron (%1 de 2)").arg(named));
+        expect(!window_.changedOnDisk(), QStringLiteral("dice que cambió en el disco nada más guardar"));
+        std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + std::chrono::seconds(10), ignored);
+        expect(!window_.changedOnDisk(), QStringLiteral("un cambio solo de fecha cuenta como cambio"));
+        document::Document other;
+        io::saveDocument(path, other, {});
+        expect(window_.changedOnDisk(), QStringLiteral("no detecta que otra ventana guardó el archivo"));
+        expect(window_.writeTo(path), QStringLiteral("no se pudo sobrescribir"));
+        expect(!window_.changedOnDisk(), QStringLiteral("tras sobrescribir sigue diciendo que cambió"));
+        waitIdle();
+        undoAll();
+        window_.path_.clear();
+        window_.stamp_.reset();
+        window_.commands_.clear();
+        window_.commands_.markSaved();
+        window_.updateTitle();
+        std::filesystem::remove(path, ignored);
+    });
+
+    // Heurísticas de usabilidad que se pueden comprobar solas: atajos y letras de menú que no chocan (consistencia), ayuda en
+    // cada acción (reconocer mejor que recordar), botones que se pueden acertar y menús que no abruman (diseño mínimo).
+    step(QStringLiteral("Heurísticas: atajos, menús, ayudas y tamaños"), [&] {
+        QStringList findings;
+        const auto plain = [](QString text) { return text.remove(QLatin1Char('&')); };
+        // Atajos: dos acciones disponibles a la vez no pueden compartirlo.
+        std::map<QString, QStringList> byShortcut;
+        for (const QAction* action : window_.findChildren<QAction*>()) {
+            for (const QKeySequence& key : action->shortcuts()) {
+                if (!key.isEmpty() && action->isEnabled()) {
+                    byShortcut[key.toString()] << plain(action->text());
+                }
+            }
+        }
+        for (auto& [key, names] : byShortcut) {
+            names.removeDuplicates();
+            if (names.size() > 1) {
+                findings << QStringLiteral("atajo %1 repetido: %2").arg(key, names.join(QStringLiteral(" / ")));
+            }
+        }
+        // Menús: letra de acceso repetida, acciones sin ayuda y demasiadas entradas.
+        const auto review = [&](const QList<QAction*>& actions, const QString& where, const auto& self) -> void {
+            std::map<QChar, QStringList> letters;
+            int entries = 0;
+            for (QAction* action : actions) {
+                if (action->isSeparator() || !action->isVisible()) {
+                    continue;
+                }
+                ++entries;
+                const qsizetype mark = action->text().indexOf(QLatin1Char('&'));
+                if (mark >= 0 && mark + 1 < action->text().size()) {
+                    letters[action->text().at(mark + 1).toLower()] << plain(action->text());
+                }
+                if (action->menu() != nullptr) {
+                    self(action->menu()->actions(), where + QStringLiteral(" › ") + plain(action->text()), self);
+                } else if (!action->toolTip().contains(QStringLiteral("<br>")) && !action->isCheckable()) {
+                    findings << QStringLiteral("sin ayuda: %1 › %2").arg(where, plain(action->text()));
+                }
+            }
+            for (const auto& [letter, names] : letters) {
+                if (names.size() > 1) {
+                    findings << QStringLiteral("letra «%1» repetida en %2: %3").arg(letter).arg(where, names.join(QStringLiteral(" / ")));
+                }
+            }
+            if (entries > 22) {
+                findings << QStringLiteral("menú largo (%1 entradas): %2").arg(entries).arg(where);
+            }
+        };
+        review(window_.menuBar()->actions(), QStringLiteral("Barra"), review);
+        // Botones visibles: al menos 20 px de alto y de ancho, y con nombre o ayuda (los de solo icono).
+        for (const QAbstractButton* button : window_.findChildren<QAbstractButton*>()) {
+            if (!button->isVisible() || qobject_cast<const QCheckBox*>(button) != nullptr) {
+                continue;
+            }
+            const QString name = !button->text().isEmpty() ? button->text() : button->toolTip();
+            const QString parent = button->parentWidget() != nullptr ? QString::fromLatin1(button->parentWidget()->metaObject()->className()) : QString();
+            if (parent.contains(QStringLiteral("DockWidgetTitle")) || parent.contains(QStringLiteral("QDockWidget")) || parent.contains(QStringLiteral("QTabBar"))) {
+                continue;  // los de Qt
+            }
+            if (button->width() < 20 || button->height() < 20) {
+                findings << QStringLiteral("botón pequeño (%1×%2): %3 [%4]").arg(button->width()).arg(button->height()).arg(name, parent);
+            }
+            if (name.isEmpty()) {
+                findings << QStringLiteral("botón sin nombre ni ayuda [%1 %2]").arg(parent, button->objectName());
+            }
+        }
+        expect(findings.isEmpty(), findings.join(QStringLiteral("; ")));
+    });
+
+    // Consistencia: en todas las herramientas, cada medida que se puede escribir se señala en la vista con su flecha o su arco.
+    step(QStringLiteral("Cada medida de cada herramienta tiene su flecha"), [&] {
+        expect(openChangeAccept(window_.boxAction_, 3) == 1, QStringLiteral("no se creó la caja de apoyo"));
+        QStringList missing;
+        int checked = 0;
+        // Sin dibujo a propósito: cantidades, factores y holguras de centésimas.
+        const std::vector<std::string> exempt = {"count", "profileShift", "mateTeeth", "backlash", "endScale"};
+        const auto review = [&](const QString& name) {
+            FeatureTool* tool = window_.tool_.get();
+            if (tool == nullptr) {
+                missing << name + QStringLiteral(": no abrió");
+                return;
+            }
+            const auto* generator = dynamic_cast<GeneratorTool*>(tool);
+            for (const auto& [key, box] : tool->arrowBoxes_) {
+                if (!box->isVisibleTo(tool->panel()) || std::ranges::find(exempt, key) != exempt.end()) {
+                    continue;
+                }
+                ++checked;
+                if (!tool->dimensionArrow(key) && !tool->dimensionArc(key)) {
+                    missing << name + QStringLiteral(" · ") + QString::fromStdString(key);
+                }
+            }
+            if (generator != nullptr) {
+                for (const GeneratorTool::Row& row : generator->rows_) {
+                    const bool tracked = std::ranges::any_of(tool->arrowBoxes_, [&](const auto& b) { return b.first == row.field.key; });
+                    if (row.field.kind == document::GeneratorField::Kind::Length && row.widget->isVisibleTo(tool->panel()) && !tracked &&
+                        row.field.key != "juego" && row.field.key != "adelgazar") {
+                        missing << name + QStringLiteral(" · ") + QString::fromStdString(row.field.key) + QStringLiteral(" (sin flecha)");
+                    }
+                }
+            } else {
+                for (QDoubleSpinBox* box : tool->panel()->findChildren<QDoubleSpinBox*>()) {
+                    const bool tracked = std::ranges::any_of(tool->arrowBoxes_, [&](const auto& b) { return b.second == box; });
+                    if (!tracked && box->isVisibleTo(tool->panel())) {
+                        missing << name + QStringLiteral(" · un cuadro numérico sin registrar (%1)").arg(box->value());
+                    }
+                }
+            }
+        };
+        const std::vector<std::pair<QString, QAction*>> all = {
+            {QStringLiteral("Caja"), window_.boxAction_},       {QStringLiteral("Cilindro"), window_.cylinderAction_},
+            {QStringLiteral("Engranaje"), window_.gearAction_}, {QStringLiteral("Rosca"), window_.threadAction_},
+            {QStringLiteral("Plano"), window_.planeAction_},    {QStringLiteral("Mover"), window_.moveAction_},
+            {QStringLiteral("Patrón"), window_.patternAction_}, {QStringLiteral("Dividir"), window_.splitAction_}};
+        for (const auto& [name, action] : all) {
+            blocking(QStringLiteral("abrir ") + name, [&] { action->trigger(); });
+            waitIdle();
+            review(name);
+            blocking(QStringLiteral("cerrar ") + name, [&] { window_.finishTool(false); });
+            waitIdle();
+        }
+        for (QAction* action : window_.generatorActions_) {
+            blocking(QStringLiteral("abrir ") + action->text(), [&] { action->trigger(); });
+            waitIdle();
+            review(action->text());
+            blocking(QStringLiteral("cerrar ") + action->text(), [&] { window_.finishTool(false); });
+            waitIdle();
+        }
+        expect(missing.isEmpty(), QStringLiteral("sin flecha: ") + missing.join(QStringLiteral(", ")));
+        current_->detail += QStringLiteral(" medidas revisadas: %1").arg(checked);
+        undoAll();
+    });
+
+    // Fiabilidad: abrir una operación para editarla y aceptar sin tocar nada no puede cambiarla (el redondeo de un hueco
+    // generado o la altura de una rosca se perdían). Se prueba con todo lo que sacan los generadores.
+    step(QStringLiteral("Editar sin tocar nada no cambia la operación"), [&] {
+        QStringList changed;
+        int checked = 0;
+        for (QAction* action : window_.generatorActions_) {
+            expect(openChangeAccept(action, 0) >= 1, QStringLiteral("no añadió operaciones: ") + action->text());
+            waitIdle();
+            std::vector<document::FeatureId> ids;
+            std::vector<std::string> seen;
+            for (std::size_t i = 0; i < window_.document_.featureCount(); ++i) {
+                const document::Feature& f = window_.document_.feature(i);
+                // Una de cada clase de operación por generador (las demás se editan igual).
+                std::string kind = std::to_string(int(f.kind()));
+                for (const auto& [key, expression] : f.expressions) {
+                    kind += key;
+                }
+                if ((f.kind() == document::FeatureKind::Box || f.kind() == document::FeatureKind::Cylinder ||
+                     f.kind() == document::FeatureKind::Gear || f.kind() == document::FeatureKind::Thread ||
+                     f.kind() == document::FeatureKind::Extrude) &&
+                    std::ranges::find(seen, kind) == seen.end()) {
+                    seen.push_back(kind);
+                    ids.push_back(f.id());
+                }
+            }
+            for (const document::FeatureId id : ids) {
+                std::unique_ptr<document::Feature> before = window_.document_.findFeature(id)->clone();
+                blocking(QStringLiteral("editar"), [&] { window_.activateFeature(id); });
+                settle(60);
+                FeatureTool* tool = window_.tool_.get();
+                if (tool == nullptr || dynamic_cast<GeneratorTool*>(tool) != nullptr) {
+                    changed << QString::fromStdString(before->name()) + QStringLiteral(": no se abrió su herramienta");
+                    continue;
+                }
+                std::unique_ptr<document::Feature> after = tool->make();
+                ++checked;
+                if (!after) {
+                    changed << QString::fromStdString(before->name()) + QStringLiteral(": no se pudo rehacer");
+                } else {
+                    const auto a = before->numericFields();
+                    const auto b = after->numericFields();
+                    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) {
+                        // Con dos decimales en el cuadro, media centésima de redondeo es lo normal.
+                        if (std::abs(a[i].get() - b[i].get()) > 6e-3 && !before->expressions.contains(a[i].key)) {
+                            changed << QStringLiteral("%1 · %2: %3 → %4").arg(QString::fromStdString(before->name()), QString::fromStdString(a[i].label))
+                                           .arg(a[i].get()).arg(b[i].get());
+                        }
+                    }
+                    for (const auto& [key, expression] : before->expressions) {
+                        // Un número a secas («0», «-1») pasa a ser el valor del cuadro: lo que no puede perderse es un vínculo.
+                        const auto value = std::ranges::find_if(b, [&](const auto& n) { return n.key == key; });
+                        const bool linked = !document::expressionNames(expression).empty();
+                        if (!linked && value != b.end() && value->scale == 1.0 &&
+                            std::abs(value->get() - document::evaluateExpression(expression, window_.document_.lookup())) > 6e-3) {
+                            changed << QStringLiteral("%1 · %2 ya no vale %3").arg(QString::fromStdString(before->name()), QString::fromStdString(key),
+                                                                                 QString::fromStdString(expression));
+                        }
+                        if (linked && !after->expressions.contains(key)) {
+                            changed << QStringLiteral("%1 · perdió la expresión de %2").arg(QString::fromStdString(before->name()), QString::fromStdString(key));
+                        }
+                    }
+                }
+                blocking(QStringLiteral("cerrar"), [&] { window_.finishTool(false); });
+                settle(60);
+            }
+            waitIdle();
+            undoAll();
+        }
+        expect(changed.isEmpty(), QStringLiteral("cambian al editar: ") + changed.mid(0, 12).join(QStringLiteral(", ")));
+        current_->detail += QStringLiteral(" operaciones revisadas: %1").arg(checked);
+    });
+
+    // El bote de rosca (lo que más tardaba): abrir el formulario con sus valores de fábrica y tener la vista previa sin
+    // errores, y poder aceptar.
+    step(QStringLiteral("Bote con tapa: la vista previa sale rápido y sin avisos"), [&] {
+        for (QAction* action : window_.generatorActions_) {
+            if (action->text() != QStringLiteral("Bote con tapa")) {
+                continue;
+            }
+            QSettings().remove(QStringLiteral("generator/bote-con-tapa"));
+            QElapsedTimer timer;
+            timer.start();
+            blocking(QStringLiteral("abrir el bote"), [&] { action->trigger(); });
+            expect(waitFor([this] { return window_.tool_ != nullptr && !window_.tool_->previewing(); }, 30000),
+                   QStringLiteral("la vista previa no terminó"));
+            const qint64 preview = timer.elapsed();
+            expect(window_.tool_->okButton_->isEnabled(), QStringLiteral("la vista previa no deja aceptar"));
+            timer.restart();
+            blocking(QStringLiteral("aceptar"), [&] { window_.finishTool(true); });
+            expect(waitFor([this] { return !window_.document_.computing(); }, 30000), QStringLiteral("no terminó de calcularse"));
+            const qint64 accepted = timer.elapsed();
+            waitIdle();
+            for (std::size_t i = 0; i < window_.document_.featureCount(); ++i) {
+                const auto& status = window_.document_.status(window_.document_.feature(i).id());
+                expect(status.health == document::Health::Ok, QString::fromStdString(window_.document_.feature(i).name() + ": " + status.message));
+            }
+            current_->detail += QStringLiteral(" vista previa %1 ms, aceptar %2 ms").arg(preview).arg(accepted);
+            undoAll();
+        }
+    });
+
+    // Redondeo: una cara elige todas sus aristas; dos caras elegidas eligen solo la arista donde se unen; quitar una vuelve
+    // a las de la otra. La zona de captura de aristas es más ancha mientras la herramienta está abierta.
+    step(QStringLiteral("Redondeo: dos caras eligen la arista donde se unen"), [&] {
+        expect(openChangeAccept(window_.boxAction_, 3) == 1, QStringLiteral("no se creó la caja de apoyo"));
+        blocking(QStringLiteral("abrir Redondeo"), [&] { window_.filletAction_->trigger(); });
+        waitIdle();
+        auto* tool = dynamic_cast<EdgeTool*>(window_.tool_.get());
+        expect(tool != nullptr, QStringLiteral("no se abrió Redondeo"));
+        if (tool == nullptr || window_.document_.result().bodies.empty()) {
+            undoAll();
+            return;
+        }
+        const geometry::Shape shape = window_.document_.result().bodies.front().shape;
+        const std::string key = window_.document_.result().bodies.front().key;
+        // Al barrer el cursor sobre la pieza, alguna arista se marca en naranja (y se ve en pantalla).
+        blocking(QStringLiteral("encuadrar"), [&] { window_.viewport_->fitAll(); });
+        settle(300);
+        bool marked = false;
+        long orange = 0;
+        for (int y = window_.viewport_->height() / 3; y <= 2 * window_.viewport_->height() / 3 && !marked; y += window_.viewport_->height() / 9) {
+            for (int x = 0; x < window_.viewport_->width() && !marked; x += 8) {
+                const QPointF at(x, y);
+                QMouseEvent move(QEvent::MouseMove, at, at, Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(window_.viewport_, &move);
+                settle(25);  // el cuadro que decide qué hay bajo el cursor
+                if (window_.viewport_->edgeHoverActive()) {
+                    marked = true;
+                    settle(100);
+                    const QImage image = window_.viewport_->grabFramebuffer();
+                    for (int py = 0; py < image.height(); ++py) {
+                        for (int px = 0; px < image.width(); ++px) {
+                            const QColor c = image.pixelColor(px, py);
+                            if (std::abs(c.red() - 0xF2) < 14 && std::abs(c.green() - 0xA3) < 14 && std::abs(c.blue() - 0x4B) < 14) {
+                                ++orange;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        expect(marked, QStringLiteral("al acercar el cursor a una arista no se marcó ninguna"));
+        expect(!marked || orange > 30, QStringLiteral("la arista marcada no se ve en naranja (%1 píxeles)").arg(orange));
+        // Dos caras vecinas: comparten exactamente una arista.
+        int a = -1;
+        int b = -1;
+        int shared = -1;
+        for (int i = 0; i < shape.faceCount() && a < 0; ++i) {
+            for (int j = i + 1; j < shape.faceCount() && a < 0; ++j) {
+                std::vector<int> common;
+                const std::vector<int> ei = shape.faceEdges(i);
+                for (const int e : shape.faceEdges(j)) {
+                    if (std::ranges::find(ei, e) != ei.end()) {
+                        common.push_back(e);
+                    }
+                }
+                if (common.size() == 1) {
+                    a = i;
+                    b = j;
+                    shared = common.front();
+                }
+            }
+        }
+        expect(a >= 0, QStringLiteral("la caja no tiene dos caras vecinas"));
+        if (a >= 0) {
+            const auto pick = [&](int face) {
+                render::ModelSelection s;
+                s.faces.push_back({key, shape.faceRef(face)});
+                blocking(QStringLiteral("elegir una cara"), [&] { tool->selectionChanged(s); });
+                waitIdle();
+            };
+            pick(a);
+            expect(tool->edges_.size() == shape.faceEdges(a).size(), QStringLiteral("una cara no eligió todas sus aristas"));
+            pick(b);
+            expect(tool->edges_.size() == 1 && tool->edges_.front() == shape.edgeRef(shared),
+                   QStringLiteral("dos caras no dejaron solo su arista común (%1)").arg(tool->edges_.size()));
+            pick(b);  // quitar una vuelve a las de la otra
+            expect(tool->edges_.size() == shape.faceEdges(a).size(), QStringLiteral("quitar una cara no volvió a las de la otra"));
+            pick(a);
+            expect(tool->edges_.empty(), QStringLiteral("quitar la última cara no vació la elección"));
+        }
+        window_.finishTool(false);
+        waitIdle();
+        undoAll();
+    });
 
     // La vista previa de un generador es azul translúcida y, al terminar de calcular, no queda el «Calculando…».
     step(QStringLiteral("Vista previa translúcida de un generador"), [&] {
@@ -1325,10 +1847,8 @@ int InterfaceCheck::run()
                 move->click();
             }
             // Mover: arrastrar la flecha X 12,5 mm.
-            blocking(QStringLiteral("arrastrar la flecha X"), [&] {
-                emit window_.viewport_->gizmoPressed(0);
-                emit window_.viewport_->gizmoDragged(0, 12.5);
-            });
+            blocking(QStringLiteral("agarrar la flecha X"), [&] { emit window_.viewport_->gizmoPressed(0); });
+            blocking(QStringLiteral("arrastrar la flecha X"), [&] { emit window_.viewport_->gizmoDragged(0, 12.5); });
             settle(400);
             // La sombra (azul translúcida) se ve mientras se arrastra: antes de quitar el redibujado forzado se veía, y al
             // quitarlo la vista no se enteraba de que había cambiado (771 píxeles azulados, solo las flechas, contra 137 000).
@@ -1590,6 +2110,85 @@ int InterfaceCheck::run()
             }
             waitFor([this] { return window_.tool_ == nullptr; }, 10000);
         }
+        undoAll();
+    });
+
+    // Timeline con muchas operaciones: la barra deja ver las de la derecha, y varias seguidas se borran o se mueven juntas
+    // (un solo Deshacer las devuelve).
+    step(QStringLiteral("Timeline: barra de desplazamiento y varias operaciones a la vez"), [&] {
+        // Los botones de reproducción llevan los iconos de la interfaz (no símbolos de texto).
+        for (const char* name : {"timelineStart", "timelinePrevious", "timelinePlay", "timelineNext", "timelineEnd"}) {
+            const auto* button = window_.findChild<QToolButton*>(QString::fromLatin1(name));
+            expect(button != nullptr && !button->icon().isNull() && button->text().isEmpty(),
+                   QStringLiteral("el botón %1 no lleva un icono").arg(QString::fromLatin1(name)));
+        }
+        constexpr int kCount = 24;
+        // En una ventana baja la timeline se esconde sola (según la pantalla, la de la prueba puede serlo).
+        const QSize size = window_.size();
+        if (window_.timelineDock_->isHidden()) {
+            window_.resize(std::max(size.width(), 1280), std::max(size.height(), 760));
+            window_.timelineDock_->show();
+            settle(200);
+        }
+        for (int i = 0; i < kCount; ++i) {
+            auto box = std::make_unique<document::BoxFeature>();
+            box->base.origin = document::OriginPlane::XY;
+            box->x = 12.0 * i;
+            blocking(QStringLiteral("agregar una caja"),
+                     [&] { window_.commands_.push(std::make_unique<commands::AddFeature>(std::move(box))); });
+        }
+        settle(100);
+        const auto idAt = [&](std::size_t i) { return window_.document_.feature(i).id(); };
+        const auto order = [&] {
+            std::vector<document::FeatureId> ids;
+            for (std::size_t i = 0; i < window_.document_.featureCount(); ++i) {
+                ids.push_back(idAt(i));
+            }
+            return ids;
+        };
+        const std::vector<document::FeatureId> original = order();
+        expect(original.size() == std::size_t(kCount), QStringLiteral("no hay %1 operaciones").arg(kCount));
+        if (original.size() != std::size_t(kCount)) {
+            undoAll();
+            return;
+        }
+        // La timeline más ancha que la ventana: hay barra y llega hasta la última ficha.
+        auto* area = qobject_cast<QAbstractScrollArea*>(window_.timeline_->parentWidget()->parentWidget());
+        expect(area != nullptr && area->horizontalScrollBar()->maximum() > 0,
+               QStringLiteral("la timeline no tiene barra de desplazamiento con %1 operaciones (pista %2, mínimo %3, ancho %4, visible %5)").arg(kCount).arg(window_.timeline_->sizeHint().width()).arg(window_.timeline_->minimumSizeHint().width()).arg(window_.timeline_->width()).arg(window_.timeline_->isVisible()));
+        if (area != nullptr) {
+            area->horizontalScrollBar()->setValue(area->horizontalScrollBar()->maximum());
+            settle(50);
+            expect(window_.timeline_->width() >= 2 * 10 + kCount * 82,
+                   QStringLiteral("la timeline no cabe entera en su desplazamiento (%1)").arg(window_.timeline_->width()));
+        }
+        window_.timeline_->select({original[5], original[6], original[7]});
+        // Borrar tres seguidas con Supr: un paso, y deshacer las devuelve en su sitio.
+        window_.timeline_->select({original[5], original[6], original[7]});
+        QKeyEvent del(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
+        QApplication::sendEvent(window_.timeline_, &del);
+        settle(100);
+        expect(window_.document_.featureCount() == std::size_t(kCount - 3), QStringLiteral("Supr no borró las tres"));
+        window_.commands_.undo();
+        settle(100);
+        expect(order() == original, QStringLiteral("un Deshacer no devolvió las tres operaciones en su sitio"));
+        // Mover un bloque de tres a la derecha (hueco 12) y a la izquierda (hueco 0); cada vez un solo Deshacer.
+        window_.moveFeatures({original[2], original[3], original[4]}, 12);
+        settle(100);
+        std::vector<document::FeatureId> expected = original;
+        std::rotate(expected.begin() + 2, expected.begin() + 5, expected.begin() + 12);
+        expect(order() == expected, QStringLiteral("el bloque no quedó en el hueco de la derecha, en su orden"));
+        window_.commands_.undo();
+        settle(100);
+        expect(order() == original, QStringLiteral("deshacer el movimiento no restauró el orden"));
+        window_.moveFeatures({original[10], original[11], original[12]}, 0);
+        settle(100);
+        expected = original;
+        std::rotate(expected.begin(), expected.begin() + 10, expected.begin() + 13);
+        expect(order() == expected, QStringLiteral("el bloque no quedó al principio, en su orden"));
+        window_.commands_.undo();
+        settle(100);
+        expect(order() == original, QStringLiteral("deshacer el segundo movimiento no restauró el orden"));
         undoAll();
     });
 
@@ -2258,7 +2857,49 @@ int InterfaceCheck::run()
         }
         std::unique_ptr<ExportDialog> dialog;
         timed(QStringLiteral("abrir el diálogo"), [&] { dialog = std::make_unique<ExportDialog>(bodies, keys, &window_); });
-        // El conteo de triángulos y la revisión para imprimir corren en segundo plano: se espera a que terminen.
+        // Exportar no habla de impresión 3D (hay quien solo modela); Imprimir conserva su revisión y «Mi impresora».
+        const auto printWords = [](QDialog& shown) {
+            QStringList found;
+            const auto look = [&](const QString& text) {
+                for (const char* word : {"imprim", "impres", "slicer", "boquilla", "filamento", "voladizo", "cama x"}) {
+                    if (text.contains(QString::fromUtf8(word), Qt::CaseInsensitive)) {
+                        found << text;
+                        break;
+                    }
+                }
+            };
+            for (const QLabel* label : shown.findChildren<QLabel*>()) {
+                if (label->isVisibleTo(&shown)) {
+                    look(label->text());
+                }
+            }
+            for (const QGroupBox* box : shown.findChildren<QGroupBox*>()) {
+                if (box->isVisibleTo(&shown)) {
+                    look(box->title());
+                }
+            }
+            for (const QComboBox* combo : shown.findChildren<QComboBox*>()) {
+                for (int i = 0; i < combo->count(); ++i) {
+                    look(combo->itemText(i));
+                }
+            }
+            for (const QWidget* widget : shown.findChildren<QWidget*>()) {
+                if (widget->isVisibleTo(&shown)) {
+                    look(widget->toolTip());
+                }
+            }
+            return found;
+        };
+        const auto noPrinting = [&](const QString& when) {
+            const QStringList found = printWords(*dialog);
+            expect(found.isEmpty(), QStringLiteral("Exportar habla de impresión (%1): %2").arg(when, found.join(QStringLiteral(" / "))));
+        };
+        noPrinting(QStringLiteral("al abrir"));
+        {
+            ExportDialog print(bodies, keys, &window_, ExportDialog::Mode::Print);
+            expect(!printWords(print).isEmpty(), QStringLiteral("Imprimir perdió su revisión y su impresora"));
+        }
+        // El conteo de triángulos y la revisión de la malla corren en segundo plano: se espera a que terminen.
         const auto working = [&] {
             for (const QLabel* label : dialog->findChildren<QLabel*>()) {
                 if (label->text().startsWith(QStringLiteral("Contando")) || label->text().startsWith(QStringLiteral("Revisando"))) {
@@ -2276,6 +2917,8 @@ int InterfaceCheck::run()
             note(QStringLiteral("%1 listo en %2 ms").arg(what).arg(total.elapsed()));
         };
         finishWork(QStringLiteral("el conteo y la revisión iniciales"));
+        settle(1500);  // la revisión espera 250 ms y llega después: sus textos tampoco pueden hablar de impresión
+        noPrinting(QStringLiteral("tras revisar la malla"));
         if (QListWidget* list = dialog->findChild<QListWidget*>()) {
             for (int row = 0; row < list->count(); ++row) {
                 timed(QStringLiteral("quitar la marca de un cuerpo"), [&] { list->item(row)->setCheckState(Qt::Unchecked); });
@@ -2291,6 +2934,14 @@ int InterfaceCheck::run()
                 finishWork(QStringLiteral("el conteo en calidad Alta"));
                 timed(QStringLiteral("calidad Baja"), [&] { combo->setCurrentIndex(0); });
                 finishWork(QStringLiteral("el conteo en calidad Baja"));
+            }
+        }
+        for (QComboBox* combo : dialog->findChildren<QComboBox*>()) {
+            if (combo->itemText(0).startsWith(QStringLiteral("STL"))) {
+                for (int i = 0; i < combo->count(); ++i) {
+                    timed(QStringLiteral("cambiar el formato"), [&] { combo->setCurrentIndex(i); });
+                    noPrinting(combo->itemText(i));
+                }
             }
         }
         dialog.reset();
@@ -2402,23 +3053,10 @@ int InterfaceCheck::run()
         undoAll();
     });
 
-    // Lo que cuesta dibujar un cuadro de la vista vacía (el coste de base de la vista, sin pieza ni herramienta).
-    step(QStringLiteral("Coste de dibujar la vista vacía"), [&] {
-        waitIdle();
-        long total = 0;
-        constexpr int kFrames = 30;
-        for (int i = 0; i < kFrames; ++i) {
-            QElapsedTimer frame;
-            frame.start();
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-            window_.viewport_->update();
-            QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
-            total += frame.elapsed();
-        }
-        if (current_ != nullptr) {
-            current_->detail += QStringLiteral(" cuadro de la vista vacía: %1 ms").arg(total / kFrames);
-        }
-    });
+    // Los pasos extra de otros archivos (InterfaceCheck_<paquete>.cpp), antes de la comprobación final.
+    for (const ExtraStep& extra : sortedExtraSteps()) {
+        step(extra.name, [&] { extra.run(*this); });
+    }
 
     step(QStringLiteral("Al final todo está limpio"), [&] {
         expect(window_.document_.featureCount() == 0, QStringLiteral("quedan operaciones"));

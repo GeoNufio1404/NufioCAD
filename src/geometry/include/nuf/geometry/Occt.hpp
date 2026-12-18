@@ -69,6 +69,9 @@ struct EdgeOrigin {
 };
 
 // Cara plana de un perfil cerrado (con sus agujeros); nullopt si no se pudo.
+// Con «origins» (para modelar) lanza GeometryError si la región pasa dos veces
+// por un punto (figuras que se tocan en un punto) y el modelador no la da
+// válida; sin él la devuelve igual, para dibujarla.
 std::optional<TopoDS_Face> profileFace(const sketch::Sketch& sketch, const sketch::Profile& profile,
                                        const gp_Ax3& plane, std::vector<EdgeOrigin>* origins = nullptr);
 // Una cara por cada perfil cerrado del sketch.

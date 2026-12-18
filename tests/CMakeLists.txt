@@ -27,6 +27,7 @@ add_executable(nuf_tests
     test_sketch_open_figures.cpp
     test_sketch_point_tool.cpp
     test_sketch_edit_curves.cpp
+    test_sketch_tangent.cpp
     bench_sketch.cpp
     test_annotations_overlap.cpp
     test_gear_tuning.cpp
@@ -35,6 +36,9 @@ add_executable(nuf_tests
     test_sketch_text_info.cpp
     test_svg.cpp
     test_assembly.cpp
+    test_generators_audit.cpp
+    test_acid.cpp
+    test_profile_ref.cpp
     test_tutorial.cpp)
 
 nuf_set_warnings(nuf_tests)

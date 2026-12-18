@@ -1,5 +1,9 @@
 #include "ViewportImpl.hpp"
 
+#include <BRepMesh_IncrementalMesh.hxx>
+
+#include <algorithm>
+
 // Flechas de distancia y medida, gizmo de mover y girar, fantasma y líneas de ayuda.
 // Métodos de Viewport::Impl; el estado y las declaraciones están en ViewportImpl.hpp.
 
@@ -74,6 +78,7 @@ void Viewport::Impl::hideGizmo()
 {
     clearGizmoShapes();
     gizmoKind = Viewport::GizmoKind::None;
+    gizmoMask = 7;
     gizmoActive = -1;
     gizmoHiddenForZoom = false;
     if (gizmoSettle != nullptr) {
@@ -89,7 +94,7 @@ void Viewport::Impl::updateGizmoForZoom()
     const double pixel = pixelSize();
     const bool zooming = std::abs(pixel - gizmoLastPixel) > 1e-9 * std::max(pixel, 1e-12);
     gizmoLastPixel = pixel;
-    if (!gizmoShapes[0].IsNull() && std::abs(90.0 * pixel - gizmoBuiltSize) > 0.08 * gizmoBuiltSize) {
+    if (gizmoBuilt() && std::abs(90.0 * pixel - gizmoBuiltSize) > 0.08 * gizmoBuiltSize) {
         clearGizmoShapes();
         gizmoHiddenForZoom = true;
     }
@@ -124,9 +129,11 @@ void Viewport::Impl::showGizmo(Viewport::GizmoKind kind, const sketch::Vec3& ori
     shift.SetTranslation(gp_Vec(gp_Pnt(0.0, 0.0, 0.0), gizmoOrigin));
     const TopLoc_Location place(shift);
     // Mientras se arrastra solo cambia de lugar (rehacerlo cortaría el arrastre).
-    if (!gizmoShapes[0].IsNull() && gizmoKind == kind && (gizmoActive >= 0 || std::abs(size - gizmoBuiltSize) < 0.05 * gizmoBuiltSize)) {
+    if (gizmoBuilt() && gizmoKind == kind && (gizmoActive >= 0 || std::abs(size - gizmoBuiltSize) < 0.05 * gizmoBuiltSize)) {
         for (const Handle(AIS_Shape)& shape : gizmoShapes) {
-            context->SetLocation(shape, place);
+            if (!shape.IsNull()) {
+                context->SetLocation(shape, place);
+            }
         }
         return;
     }
@@ -136,6 +143,9 @@ void Viewport::Impl::showGizmo(Viewport::GizmoKind kind, const sketch::Vec3& ori
     gizmoBuiltSize = size;
     const Quantity_Color colors[3] = {rgb(0xE5, 0x48, 0x4D), rgb(0x46, 0xC4, 0x6E), rgb(0x4C, 0x8D, 0xF6)};
     for (int k = 0; k < 3; ++k) {
+        if (((gizmoMask >> k) & 1) == 0) {
+            continue;
+        }
         BRep_Builder builder;
         TopoDS_Compound shape;
         builder.MakeCompound(shape);
@@ -311,12 +321,20 @@ void Viewport::Impl::showGhost(const std::vector<geometry::Shape>& list, bool al
             continue;
         }
         any = true;
-        // Un cuerpo pesado (una rosca) sin malla tardaría segundos en dibujarse aquí: su sombra es su caja.
-        if (geometry::hasHeavySurface(body) && !geometry::hasMesh(body)) {
+        // Un cuerpo pesado (una rosca) o con muchas caras (un engranaje) que aún no tiene malla tardaría en dibujarse aquí: su
+        // sombra es su caja. Con la malla que ya hizo el visor en segundo plano se dibuja su forma, sin esperar.
+        if (!geometry::hasMesh(body) && (geometry::hasHeavySurface(body) || body.faceCount() > 60)) {
             const geometry::Box box = body.bounds();
-            builder.Add(shape, BRepPrimAPI_MakeBox(gp_Pnt(box.min.x, box.min.y, box.min.z),
-                                                   gp_Pnt(box.max.x, box.max.y, box.max.z)).Shape());
+            const TopoDS_Shape crate = BRepPrimAPI_MakeBox(gp_Pnt(box.min.x, box.min.y, box.min.z),
+                                                           gp_Pnt(box.max.x, box.max.y, box.max.z)).Shape();
+            BRepMesh_IncrementalMesh(crate, 1.0);
+            builder.Add(shape, crate);
         } else {
+            if (!geometry::hasMesh(body)) {
+                const geometry::Box box = body.bounds();
+                const double size = std::max({box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z});
+                BRepMesh_IncrementalMesh(geometry::occtShape(body), std::max(0.02, size / 300.0), false, 0.4);
+            }
             builder.Add(shape, geometry::occtShape(body));
         }
     }
@@ -326,6 +344,8 @@ void Viewport::Impl::showGhost(const std::vector<geometry::Shape>& list, bool al
     ghost = new AIS_Shape(shape);
     ghost->SetColor(alert ? rgb(0xE5, 0x39, 0x35) : rgb(0x6C, 0xA6, 0xFF));
     ghost->SetTransparency(alert ? 0.15 : 0.55);
+    // Con la malla que ya tiene cada forma: si no, el visor la borra (es la misma del cuerpo) y la rehace en este hilo.
+    ghost->Attributes()->SetAutoTriangulation(false);
     ghost->Attributes()->SetFaceBoundaryDraw(false);
     context->Display(ghost, AIS_Shaded, -1, false);
 }
@@ -384,6 +404,59 @@ void Viewport::Impl::hideAlignmentLine()
         context->Remove(alignShape, false);
         alignShape.Nullify();
     }
+}
+
+void Viewport::Impl::setEdgeAssist(bool on)
+{
+    edgeAssist = on;
+    // 2 px es lo de fábrica; con la ayuda se agarra una arista desde unos píxeles más lejos (las aristas pesan más que las
+    // caras cuando están a la misma profundidad, así que ganan a la cara de detrás).
+    context->SetPixelTolerance(on ? 7 : 2);
+    if (!on) {
+        hideEdgeHover();
+    }
+}
+
+void Viewport::Impl::hideEdgeHover()
+{
+    if (!hoverEdge.IsNull()) {
+        context->Remove(hoverEdge, false);
+        hoverEdge.Nullify();
+        hoverEdgeShape.Nullify();
+        view->Invalidate();
+    }
+}
+
+bool Viewport::Impl::updateEdgeHover()
+{
+    if (!edgeAssist) {
+        return false;
+    }
+    TopoDS_Shape edge;
+    if (context->HasDetected()) {
+        const Handle(StdSelect_BRepOwner) owner = Handle(StdSelect_BRepOwner)::DownCast(context->DetectedOwner());
+        if (!owner.IsNull() && owner->HasShape() && owner->Shape().ShapeType() == TopAbs_EDGE
+            && bodyOf(context->DetectedInteractive()) != nullptr) {
+            edge = owner->Shape().Moved(owner->Location());
+        }
+    }
+    if (edge.IsNull()) {
+        const bool was = !hoverEdge.IsNull();
+        hideEdgeHover();
+        return was;
+    }
+    if (!hoverEdge.IsNull() && hoverEdgeShape.IsSame(edge)) {
+        return false;  // ya está marcada
+    }
+    hideEdgeHover();
+    hoverEdgeShape = edge;
+    hoverEdge = new AIS_Shape(edge);
+    hoverEdge->SetColor(rgb(0xF2, 0xA3, 0x4B));
+    hoverEdge->Attributes()->WireAspect()->SetWidth(5.0);
+    hoverEdge->SetZLayer(Graphic3d_ZLayerId_Topmost);
+    context->Display(hoverEdge, AIS_WireFrame, -1, false);  // sin modo de selección: solo se ve, no se agarra
+    view->Invalidate();
+    return true;
 }
 
 void Viewport::Impl::showAlignmentLine(const sketch::Vec3& from, const sketch::Vec3& to)

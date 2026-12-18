@@ -1,13 +1,30 @@
 #include <nuf/io/DocumentFile.hpp>
 
 #include <nuf/document/Features.hpp>
+#include <nuf/geometry/Exchange.hpp>
 
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <random>
+#include <string_view>
 #include <thread>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace nuf::io {
 
@@ -396,7 +413,15 @@ Json toJson(const std::vector<ProfileRef>& profiles)
 {
     Json result = Json::array();
     for (const ProfileRef& p : profiles) {
-        result.push_back({{"sketch", p.sketch}, {"outer", p.outer}});
+        Json item = {{"sketch", p.sketch}, {"outer", p.outer}};
+        if (p.located) {
+            // Un punto dentro de la región, su área y su centroide: distinguen las regiones que comparten curvas.
+            // Los archivos viejos y las versiones que no los conocen simplemente los ignoran.
+            item["point"] = {p.point.x, p.point.y};
+            item["area"] = p.area;
+            item["centroid"] = {p.centroid.x, p.centroid.y};
+        }
+        result.push_back(std::move(item));
     }
     return result;
 }
@@ -411,6 +436,20 @@ std::vector<ProfileRef> profilesOf(const Json& j)
                 throw NufError("Perfil mal formado");
             }
             p.outer.push_back(id.get<sk::EntityId>());
+        }
+        // Los campos de región llegaron después: faltan en los archivos viejos (y entonces solo valen las curvas).
+        if (jp.contains("point") && jp.contains("area") && jp.contains("centroid")) {
+            const Json& point = jp.at("point");
+            const Json& centroid = jp.at("centroid");
+            if (!point.is_array() || point.size() != 2 || !centroid.is_array() || centroid.size() != 2 ||
+                !point[0].is_number() || !point[1].is_number() || !centroid[0].is_number() ||
+                !centroid[1].is_number() || !jp.at("area").is_number()) {
+                throw NufError("Perfil mal formado");
+            }
+            p.located = true;
+            p.point = {point[0].get<double>(), point[1].get<double>()};
+            p.area = jp.at("area").get<double>();
+            p.centroid = {centroid[0].get<double>(), centroid[1].get<double>()};
         }
         result.push_back(std::move(p));
     }
@@ -646,14 +685,16 @@ FeatureRow rowOf(const Feature& f)
         const auto& c = static_cast<const CylinderFeature&>(f);
         row.type = "cylinder";
         params = {{"base", toJson(c.base)}, {"x", c.x}, {"y", c.y}, {"z", c.z}, {"diameter", c.diameter},
-                  {"height", c.height}, {"symmetric", c.symmetric},
+                  {"height", c.height}, {"symmetric", c.symmetric}, {"baseRound", c.baseRound},
+                  {"topChamfer", c.topChamfer},
+                  {"innerDiameter", c.innerDiameter},
                   {"operation", nameOf(kOperations, c.operation)}};
         break;
     }
     case FeatureKind::Thread: {
         const auto& t = static_cast<const ThreadFeature&>(f);
         row.type = "thread";
-        params = {{"base", toJson(t.base)}, {"x", t.x}, {"y", t.y}, {"clearance", t.clearance},
+        params = {{"base", toJson(t.base)}, {"x", t.x}, {"y", t.y}, {"z", t.z}, {"clearance", t.clearance},
                   {"diameter", t.spec.diameter}, {"pitch", t.spec.pitch},
                   {"length", t.spec.length}, {"leftHanded", t.spec.leftHanded},
                   {"operation", nameOf(kOperations, t.operation)}};
@@ -956,6 +997,9 @@ std::unique_ptr<Feature> featureOf(const FeatureRow& row, const NufFile& file)
         c->diameter = number(p, "diameter");
         c->height = number(p, "height");
         c->symmetric = p.at("symmetric").get<bool>();
+        c->baseRound = p.value("baseRound", 0.0);
+        c->topChamfer = p.value("topChamfer", 0.0);
+        c->innerDiameter = p.value("innerDiameter", 0.0);
         c->operation = parseEnum(kOperations, text(p, "operation"), "operación");
         feature = std::move(c);
     } else if (row.type == "thread") {
@@ -967,6 +1011,7 @@ std::unique_ptr<Feature> featureOf(const FeatureRow& row, const NufFile& file)
         }
         t->x = p.value("x", 0.0);  // los archivos anteriores no lo traen
         t->y = p.value("y", 0.0);
+        t->z = p.value("z", 0.0);
         t->clearance = p.value("clearance", 0.0);
         t->spec.diameter = number(p, "diameter");
         t->spec.pitch = number(p, "pitch");
@@ -1142,6 +1187,55 @@ ViewState viewOf(const Json& j)
     return v;
 }
 
+// Huella del contenido (FNV-1a de 64 bits, con el largo de cada pieza para que no se puedan correr de una a otra): detecta un
+// byte cambiado que SQLite y el JSON dan por bueno (un dígito de una medida).
+class Digest {
+public:
+    void add(std::string_view piece)
+    {
+        mix(std::to_string(piece.size()));
+        mix(piece);
+    }
+    std::string text() const
+    {
+        char buffer[17];
+        std::snprintf(buffer, sizeof buffer, "%016llx", static_cast<unsigned long long>(hash_));
+        return buffer;
+    }
+
+private:
+    void mix(std::string_view piece)
+    {
+        for (const char c : piece) {
+            hash_ = (hash_ ^ static_cast<unsigned char>(c)) * 1099511628211ULL;
+        }
+    }
+    unsigned long long hash_ = 14695981039346656037ULL;
+};
+
+std::string digestOf(const std::string& name, const std::string& marker, const std::string& nextId, const std::string& view,
+                     const std::optional<std::string>& bodies, const std::vector<FeatureRow>& rows,
+                     const std::vector<std::pair<std::string, std::string>>& parameters)
+{
+    Digest digest;
+    for (const std::string* piece : {&name, &marker, &nextId, &view}) {
+        digest.add(*piece);
+    }
+    digest.add(bodies ? *bodies : std::string());
+    for (const FeatureRow& row : rows) {
+        digest.add(std::to_string(row.id));
+        digest.add(row.type);
+        digest.add(row.name);
+        digest.add(row.suppressed ? "1" : "0");
+        digest.add(row.params);
+    }
+    for (const auto& [parameter, expression] : parameters) {
+        digest.add(parameter);
+        digest.add(expression);
+    }
+    return digest.text();
+}
+
 std::string metaOrThrow(const NufFile& file, const char* key)
 {
     const auto value = file.meta(key);
@@ -1151,12 +1245,50 @@ std::string metaOrThrow(const NufFile& file, const char* key)
     return *value;
 }
 
+// Reemplaza «to» por «from» de una vez (o queda el de antes, o el nuevo) y espera a que esté en el disco: si se va la luz justo
+// después de «Guardado», el archivo está.
+std::error_code replaceDurably(const std::filesystem::path& from, const std::filesystem::path& to)
+{
+#ifdef _WIN32
+    if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0) {
+        return {};
+    }
+    return {int(GetLastError()), std::system_category()};
+#else
+    std::error_code error;
+    std::filesystem::rename(from, to, error);
+    if (!error) {
+        // El cambio de nombre vive en la carpeta: también se baja al disco.
+        const int folder = ::open((to.has_parent_path() ? to.parent_path() : std::filesystem::path(".")).c_str(), O_RDONLY);
+        if (folder >= 0) {
+            ::fsync(folder);
+            ::close(folder);
+        }
+    }
+    return error;
+#endif
+}
+
+// Un nombre temporal que no usa nadie más: dos ventanas que guardan el mismo archivo a la vez no se pisan el temporal.
+std::filesystem::path temporaryFor(const std::filesystem::path& path)
+{
+    static std::atomic<unsigned> counter{0};
+#ifdef _WIN32
+    const unsigned long process = GetCurrentProcessId();
+#else
+    const unsigned long process = static_cast<unsigned long>(::getpid());
+#endif
+    std::filesystem::path temp = path;
+    temp += "." + std::to_string(process) + "-" + std::to_string(++counter) + ".guardando";
+    return temp;
+}
+
 // Con OneDrive o un antivirus mirando, el reemplazo puede fallar un instante.
 void replaceFile(const std::filesystem::path& from, const std::filesystem::path& to)
 {
     std::error_code error;
     for (int attempt = 0; attempt < 5; ++attempt) {
-        std::filesystem::rename(from, to, error);
+        error = replaceDurably(from, to);
         if (!error) {
             return;
         }
@@ -1177,6 +1309,7 @@ struct SavePlan::Impl {
     std::vector<std::pair<std::string, std::string>> parameters;
     std::vector<std::pair<std::string, std::shared_ptr<const std::string>>> imports;  // clave del blob y su BREP
     std::string thumbnail;
+    int schemaVersion = 1;
 };
 
 SavePlan prepareSave(const Document& document, const ViewState& view, const std::string& thumbnailPng)
@@ -1188,6 +1321,11 @@ SavePlan prepareSave(const Document& document, const ViewState& view, const std:
     plan->view = toJson(view).dump();
     for (std::size_t i = 0; i < document.featureCount(); ++i) {
         plan->rows.push_back(rowOf(document.feature(i)));
+        if (const auto* c = dynamic_cast<const CylinderFeature*>(&document.feature(i));
+            c != nullptr && (c->topChamfer > 0.0 || c->innerDiameter > 0.0 || c->expressions.contains("topChamfer")
+                             || c->expressions.contains("innerDiameter"))) {
+            plan->schemaVersion = 2;
+        }
     }
     for (const Parameter& p : document.parameters()) {
         plan->parameters.emplace_back(p.name, p.expression);
@@ -1223,16 +1361,21 @@ void writeSave(const std::filesystem::path& path, const SavePlan& savePlan)
         throw NufError("No hay nada que guardar");
     }
     const SavePlan::Impl& plan = *savePlan.impl;
-    std::filesystem::path temp = path;
-    temp += ".guardando";
+    const std::filesystem::path temp = temporaryFor(path);
     std::error_code ignored;
-    std::filesystem::remove(temp, ignored);
+    const auto removeTemp = [&] {
+        std::filesystem::remove(temp, ignored);
+        std::filesystem::path journal = temp;
+        journal += "-journal";
+        std::filesystem::remove(journal, ignored);
+    };
 
     try {
         {
             NufFile file = NufFile::create(temp);
             file.begin();
             try {
+                file.setSchemaVersion(plan.schemaVersion);
                 file.setMeta("nombre", plan.name);
                 file.setMeta("unidades", kUnits);
                 file.setMeta("marcador", plan.marker);
@@ -1240,6 +1383,7 @@ void writeSave(const std::filesystem::path& path, const SavePlan& savePlan)
                 file.setMeta("vista", plan.view);
                 file.writeFeatures(plan.rows);
                 file.writeParameters(plan.parameters);
+                file.setMeta("huella", digestOf(plan.name, plan.marker, plan.nextId, plan.view, plan.bodies, plan.rows, plan.parameters));
                 if (plan.bodies) {
                     file.setMeta("cuerpos", *plan.bodies);
                 }
@@ -1254,10 +1398,15 @@ void writeSave(const std::filesystem::path& path, const SavePlan& savePlan)
                 file.rollback();
                 throw;
             }
+            // Antes de tocar el archivo bueno, se comprueba que el nuevo está entero.
+            file.checkIntegrity();
+            if (file.readFeatures().size() != plan.rows.size() || file.readParameters().size() != plan.parameters.size()) {
+                throw NufError("Lo escrito no coincide con el diseño: no se reemplaza el archivo");
+            }
         }  // se cierra antes de moverlo (Windows no mueve un archivo abierto)
         replaceFile(temp, path);
     } catch (...) {
-        std::filesystem::remove(temp, ignored);
+        removeTemp();
         throw;
     }
 }
@@ -1271,7 +1420,7 @@ void saveDocument(const std::filesystem::path& path, const Document& document, c
 std::optional<std::string> readThumbnail(const std::filesystem::path& path) noexcept
 {
     try {
-        return NufFile::open(path).readBlob("thumbnail");
+        return NufFile::openReadOnly(path).readBlob("thumbnail");
     } catch (...) {
         return std::nullopt;
     }
@@ -1287,7 +1436,8 @@ void loadDocument(const std::filesystem::path& path, Document& document, ViewSta
     FeatureId nextId = 1;
     ViewState loadedView;
     try {
-        const NufFile file = NufFile::open(path);
+        const NufFile file = NufFile::openReadOnly(path);
+        file.checkIntegrity();
         const auto units = file.meta("unidades");
         if (units && *units != kUnits) {
             throw NufError("El archivo usa unidades que esta versión no admite: " + *units);
@@ -1296,8 +1446,16 @@ void loadDocument(const std::filesystem::path& path, Document& document, ViewSta
         marker = std::stoull(metaOrThrow(file, "marcador"));
         nextId = std::stoull(metaOrThrow(file, "siguiente_id"));
         loadedView = viewOf(Json::parse(metaOrThrow(file, "vista")));
-        for (const FeatureRow& row : file.readFeatures()) {
+        const std::vector<FeatureRow> rows = file.readFeatures();
+        for (const FeatureRow& row : rows) {
             features.push_back(featureOf(row, file));
+        }
+        // Los archivos anteriores no la llevan. Si no coincide, se abre igual (negarse sería perder el diseño) y se avisa.
+        if (const auto expected = file.meta("huella");
+            expected && *expected != digestOf(name, metaOrThrow(file, "marcador"), metaOrThrow(file, "siguiente_id"), metaOrThrow(file, "vista"),
+                                              file.meta("cuerpos"), rows, file.readParameters())) {
+            loadedView.warning = "El contenido del archivo no coincide con su huella: algún dato cambió desde que se guardó (disco, copia "
+                                 "interrumpida o edición a mano). Revisa las medidas antes de seguir, o abre una copia anterior";
         }
         if (const auto bodies = file.meta("cuerpos")) {
             const Json parsed = Json::parse(*bodies);  // con nombre: items() de un temporal queda colgando
@@ -1321,7 +1479,7 @@ void loadDocument(const std::filesystem::path& path, Document& document, ViewSta
     try {
         document.restore(std::move(name), std::move(features), marker, nextId, std::move(parameters));
         document.setBodyInfo(std::move(bodyInfo));
-    } catch (const std::invalid_argument& e) {
+    } catch (const std::exception& e) {
         throw NufError(std::string("El archivo está dañado: ") + e.what());
     }
     view = std::move(loadedView);
@@ -1330,7 +1488,8 @@ void loadDocument(const std::filesystem::path& path, Document& document, ViewSta
 std::string dumpDocument(const std::filesystem::path& path)
 {
     try {
-        const NufFile file = NufFile::open(path);
+        const NufFile file = NufFile::openReadOnly(path);
+        file.checkIntegrity();
         Json meta = Json::object();
         for (const auto& [key, value] : file.allMeta()) {
             // «vista» ya es JSON: se muestra anidado.
@@ -1341,12 +1500,180 @@ std::string dumpDocument(const std::filesystem::path& path)
             features.push_back({{"id", row.id}, {"type", row.type}, {"name", row.name},
                                 {"suppressed", row.suppressed}, {"params", Json::parse(row.params)}});
         }
-        return Json{{"meta", meta}, {"features", features}}.dump(2);
+        // Es para depurar: un nombre con bytes que no son UTF-8 (archivo dañado) se muestra como se pueda.
+        return Json{{"meta", meta}, {"features", features}}.dump(2, ' ', false, Json::error_handler_t::replace);
     } catch (const NufError&) {
         throw;
     } catch (const std::exception& e) {
         throw NufError(std::string("El archivo está dañado: ") + e.what());
     }
+}
+
+// ---------------------------------------------------------------------------
+// Portapapeles de cuerpos (A7)
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// Formato: cabecera, suma FNV-1a de 64 bits del resto (8 bytes) y el contenido. La suma se comprueba ANTES de leer nada: el lector
+// de BREP de OpenCASCADE no está protegido contra datos manipulados (puede caerse), así que unos bytes dañados no deben llegarle.
+constexpr std::string_view kClipboardMagic = "NUFCUERPOS2\n";
+constexpr std::uint32_t kClipboardMaxBodies = 10000;
+
+std::uint64_t fnv1a(std::string_view data)
+{
+    std::uint64_t hash = 14695981039346656037ull;
+    for (const char c : data) {
+        hash ^= static_cast<unsigned char>(c);
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
+void putU32(std::string& out, std::uint32_t value)
+{
+    for (int i = 0; i < 4; ++i) {
+        out.push_back(static_cast<char>((value >> (8 * i)) & 0xFFu));
+    }
+}
+
+void putString(std::string& out, const std::string& text)
+{
+    putU32(out, static_cast<std::uint32_t>(text.size()));
+    out += text;
+}
+
+// Lector que nunca se sale de los datos: cualquier longitud que no cabe es «datos cortados».
+class ClipboardReader {
+public:
+    explicit ClipboardReader(const std::string& bytes)
+        : bytes_(bytes)
+    {
+        if (bytes_.size() < kClipboardMagic.size() || bytes_.compare(0, kClipboardMagic.size(), kClipboardMagic) != 0) {
+            throw NufError("El portapapeles no trae cuerpos de NufioCAD");
+        }
+        pos_ = kClipboardMagic.size();
+        if (bytes_.size() - pos_ < 8) {
+            throw truncated();
+        }
+        std::uint64_t stored = 0;
+        for (int i = 0; i < 8; ++i) {
+            stored |= static_cast<std::uint64_t>(static_cast<unsigned char>(bytes_[pos_ + i])) << (8 * i);
+        }
+        pos_ += 8;
+        if (fnv1a(std::string_view(bytes_).substr(pos_)) != stored) {
+            throw truncated();
+        }
+    }
+    std::uint32_t u32()
+    {
+        if (bytes_.size() - pos_ < 4) {
+            throw truncated();
+        }
+        std::uint32_t value = 0;
+        for (int i = 0; i < 4; ++i) {
+            value |= static_cast<std::uint32_t>(static_cast<unsigned char>(bytes_[pos_ + i])) << (8 * i);
+        }
+        pos_ += 4;
+        return value;
+    }
+    std::string str()
+    {
+        const std::uint32_t size = u32();
+        if (size > bytes_.size() - pos_) {
+            throw truncated();
+        }
+        std::string text = bytes_.substr(pos_, size);
+        pos_ += size;
+        return text;
+    }
+
+private:
+    static NufError truncated() { return NufError("Los cuerpos copiados están incompletos o dañados"); }
+    const std::string& bytes_;
+    std::size_t pos_ = 0;
+};
+
+} // namespace
+
+BodyClipboardEntry makeClipboardEntry(const geometry::Shape& shape, const std::string& name, const std::string& color)
+{
+    // Un STEP temporal con nombre único (un número al azar por proceso, hora y contador) para que dos copias a la vez, en este
+    // proceso o en otra ventana de NufioCAD, no se pisen.
+    static std::atomic<unsigned> counter{0};
+    static const unsigned processTag = std::random_device{}();
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::filesystem::path path = std::filesystem::temp_directory_path() /
+                                       ("nufiocad_copia_" + std::to_string(processTag) + "_" + std::to_string(stamp) + "_" +
+                                        std::to_string(counter.fetch_add(1)) + ".step");
+    struct Remover {
+        std::filesystem::path file;
+        ~Remover()
+        {
+            std::error_code ignored;
+            std::filesystem::remove(file, ignored);
+        }
+    } remover{path};
+    geometry::writeStep(path, {shape});
+    BodyClipboardEntry entry;
+    entry.name = name;
+    entry.color = color;
+    geometry::StepImport imported = geometry::readStep(path);
+    entry.brep = std::move(imported.brep);
+    entry.solids = imported.solids;
+    return entry;
+}
+
+std::string encodeBodyClipboard(const std::string& origin, const std::vector<BodyClipboardEntry>& bodies)
+{
+    std::string payload;
+    putString(payload, origin);
+    putU32(payload, static_cast<std::uint32_t>(bodies.size()));
+    for (const BodyClipboardEntry& body : bodies) {
+        putString(payload, body.name);
+        putString(payload, body.color);
+        putString(payload, body.brep);
+    }
+    std::string out(kClipboardMagic);
+    const std::uint64_t sum = fnv1a(payload);
+    for (int i = 0; i < 8; ++i) {
+        out.push_back(static_cast<char>((sum >> (8 * i)) & 0xFFu));
+    }
+    out += payload;
+    return out;
+}
+
+std::string bodyClipboardOrigin(const std::string& bytes)
+{
+    ClipboardReader reader(bytes);
+    return reader.str();
+}
+
+BodyClipboard decodeBodyClipboard(const std::string& bytes)
+{
+    ClipboardReader reader(bytes);
+    BodyClipboard result;
+    result.origin = reader.str();
+    const std::uint32_t count = reader.u32();
+    if (count == 0) {
+        throw NufError("Los cuerpos copiados están vacíos");
+    }
+    if (count > kClipboardMaxBodies) {
+        throw NufError("Los cuerpos copiados están incompletos o dañados");
+    }
+    for (std::uint32_t i = 0; i < count; ++i) {
+        BodyClipboardEntry entry;
+        entry.name = reader.str();
+        entry.color = reader.str();
+        entry.brep = reader.str();
+        try {
+            entry.solids = static_cast<int>(geometry::shapesFromBrep(entry.brep, "p").size());
+        } catch (const std::exception&) {
+            throw NufError("Los cuerpos copiados están dañados: no se pueden leer");
+        }
+        result.bodies.push_back(std::move(entry));
+    }
+    return result;
 }
 
 } // namespace nuf::io

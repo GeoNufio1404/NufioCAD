@@ -5,6 +5,8 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QColor>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -38,10 +40,11 @@ ExportDialog::ExportDialog(const std::vector<document::Body>& bodies, const std:
     setMinimumWidth(380);
 
     format_ = new QComboBox(this);
-    format_->addItem(QStringLiteral("STL — malla para imprimir (.stl)"), int(Format::Stl));
+    // Los nombres de los formatos no hablan de impresión: sirven igual para intercambiar modelos.
+    format_->addItem(QStringLiteral("STL — malla (.stl)"), int(Format::Stl));
     format_->addItem(QStringLiteral("OBJ — malla (.obj)"), int(Format::Obj));
     format_->addItem(QStringLiteral("STEP — sólido exacto (.step)"), int(Format::Step));
-    format_->addItem(QStringLiteral("3MF — varios cuerpos con color por filamento (.3mf)"), int(Format::ThreeMf));
+    format_->addItem(QStringLiteral("3MF — malla con varios cuerpos y colores (.3mf)"), int(Format::ThreeMf));
 
     quality_ = new QComboBox(this);
     quality_->addItem(QStringLiteral("Baja (rápida, facetada)"));
@@ -107,6 +110,13 @@ ExportDialog::ExportDialog(const std::vector<document::Body>& bodies, const std:
     form->addRow(QStringLiteral("Cuerpos:"), list_);
     form->addRow(QString(), onePerBody_);
     form->addRow(QString(), onePerComponent_);
+    // Colores de cada cuerpo en el 3MF (los slicers los toman como filamentos): un botón de color por cuerpo marcado. Sin elegir,
+    // sale la paleta de fábrica. Los textos dicen «color», no «filamento»: Exportar no habla de impresión (hay quien solo modela).
+    chosenColors_.assign(bodies_.size(), std::nullopt);
+    filaments_ = new QWidget(this);
+    new QVBoxLayout(filaments_);
+    filaments_->layout()->setContentsMargins(0, 0, 0, 0);
+    form->addRow(QStringLiteral("Colores:"), filaments_);
 
     // La impresora del usuario: con sus medidas se calcula la revisión.
     QSettings settings;
@@ -224,6 +234,7 @@ ExportDialog::ExportDialog(const std::vector<document::Body>& bodies, const std:
         onePerComponent_->hide();
     }
     connect(format_, &QComboBox::currentIndexChanged, this, &ExportDialog::updateSummary);
+    connect(onePerBody_, &QCheckBox::toggled, this, &ExportDialog::rebuildFilaments);  // cambia el color de fábrica que se muestra
     connect(quality_, &QComboBox::currentIndexChanged, this, &ExportDialog::updateSummary);
     for (QDoubleSpinBox* box : {customLinear_, customAngular_}) {
         connect(box, &QDoubleSpinBox::valueChanged, this, [this] {
@@ -286,6 +297,74 @@ std::vector<std::size_t> ExportDialog::selected() const
     return result;
 }
 
+std::vector<std::optional<std::uint32_t>> ExportDialog::filamentColors() const
+{
+    std::vector<std::optional<std::uint32_t>> colors(bodies_.size());
+    if (format() == Format::ThreeMf && mode_ == Mode::Export) {
+        colors = chosenColors_;
+    }
+    return colors;
+}
+
+void ExportDialog::rebuildFilaments()
+{
+    auto* column = qobject_cast<QVBoxLayout*>(filaments_->layout());
+    while (QLayoutItem* item = column->takeAt(0)) {
+        // Se puede llegar aquí desde un clic del propio botón: se suelta con deleteLater, no al instante.
+        if (QWidget* old = item->widget()) {
+            old->hide();
+            old->deleteLater();
+        }
+        delete item;
+    }
+    const bool show = format() == Format::ThreeMf && mode_ == Mode::Export;
+    if (auto* form = qobject_cast<QFormLayout*>(layout()->itemAt(0)->layout())) {
+        form->setRowVisible(filaments_, show);
+    }
+    if (!show) {
+        return;
+    }
+    // El color que saldría sin elegir: el de la paleta según el orden entre los marcados (con un archivo por cuerpo, el primero).
+    std::size_t position = 0;
+    for (const std::size_t body : selected()) {
+        const std::size_t paletteIndex = onePerBody() ? 0 : position++;
+        const std::uint32_t shown = chosenColors_[body].value_or(geometry::defaultFilamentColor(paletteIndex));
+        auto* row = new QWidget(filaments_);
+        auto* line = new QHBoxLayout(row);
+        line->setContentsMargins(0, 0, 0, 0);
+        auto* swatch = new QPushButton(row);
+        swatch->setFixedSize(40, 22);
+        swatch->setCursor(Qt::PointingHandCursor);
+        swatch->setStyleSheet(QStringLiteral("QPushButton { background: #%1; border: 1px solid palette(mid); border-radius: 3px; }"
+                                             "QPushButton:hover { border: 2px solid palette(highlight); }")
+                                  .arg(shown, 6, 16, QLatin1Char('0')));
+        const QString name = QString::fromStdString(bodies_[body].name);
+        swatch->setToolTip(QStringLiteral("Color de «%1» en el 3MF. Clic para cambiarlo; si no lo cambias, sale el de fábrica.").arg(name));
+        swatch->setAccessibleName(QStringLiteral("Color de %1").arg(name));
+        connect(swatch, &QPushButton::clicked, this, [this, body, shown, name] {
+            const QColor picked = QColorDialog::getColor(QColor::fromRgb(shown), this, QStringLiteral("Color de «%1»").arg(name));
+            if (picked.isValid()) {
+                chosenColors_[body] = picked.rgb() & 0xFFFFFFU;  // el negro (0) también es un color elegido
+                rebuildFilaments();
+            }
+        });
+        auto* label = new QLabel(name, row);
+        line->addWidget(swatch);
+        line->addWidget(label, 1);
+        if (chosenColors_[body].has_value()) {
+            auto* reset = new QPushButton(QStringLiteral("De fábrica"), row);
+            reset->setFlat(true);
+            reset->setToolTip(QStringLiteral("Vuelve al color de la paleta de fábrica"));
+            connect(reset, &QPushButton::clicked, this, [this, body] {
+                chosenColors_[body].reset();
+                rebuildFilaments();
+            });
+            line->addWidget(reset);
+        }
+        column->addWidget(row);
+    }
+}
+
 QString ExportDialog::extension(Format format)
 {
     switch (format) {
@@ -339,10 +418,13 @@ void ExportDialog::runReview()
     auto review = std::make_shared<Review>();
     const geometry::PrintSettings settings = printSettings();
     const geometry::MeshQuality meshQuality = quality();
+    const bool printing = mode_ == Mode::Print;
     reviewRun_.start(
-        [review, chosen = std::move(chosen), settings, meshQuality] {
+        [review, chosen = std::move(chosen), settings, meshQuality, printing] {
             try {
-                review->issues = geometry::checkPrintable(chosen, settings);
+                if (printing) {
+                    review->issues = geometry::checkPrintable(chosen, settings);
+                }
                 // La malla que saldría con la calidad elegida: cerrada, bien orientada y fiel al sólido.
                 for (const auto& [name, shape] : chosen) {
                     const geometry::MeshReport mesh = geometry::analyzeMesh(shape, meshQuality);
@@ -350,7 +432,7 @@ void ExportDialog::runReview()
                     const std::string label = "«" + name + "»: ";
                     if (mesh.openEdges > 0) {
                         review->issues.push_back({Level::Error, label + "la malla queda abierta (" + std::to_string(mesh.openEdges) +
-                                                                    " bordes sin pareja): el slicer puede decir que no es estanca"});
+                                                                    " bordes sin pareja)" + (printing ? ": el slicer puede decir que no es estanca" : ": otros programas pueden no leerla como un sólido")});
                     }
                     if (mesh.nonManifoldEdges > 0) {
                         review->issues.push_back({Level::Warning, label + "la malla tiene " + std::to_string(mesh.nonManifoldEdges) +
@@ -360,7 +442,7 @@ void ExportDialog::runReview()
                         review->issues.push_back({Level::Warning, label + "hay triángulos orientados al revés (" +
                                                                       std::to_string(mesh.flippedEdges) + " bordes)"});
                     }
-                    if (mesh.degenerateTriangles > 0) {
+                    if (printing && mesh.degenerateTriangles > 0) {
                         review->issues.push_back({Level::Info, label + std::to_string(mesh.degenerateTriangles) +
                                                                    " triángulos casi sin área (el slicer los ignora)"});
                     }
@@ -382,6 +464,14 @@ void ExportDialog::runReview()
 
 void ExportDialog::showReview(const std::vector<geometry::PrintIssue>& issues, const std::string& failure)
 {
+    if (mode_ == Mode::Export) {
+        // Al exportar no se comenta la pieza: solo se avisa si la malla que va a salir tiene algún defecto.
+        review_->setVisible(!issues.empty());
+        if (issues.empty()) {
+            review_->clear();
+            return;
+        }
+    }
     if (!failure.empty()) {
         review_->setText(QStringLiteral("<span style='color:%1'>No se pudo revisar la pieza: %2</span>")
                              .arg(toneColor(Tone::Warning), QString::fromStdString(failure).toHtmlEscaped()));
@@ -488,13 +578,20 @@ void ExportDialog::updateSummary()
     const std::size_t count = selected().size();
     const bool mesh = format() != Format::Step;
     quality_->setEnabled(mesh);
-    review_->setVisible(mesh && count > 0);
-    printer_->setVisible(mesh);
+    const bool printing = mode_ == Mode::Print;
+    review_->setVisible(printing && count > 0);
+    printer_->setVisible(printing);
+    if (!mesh) {
+        review_->clear();
+        reviewRun_.cancel();
+        reviewTimer_->stop();
+    }
     if (mesh && count > 0) {
-        review_->setText(QStringLiteral("Revisando la pieza para imprimir…"));
+        review_->setText(printing ? QStringLiteral("Revisando la pieza para imprimir…") : QString());
         reviewRun_.cancel();  // lo que estuviera revisándose ya no vale
         reviewTimer_->start();
     }
+    rebuildFilaments();
     onePerBody_->setEnabled(count > 1);
     onePerComponent_->setEnabled(count > 1);
     ok_->setEnabled(count > 0 && (mode_ != Mode::Print || QFileInfo(slicerPath()).isFile()));

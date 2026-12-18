@@ -77,6 +77,14 @@ vcpkg compila OpenCASCADE solo para Release (triplete `x64-windows-release`) la 
 | Pruebas manuales | [`guia-de-pruebas.md`](guia-de-pruebas.md) | Lo que no ve una prueba automática: claridad, fluidez, aspecto |
 | Archivo de referencia | `tests/data/v1.nuf` | Si un cambio rompe el formato `.nuf`, falla una prueba. Se regenera **solo a propósito** con `NUF_WRITE_REFERENCE=1` |
 
+**Añadir pasos a la prueba de interfaz sin tocar `InterfaceCheck.cpp`:**
+1. Crea `src/app/src/InterfaceCheck_<paquete>.cpp` y añádelo a `src/app/CMakeLists.txt` (modelo: `InterfaceCheck_ejemplo.cpp`).
+2. Incluye `InterfaceCheck.hpp`, `InterfaceCheckExtras.hpp` y `MainWindow.hpp`, y dentro de `namespace nuf::app` escribe `NUF_EXTRA_STEP(MiPaso, "Nombre del informe") { ... }`.
+3. El cuerpo tiene `check` (la `InterfaceCheck`) y acceso a lo privado de `MainWindow`: `check.window_.tool_`, `check.expect(cond, "mensaje")`, `check.settle(ms)`, `check.waitIdle()`, `check.current_->detail`.
+4. El paso se registra solo; corre antes de «Al final todo está limpio», ordenado por nombre, con el mismo informe, la medición de paradas y `NUF_PRUEBA_SOLO`. Debe dejar el diseño limpio (`undoAll()`).
+5. Cambiar el `.hpp` obliga a compilar con `/limpio`; añadir solo un `.cpp` de pasos no.
+
+
 Cómo medir el rendimiento de forma comparable: [`rendimiento/mediciones.md`](rendimiento/mediciones.md).
 
 ## Opciones de la línea de comandos
@@ -88,7 +96,8 @@ Cómo medir el rendimiento de forma comparable: [`rendimiento/mediciones.md`](re
 | `--self-check` | Comprueba Qt, OpenCASCADE y SQLite sin abrir ventanas; lo usa el CI |
 | `--prueba-interfaz` | Prueba automática de la interfaz (ver arriba) |
 | `--captura-sketch <carpeta>` | Arma casos del sketch (punto, recortar y extender con elipse y spline, cota con ƒ, arcos concéntricos) y guarda una captura recortada de cada uno (`s-<caso>-antes.png` y `-despues.png`), para mirarlos. Los clics pasan por el snap de la rejilla (10 mm a ese zoom): los puntos van en múltiplos de 10 |
-| `--captura-temas <carpeta>` | Guarda capturas de la ventana, menús y diálogos en tema claro y oscuro |
+| `--captura-temas <carpeta>` | Guarda capturas de la ventana, menús y diálogos en tema claro y oscuro (las de [`docs/capturas/`](capturas/) salen de aquí: `tema-oscuro-ventana.png` y `tema-oscuro-menu3.png`, el menú Sólido) |
+| `--inventario <carpeta>` | Recorre la ventana, las herramientas, los generadores y los diálogos, guarda capturas y `inventario.txt`; sale con código 3 si algo no cabe. Con `--tamano AnchoxAlto` fija el tamaño de la ventana y con `--escala N` la escala de la pantalla |
 | `--probar-cierre` | Provoca un fallo para comprobar el informe de cierres |
 
 ### Variables de entorno

@@ -37,6 +37,16 @@ add_executable(nuf_app
     src/ExpressionSpinBox.cpp
     src/InterfaceCheck.cpp
     src/InterfaceCheck.hpp
+    src/InterfaceCheckExtras.hpp
+    src/InterfaceCheck_ejemplo.cpp
+    src/InterfaceCheck_flechas.cpp
+    src/InterfaceCheck_g1.cpp
+    src/InterfaceCheck_bocetos.cpp
+    src/InterfaceCheck_pk2.cpp
+    src/InterfaceCheck_pk4.cpp
+    src/InterfaceCheck_pk7.cpp
+    src/InterfaceCheck_pk7b.cpp
+    src/InterfaceCheck_pk12.cpp
     src/GeneratorTool.cpp
     src/GeneratorTool.hpp
     src/SettingsDialog.cpp
@@ -109,10 +119,20 @@ if(WIN32)
     qt_generate_deploy_app_script(
         TARGET nuf_app
         OUTPUT_SCRIPT nuf_qt_deploy_script
-        NO_UNSUPPORTED_PLATFORM_ERROR)
+        NO_UNSUPPORTED_PLATFORM_ERROR
+        # Sin vc_redist.x64.exe: windeployqt lo copiaba pero nadie lo ejecutaba, y sin esas bibliotecas el programa no arranca.
+        DEPLOY_TOOL_OPTIONS --no-compiler-runtime)
     install(SCRIPT ${nuf_qt_deploy_script})
+    # Las bibliotecas de Microsoft (vcruntime140, msvcp140…) van junto al programa: no hay que instalar nada más, tampoco con el ZIP.
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+    set(CMAKE_INSTALL_UCRT_LIBRARIES OFF)  # el resto (UCRT) viene con Windows 10 y 11
+    include(InstallRequiredSystemLibraries)
+    if(NOT CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+        message(WARNING "No se encontraron las bibliotecas de Microsoft: el paquete no arrancaría en un Windows sin ellas")
+    endif()
     install(FILES "${PROJECT_SOURCE_DIR}/packaging/AVISOS-DE-TERCEROS.txt"
             DESTINATION .)
+    install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION . RENAME LICENSE.txt)
     install(FILES "${PROJECT_SOURCE_DIR}/third_party/planegcs/LICENSE"
             DESTINATION licencias RENAME PlaneGCS-LICENSE.txt)
 endif()
@@ -127,6 +147,7 @@ if(UNIX AND NOT APPLE)
             DESTINATION ${CMAKE_INSTALL_DATADIR}/mime/packages RENAME nufiocad.xml)
     install(FILES "${PROJECT_SOURCE_DIR}/packaging/AVISOS-DE-TERCEROS.txt"
             DESTINATION ${CMAKE_INSTALL_DOCDIR})
+    install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION ${CMAKE_INSTALL_DOCDIR})
     install(FILES "${PROJECT_SOURCE_DIR}/third_party/planegcs/LICENSE"
             DESTINATION ${CMAKE_INSTALL_DOCDIR}/licencias RENAME PlaneGCS-LICENSE.txt)
     foreach(size 16 24 32 48 64 128 256)

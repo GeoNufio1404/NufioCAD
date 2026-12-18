@@ -5,7 +5,14 @@
 
 #include "Naming.hpp"
 
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
+#include <BRepGProp.hxx>
+#include <Bnd_Box.hxx>
+#include <GProp_GProps.hxx>
+#include <GeomAbs_SurfaceType.hxx>
+#include <TopExp.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
@@ -138,14 +145,53 @@ std::string utf8(const std::filesystem::path& path)
     return {text.begin(), text.end()};
 }
 
-std::ofstream openForWriting(const std::filesystem::path& path)
-{
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        throw GeometryError("No se pudo crear el archivo " + utf8(path));
+// Lo que se exporta se escribe en un archivo aparte, junto al destino, y lo reemplaza al final: si falla o se cancela, el que
+// hubiera con ese nombre queda como estaba y no queda nada a medias.
+class OutputFile {
+public:
+    explicit OutputFile(const std::filesystem::path& path)
+        : path_(path)
+        , temp_(path)
+    {
+        temp_ += ".exportando";
+        out.open(temp_, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            throw GeometryError("No se pudo crear el archivo " + utf8(path));
+        }
     }
-    return out;
-}
+    OutputFile(const OutputFile&) = delete;
+    OutputFile& operator=(const OutputFile&) = delete;
+    ~OutputFile()
+    {
+        if (!done_) {
+            out.close();
+            std::error_code ignored;
+            std::filesystem::remove(temp_, ignored);
+        }
+    }
+    void finish()
+    {
+        out.flush();
+        const bool written = bool(out);
+        out.close();
+        if (!written || out.fail()) {
+            throw GeometryError("No se pudo escribir el archivo " + utf8(path_));
+        }
+        std::error_code error;
+        std::filesystem::rename(temp_, path_, error);
+        if (error) {
+            throw GeometryError("No se pudo reemplazar el archivo " + utf8(path_) + " (¿está abierto en otro programa?)");
+        }
+        done_ = true;
+    }
+
+    std::ofstream out;
+
+private:
+    std::filesystem::path path_;
+    std::filesystem::path temp_;
+    bool done_ = false;
+};
 
 void requireShapes(const std::vector<Shape>& shapes)
 {
@@ -155,14 +201,6 @@ void requireShapes(const std::vector<Shape>& shapes)
         }
     }
     throw GeometryError("No hay ningún cuerpo que exportar");
-}
-
-void finish(std::ofstream& out, const std::filesystem::path& path)
-{
-    out.flush();
-    if (!out) {
-        throw GeometryError("No se pudo escribir el archivo " + utf8(path));
-    }
 }
 
 template <typename T>
@@ -201,22 +239,72 @@ OverhangReport analyzeOverhang(const Shape& shape, const MeshQuality& quality, d
     // Una cara se apoya en la cama si está pegada a la Z mínima; las demás miran hacia abajo «de más» si su normal baja de
     // −sen(ángulo): con 45°, la normal tiene que ser más vertical que −0,707.
     const double limit = -std::sin(maxAngleDegrees * 3.14159265358979323846 / 180.0);
-    forEachTriangle({shape}, quality, [&](const Triangle& t) {
-        const Point ab{t.b[0] - t.a[0], t.b[1] - t.a[1], t.b[2] - t.a[2]};
-        const Point ac{t.c[0] - t.a[0], t.c[1] - t.a[1], t.c[2] - t.a[2]};
-        const Point n = cross(ab, ac);
-        const double twice = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-        if (twice < 1e-12) {
-            return;
+    // Las caras planas se miden sobre el sólido (su normal y su área exacta, sin mallar: con miles de caras, mallar era lo
+    // que más tardaba); solo las curvas se mallan, y cada una por separado.
+    BRepBuilderAPI_Copy copy(occtShape(shape), true, false);
+    ShapeMap faces;  // el mismo orden que los índices de cara de la forma
+    TopExp::MapShapes(copy.Shape(), TopAbs_FACE, faces);
+    for (int i = 1; i <= faces.Extent(); ++i) {
+        if (cancelRequested()) {
+            throw GeometryError("Revisión cancelada");
         }
-        const double area = 0.5 * twice;
-        report.totalArea += area;
-        const double nz = n[2] / twice;
-        const double top = std::max({t.a[2], t.b[2], t.c[2]});
-        if (nz < limit && top > bedZ + 1e-3) {
-            report.overhangArea += area;
+        const TopoDS_Face face = TopoDS::Face(faces(i));
+        const BRepAdaptor_Surface surface(face);
+        double faceOverhang = 0.0;
+        if (surface.GetType() == GeomAbs_Plane) {
+            gp_Dir normal = surface.Plane().Axis().Direction();
+            if (face.Orientation() == TopAbs_REVERSED) {
+                normal.Reverse();
+            }
+            GProp_GProps props;
+            BRepGProp::SurfaceProperties(face, props);
+            const double area = props.Mass();
+            report.totalArea += area;
+            if (normal.Z() < limit) {
+                Bnd_Box box;
+                BRepBndLib::Add(face, box);
+                if (!box.IsVoid() && box.CornerMax().Z() > bedZ + 1e-3) {
+                    faceOverhang = area;
+                }
+            }
+        } else {
+            BRepMesh_IncrementalMesh mesher(face, quality.linearDeflection, false, quality.angularDeflection, true);
+            TopLoc_Location location;
+            const auto mesh = BRep_Tool::Triangulation(face, location);
+            if (mesh.IsNull()) {
+                continue;
+            }
+            const gp_Trsf transform = location.Transformation();
+            const bool reversed = face.Orientation() == TopAbs_REVERSED;
+            const auto node = [&](int index) {
+                gp_Pnt p = mesh->Node(index);
+                p.Transform(transform);
+                return Point{p.X(), p.Y(), p.Z()};
+            };
+            for (int k = 1; k <= mesh->NbTriangles(); ++k) {
+                int a = 0, b = 0, c = 0;
+                mesh->Triangle(k).Get(a, b, c);
+                if (reversed) {
+                    std::swap(b, c);
+                }
+                const Triangle t{node(a), node(b), node(c)};
+                const Point n = cross(minus(t.b, t.a), minus(t.c, t.a));
+                const double twice = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                if (twice < 1e-12) {
+                    continue;
+                }
+                const double area = 0.5 * twice;
+                report.totalArea += area;
+                if (n[2] / twice < limit && std::max({t.a[2], t.b[2], t.c[2]}) > bedZ + 1e-3) {
+                    faceOverhang += area;
+                }
+            }
         }
-    });
+        if (faceOverhang > 0.0) {
+            report.overhangArea += faceOverhang;
+            report.faces.push_back(i - 1);
+        }
+    }
     return report;
 }
 
@@ -273,8 +361,9 @@ MeshReport analyzeMesh(const Shape& shape, const MeshQuality& quality)
 void writeStl(const std::filesystem::path& path, const std::vector<Shape>& shapes, const MeshQuality& quality)
 {
     requireShapes(shapes);
-    std::ofstream out = openForWriting(path);
-    try {
+    OutputFile file(path);
+    std::ofstream& out = file.out;
+    {
         std::array<char, 80> header{};
         constexpr char kTitle[] = "NufioCAD STL (mm)";
         std::memcpy(header.data(), kTitle, sizeof(kTitle) - 1);
@@ -299,20 +388,16 @@ void writeStl(const std::filesystem::path& path, const std::vector<Shape>& shape
         out.seekp(static_cast<std::streamoff>(header.size()));
         putLittleEndian<std::uint32_t>(out, count);
         out.seekp(0, std::ios::end);
-        finish(out, path);
-    } catch (...) {
-        out.close();
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);  // sin archivo a medias
-        throw;
+        file.finish();
     }
 }
 
 void writeObj(const std::filesystem::path& path, const std::vector<Shape>& shapes, const MeshQuality& quality)
 {
     requireShapes(shapes);
-    std::ofstream out = openForWriting(path);
-    try {
+    OutputFile file(path);
+    std::ofstream& out = file.out;
+    {
         out.imbue(std::locale::classic());
         out.precision(8);
         out << "# NufioCAD (mm)\n";
@@ -336,12 +421,7 @@ void writeObj(const std::filesystem::path& path, const std::vector<Shape>& shape
             const std::size_t n = i + 1;
             out << "f " << v << "//" << n << ' ' << v + 1 << "//" << n << ' ' << v + 2 << "//" << n << '\n';
         }
-        finish(out, path);
-    } catch (...) {
-        out.close();
-        std::error_code ignored;
-        std::filesystem::remove(path, ignored);
-        throw;
+        file.finish();
     }
 }
 
@@ -454,6 +534,11 @@ constexpr std::uint32_t kPalette[] = {0xE0592A, 0x2F80ED, 0x27AE60, 0xF2C94C, 0x
 
 } // namespace
 
+std::uint32_t defaultFilamentColor(std::size_t index)
+{
+    return kPalette[index % std::size(kPalette)];
+}
+
 void writeThreeMf(const std::filesystem::path& path, const std::vector<ThreeMfPart>& parts, const MeshQuality& quality)
 {
     std::vector<const ThreeMfPart*> used;
@@ -472,7 +557,7 @@ void writeThreeMf(const std::filesystem::path& path, const std::vector<ThreeMfPa
              "<model unit=\"millimeter\" xml:lang=\"es-ES\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n"
              " <metadata name=\"Application\">NufioCAD</metadata>\n <resources>\n  <basematerials id=\"1\">\n";
     for (std::size_t i = 0; i < used.size(); ++i) {
-        const std::uint32_t rgb = used[i]->rgb != 0 ? used[i]->rgb : kPalette[i % std::size(kPalette)];
+        const std::uint32_t rgb = used[i]->rgb.value_or(defaultFilamentColor(i));
         char color[16];
         std::snprintf(color, sizeof color, "#%06XFF", rgb & 0xFFFFFFU);
         model << "   <base name=\"Filamento " << i + 1 << "\" displaycolor=\"" << color << "\"/>\n";
@@ -530,9 +615,10 @@ void writeThreeMf(const std::filesystem::path& path, const std::vector<ThreeMfPa
         "Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/>\n"
         "</Relationships>\n";
     const std::string archive = zipStored({{"[Content_Types].xml", types}, {"_rels/.rels", rels}, {"3D/3dmodel.model", model.str()}});
-    std::ofstream out = openForWriting(path);
+    OutputFile file(path);
+    std::ofstream& out = file.out;
     out.write(archive.data(), std::streamsize(archive.size()));
-    finish(out, path);
+    file.finish();
 }
 
 void writeStep(const std::filesystem::path& path, const std::vector<Shape>& shapes)
@@ -559,11 +645,12 @@ void writeStep(const std::filesystem::path& path, const std::vector<Shape>& shap
     }
 #if OCC_VERSION_HEX >= 0x070700
     // Por flujo, no por nombre: así las rutas con acentos funcionan en Windows.
-    std::ofstream out = openForWriting(path);
+    OutputFile file(path);
+    std::ofstream& out = file.out;
     if (writer.WriteStream(out) != IFSelect_RetDone) {
         throw GeometryError("No se pudo escribir el archivo STEP");
     }
-    finish(out, path);
+    file.finish();
 #else
     // OCCT < 7.7 no tiene WriteStream: se escribe por nombre (en Linux la ruta UTF-8 sirve tal cual).
     if (writer.Write(utf8(path).c_str()) != IFSelect_RetDone) {

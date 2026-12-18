@@ -164,8 +164,47 @@ std::optional<std::string> CylinderFeature::compute(ModelState& state) const
     std::optional<std::string> warning;
     const sketch::Plane plane = resolvePlane(state, base, "del cilindro", "se usa su última posición", warning);
     try {
-        const geometry::Shape cylinder =
-            geometry::cylinder(tag(), primitivePlane(plane, x, y, z, symmetric, height), diameter, height);
+        const sketch::Plane at = primitivePlane(plane, x, y, z, symmetric, height);
+        geometry::Shape cylinder = geometry::cylinder(tag(), at, diameter, height);
+        // Un borde del cilindro: la arista circular con el centro a «along» de la base.
+        const auto rim = [&](double along) {
+            const sketch::Vec3 target{at.origin.x + at.normal.x * along, at.origin.y + at.normal.y * along, at.origin.z + at.normal.z * along};
+            std::optional<int> edge;
+            double best = 1e-6;
+            for (int i = 0; i < cylinder.edgeCount(); ++i) {
+                if (const auto frame = cylinder.edgeFrame(i)) {
+                    const double dx = frame->origin.x - target.x, dy = frame->origin.y - target.y, dz = frame->origin.z - target.z;
+                    const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+                    if (distance < best && frame->kind == geometry::Frame::Kind::Axis) {
+                        best = distance;
+                        edge = i;
+                    }
+                }
+            }
+            return edge;
+        };
+        const double most = std::min(diameter, std::abs(height)) / 2.0 - 0.01;
+        if (baseRound > 1e-9) {
+            if (const auto edge = rim(0.0)) {
+                cylinder = geometry::fillet(tag(), cylinder, {*edge}, std::min(baseRound, most));
+            }
+        }
+        if (topChamfer > 1e-9) {
+            if (const auto edge = rim(height)) {
+                cylinder = geometry::chamfer(tag(), cylinder, {*edge}, std::min(topChamfer, most));
+            }
+        }
+        if (innerDiameter > 1e-9) {
+            if (innerDiameter >= diameter - 1e-6) {
+                throw FeatureError("El diámetro interior debe ser menor que el diámetro");
+            }
+            // Un poco más largo que el tubo, para que el agujero salga limpio por los dos lados.
+            sketch::Plane below = at;
+            const double over = height < 0.0 ? -1.0 : 1.0;
+            below.origin = {at.origin.x - at.normal.x * over, at.origin.y - at.normal.y * over, at.origin.z - at.normal.z * over};
+            cylinder = geometry::boolean(geometry::BooleanOp::Cut, cylinder,
+                                         geometry::cylinder(tag() + ":interior", below, innerDiameter, height + 2.0 * over));
+        }
         if (auto extra = applyOperation(state, *this, operation, cylinder)) {
             warning = warning ? *warning + " " + *extra : *extra;
         }
@@ -185,7 +224,9 @@ std::vector<FeatureId> CylinderFeature::dependencies() const
 std::vector<Feature::NumericField> CylinderFeature::numericFields()
 {
     return {field("x", "Posición X", x), field("y", "Posición Y", y), field("z", "Posición Z", z),
-            field("diameter", "Diámetro", diameter), field("height", "Alto", height)};
+            field("diameter", "Diámetro", diameter), field("height", "Alto", height),
+            field("baseRound", "Redondeo de la base", baseRound), field("topChamfer", "Chaflán de arriba", topChamfer),
+            field("innerDiameter", "Diámetro interior", innerDiameter)};
 }
 
 // --- Engranaje -----------------------------------------------------------------
@@ -267,6 +308,7 @@ std::optional<std::string> ThreadFeature::compute(ModelState& state) const
     std::optional<std::string> warning;
     sketch::Plane plane = resolvePlane(state, base, "de la rosca", "se usa su última posición", warning);
     plane.origin = plane.toWorld({x, y});
+    plane.origin = {plane.origin.x + plane.normal.x * z, plane.origin.y + plane.normal.y * z, plane.origin.z + plane.normal.z * z};
     try {
         geometry::ThreadSpec used = spec;
         if (operation == Operation::Cut) {
@@ -295,8 +337,8 @@ std::vector<FeatureId> ThreadFeature::dependencies() const
 
 std::vector<Feature::NumericField> ThreadFeature::numericFields()
 {
-    return {field("x", "Posición X", x), field("y", "Posición Y", y), field("diameter", "Diámetro", spec.diameter),
-            field("pitch", "Paso", spec.pitch), field("length", "Largo", spec.length),
+    return {field("x", "Posición X", x), field("y", "Posición Y", y), field("z", "Posición Z", z),
+            field("diameter", "Diámetro", spec.diameter), field("pitch", "Paso", spec.pitch), field("length", "Largo", spec.length),
             field("clearance", "Holgura", clearance), field("entryChamfer", "Chaflán de entrada", spec.entryChamfer)};
 }
 

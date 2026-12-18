@@ -33,6 +33,7 @@ void AddRecipe::execute(document::Document& doc)
         recipe_.features.front()->setId(lead);
     }
     std::size_t k = 0;
+    try {
     for (const auto& feature : recipe_.features) {
         auto instance = document::instantiate(*feature, recipeSketch, ids_);
         if (lead != 0) {
@@ -52,26 +53,41 @@ void AddRecipe::execute(document::Document& doc)
         feature->setName(doc.findFeature(id)->name());
         ids_.push_back(id);
     }
-
-    // Con el cálculo en segundo plano el resultado todavía es el de antes: sin esperarlo, los cuerpos nuevos no se
-    // encuentran y se quedan sin el nombre ni el componente de la receta.
-    doc.waitForCompute();
-    std::map<std::string, document::BodyInfo> info = doc.bodyInfo();
-    const std::string component = document::numberedComponent(info, recipe_.component);
-    std::size_t next = 0;
-    for (const document::Body& body : doc.result().bodies) {
-        if (std::ranges::find(before, body.key) != before.end()) {
-            continue;
-        }
-        info[body.key] = {next < recipe_.bodyNames.size() ? recipe_.bodyNames[next] : std::string(), component, std::string(),
-                          std::ranges::find(recipe_.fixedBodies, int(next)) != recipe_.fixedBodies.end()};
-        ++next;
+    } catch (...) {
+        // Todo o nada: ni operaciones sueltas ni parámetros de una receta que no se pudo aplicar entera.
+        undo(doc);
+        throw;
     }
-    doc.setBodyInfo(info);
+
+    // Con el cálculo en segundo plano el resultado todavía es el de antes: los cuerpos nuevos se nombran (con el nombre y
+    // el componente de la receta) cuando llega el resultado, sin dejar la interfaz esperando. Deshacer antes de que llegue
+    // lo anula.
+    naming_ = std::make_shared<bool>(true);
+    doc.afterCompute([&doc, naming = naming_, before, names = recipe_.bodyNames, fixed = recipe_.fixedBodies,
+                      componentBase = recipe_.component] {
+        if (!*naming) {
+            return;
+        }
+        std::map<std::string, document::BodyInfo> info = doc.bodyInfo();
+        const std::string component = document::numberedComponent(info, componentBase);
+        std::size_t next = 0;
+        for (const document::Body& body : doc.result().bodies) {
+            if (std::ranges::find(before, body.key) != before.end()) {
+                continue;
+            }
+            info[body.key] = {next < names.size() ? names[next] : std::string(), component, std::string(),
+                              std::ranges::find(fixed, int(next)) != fixed.end()};
+            ++next;
+        }
+        doc.setBodyInfo(info);
+    });
 }
 
 void AddRecipe::undo(document::Document& doc)
 {
+    if (naming_) {
+        *naming_ = false;
+    }
     for (auto it = ids_.rbegin(); it != ids_.rend(); ++it) {
         doc.removeFeature(*it);
     }

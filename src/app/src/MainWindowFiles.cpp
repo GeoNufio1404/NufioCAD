@@ -21,6 +21,7 @@
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QCryptographicHash>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFrame>
@@ -204,6 +205,9 @@ void MainWindow::newDocument()
     commands_.clear();
     commands_.markSaved();
     path_.clear();
+    readOnly_ = false;
+    docLock_.reset();  // PK4: el diseño nuevo no tiene archivo: se suelta el bloqueo del anterior
+    stamp_.reset();
     viewDirty_ = false;
     updateTitle();
     refreshModel();
@@ -223,6 +227,39 @@ void MainWindow::openDocument()
 
 bool MainWindow::openPath(const std::filesystem::path& path, bool recovered, const std::filesystem::path& original)
 {
+    // PK4 (AU5): si otra ventana o instancia de NufioCAD tiene este archivo abierto, se avisa antes de tocar nada.
+    std::unique_ptr<DocumentLock> newLock;
+    bool readOnly = false;
+    const std::filesystem::path& target = recovered ? original : path;
+    const bool keepLock = !target.empty() && docLock_ && docLock_->isFor(target);  // ya lo tiene esta ventana
+    if (recovered && !original.empty()) {
+        // Una copia restaurada con ruta de origen: se toma el bloqueo de esa ruta; si otra ventana la tiene, se trata
+        // como solo lectura (sin ruta) para no pisarla al guardar.
+        if (!keepLock) {
+            DocumentLock::Result taken = DocumentLock::acquire(original);
+            readOnly = taken.busy;
+            newLock = std::move(taken.lock);
+        }
+    } else if (!recovered && !keepLock) {
+        DocumentLock::Result taken = DocumentLock::acquire(path);
+        if (taken.busy) {
+            QMessageBox box(QMessageBox::Question, QStringLiteral("Abrir"),
+                            QStringLiteral("«%1» ya está abierto en otra ventana de NufioCAD.").arg(fromPath(path.filename())),
+                            QMessageBox::NoButton, this);
+            box.setInformativeText(QStringLiteral("Ábrelo en solo lectura (al guardar se pedirá otro nombre, así no se pisan los "
+                                                  "cambios) o cancela."));
+            QPushButton* readOnlyButton = box.addButton(QStringLiteral("Abrir en solo lectura"), QMessageBox::AcceptRole);
+            box.addButton(QStringLiteral("Cancelar"), QMessageBox::RejectRole);
+            box.setDefaultButton(readOnlyButton);
+            box.exec();
+            if (box.clickedButton() != static_cast<QAbstractButton*>(readOnlyButton)) {
+                return false;
+            }
+            readOnly = true;
+        } else {
+            newLock = std::move(taken.lock);
+        }
+    }
     ++documentGeneration_;
     abandonEditing();
     io::ViewState view;
@@ -243,7 +280,13 @@ bool MainWindow::openPath(const std::filesystem::path& path, bool recovered, con
     applyView(view);
     commands_.clear();
     commands_.markSaved();
-    path_ = recovered ? original : path;
+    // Solo lectura: el diseño queda sin ruta, así «Guardar» pide un nombre nuevo y no pisa el original.
+    path_ = readOnly ? std::filesystem::path{} : (recovered ? original : path);
+    readOnly_ = readOnly;
+    stamp_ = (recovered || readOnly) ? std::nullopt : stampOf(path);
+    if (!keepLock) {
+        docLock_ = std::move(newLock);  // suelta el bloqueo del documento anterior; nulo en solo lectura o sin ruta
+    }
     viewDirty_ = recovered;  // lo recuperado sigue sin guardarse
     if (!recovered) {
         recovery_->discard();
@@ -252,8 +295,11 @@ bool MainWindow::openPath(const std::filesystem::path& path, bool recovered, con
     }
     updateTitle();
     refreshModel();
+    if (!view.warning.empty()) {
+        QMessageBox::warning(this, QStringLiteral("Abrir"), QString::fromStdString(view.warning) + QLatin1Char('.'));
+    }
     // El modelo se calcula en segundo plano: encuadre y resumen cuando esté listo.
-    whenComputed([this, path] {
+    whenComputed([this, path, readOnly, recovered] {
         if (savedCamera_.size() == 11) {
             // El diseño guardó cómo se miraba: se vuelve a esa vista en vez de encuadrar todo.
             const std::vector<double>& c = savedCamera_;
@@ -265,6 +311,12 @@ bool MainWindow::openPath(const std::filesystem::path& path, bool recovered, con
         for (std::size_t i = 0; i < document_.featureCount(); ++i) {
             failed += document_.status(document_.feature(i).id()).health == document::Health::Error ? 1 : 0;
         }
+        if (readOnly && !recovered) {
+            statusBar()->showMessage(QStringLiteral("Abierto en solo lectura: %1 está en uso en otra ventana. Al guardar se pedirá otro nombre")
+                                         .arg(QDir::toNativeSeparators(fromPath(path))),
+                                     15000);
+            return;
+        }
         statusBar()->showMessage(failed == 0 ? QStringLiteral("Abierto %1").arg(QDir::toNativeSeparators(fromPath(path)))
                                              : QStringLiteral("Abierto con %1 operación(es) con errores: míralas en el timeline").arg(failed),
                                  failed == 0 ? 6000 : 15000);
@@ -272,9 +324,62 @@ bool MainWindow::openPath(const std::filesystem::path& path, bool recovered, con
     return true;
 }
 
+std::optional<MainWindow::FileStamp> MainWindow::stampOf(const std::filesystem::path& path)
+{
+    QFile file(fromPath(path));
+    std::error_code error;
+    const auto time = std::filesystem::last_write_time(path, error);
+    if (error || !file.open(QIODevice::ReadOnly)) {
+        return std::nullopt;
+    }
+    QCryptographicHash hash(QCryptographicHash::Sha1);
+    if (!hash.addData(&file)) {
+        return std::nullopt;
+    }
+    return FileStamp{file.size(), time, hash.result()};
+}
+
+bool MainWindow::changedOnDisk() const
+{
+    if (!stamp_ || path_.empty()) {
+        return false;
+    }
+    std::error_code error;
+    const auto time = std::filesystem::last_write_time(path_, error);
+    if (error) {
+        return false;  // ya no está: guardar lo vuelve a crear
+    }
+    const auto size = qint64(std::filesystem::file_size(path_, error));
+    if (!error && time == stamp_->time && size == stamp_->size) {
+        return false;  // lo normal: ni se lee
+    }
+    // Otra fecha con el mismo contenido (OneDrive, una copia) no es un cambio.
+    const auto now = stampOf(path_);
+    return now && now->hash != stamp_->hash;
+}
+
 bool MainWindow::saveDocument()
 {
-    return path_.empty() ? saveDocumentAs() : writeTo(path_);
+    if (path_.empty()) {
+        return saveDocumentAs();
+    }
+    if (changedOnDisk()) {
+        QMessageBox box(QMessageBox::Warning, QStringLiteral("Guardar"),
+                        QStringLiteral("«%1» cambió en el disco desde que lo abriste.").arg(fromPath(path_.filename())), QMessageBox::NoButton, this);
+        box.setInformativeText(QStringLiteral("Otra ventana u otro equipo lo guardó mientras tanto. Si lo sobrescribes, esos cambios se pierden."));
+        QPushButton* other = box.addButton(QStringLiteral("Guardar con otro nombre…"), QMessageBox::AcceptRole);
+        QPushButton* overwrite = box.addButton(QStringLiteral("Sobrescribir"), QMessageBox::DestructiveRole);
+        box.addButton(QStringLiteral("Cancelar"), QMessageBox::RejectRole);
+        box.setDefaultButton(other);
+        box.exec();
+        if (box.clickedButton() == static_cast<QAbstractButton*>(other)) {
+            return saveDocumentAs();
+        }
+        if (box.clickedButton() != static_cast<QAbstractButton*>(overwrite)) {
+            return false;
+        }
+    }
+    return writeTo(path_);
 }
 
 bool MainWindow::saveDocumentAs()
@@ -362,9 +467,25 @@ void MainWindow::openRecent(const QString& path)
 
 bool MainWindow::writeTo(const std::filesystem::path& path)
 {
+    // PK4 (AU5): el bloqueo del destino se comprueba ANTES de escribir; si otra ventana lo tiene abierto, no se escribe.
+    std::unique_ptr<DocumentLock> newLock;
+    const bool sameLock = docLock_ && docLock_->isFor(path);
+    if (!sameLock) {
+        DocumentLock::Result taken = DocumentLock::acquire(path);
+        if (taken.busy) {
+            QMessageBox::warning(this, QStringLiteral("Guardar"),
+                                 QStringLiteral("«%1» está abierto en otra ventana de NufioCAD: guarda con otro nombre o ciérralo allí.")
+                                     .arg(fromPath(path.filename())));
+            return false;
+        }
+        newLock = std::move(taken.lock);
+    }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     QString error;
     try {
+        if (document_.hasPendingActions()) {
+            document_.waitForCompute();  // los nombres de los cuerpos recién generados llegan con el resultado: también se guardan
+        }
         io::saveDocument(path, document_, currentView(), thumbnailPng());
     } catch (const std::exception& e) {
         error = QString::fromUtf8(e.what());
@@ -377,6 +498,11 @@ bool MainWindow::writeTo(const std::filesystem::path& path)
         return false;
     }
     path_ = path;
+    if (!sameLock) {
+        docLock_ = std::move(newLock);  // PK4: el bloqueo sigue al archivo (el anterior se suelta)
+    }
+    readOnly_ = false;
+    stamp_ = stampOf(path);
     commands_.markSaved();
     viewDirty_ = false;
     recovery_->discard();
@@ -610,7 +736,9 @@ void MainWindow::offerRecovery()
         return;
     }
     // Un aviso discreto sobre el lienzo (U2): no tapa la ventana ni exige contestar para seguir trabajando.
+    // F4 (PK4): una copia tras otra, la más reciente primero. «Descartar» borra solo esa y ofrece la siguiente.
     const Recovery::Orphan newest = orphans.front();
+    const std::size_t others = orphans.size() - 1;
     const QString name = newest.name.isEmpty() ? QStringLiteral("Sin título") : newest.name;
     delete recoveryBar_;
     recoveryBar_ = new QFrame(viewport_);
@@ -621,12 +749,19 @@ void MainWindow::offerRecovery()
         "#recoveryBar QPushButton { padding: 3px 12px; }"));
     auto* row = new QHBoxLayout(recoveryBar_);
     row->setContentsMargins(12, 6, 8, 6);
-    row->addWidget(new QLabel(QStringLiteral("La sesión anterior se cerró sin guardar «%1» (copia del %2).")
-                                  .arg(name, QLocale().toString(newest.when, QLocale::ShortFormat))));
+    QString message = QStringLiteral("La sesión anterior se cerró sin guardar «%1» (copia del %2).")
+                          .arg(name, QLocale().toString(newest.when, QLocale::ShortFormat));
+    if (others > 0) {
+        message += others == 1 ? QStringLiteral(" Hay 1 copia más antigua.")
+                               : QStringLiteral(" Hay %1 copias más antiguas.").arg(others);
+    }
+    row->addWidget(new QLabel(message));
     auto* restore = new QPushButton(QStringLiteral("Restaurar"));
     auto* discard = new QPushButton(QStringLiteral("Descartar"));
     auto* later = new QPushButton(QStringLiteral("×"));
-    later->setToolTip(QStringLiteral("Decidir después: la copia se conserva y se avisará la próxima vez"));
+    later->setToolTip(QStringLiteral("Decidir después: las copias se conservan y se avisará la próxima vez"));
+    discard->setToolTip(others > 0 ? QStringLiteral("Borra solo esta copia y ofrece la siguiente")
+                                   : QStringLiteral("Borra esta copia"));
     later->setFixedWidth(28);
     row->addWidget(restore);
     row->addWidget(discard);
@@ -642,9 +777,11 @@ void MainWindow::offerRecovery()
             statusBar()->showMessage(QStringLiteral("Diseño restaurado: guárdalo para no perderlo otra vez"), 15000);
         }
     });
-    connect(discard, &QPushButton::clicked, this, [newest, close] {
+    connect(discard, &QPushButton::clicked, this, [this, newest, close] {
         Recovery::remove(newest);
+        recoveryBar_->hide();
         close();
+        offerRecovery();  // si queda otra copia huérfana, se ofrece ahora
     });
     connect(later, &QPushButton::clicked, this, close);
     recoveryBar_->adjustSize();

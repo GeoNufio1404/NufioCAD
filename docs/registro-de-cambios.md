@@ -10,6 +10,324 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Versión 0.2.3: mejoras pequeñas y arreglos de la prueba manual (3 dic. 2026)
+
+Resumen para quien la instala (las notas completas están en la Release de GitHub):
+- **Ensamblar:** arrastrar piezas siempre activo (sin tecla `G`), Dejar caer al plano XY, Alt para subir y bajar, Mayús para la altura con la opción apagada; copiar y pegar cuerpos entre diseños; menú radial alineado.
+- **Generadores:** aviso al reabrir si se pierde lo editado a mano; clips de la Caja con tapa en cuña y desmontables; flechas y arcos del Par; interlineado en % del Letrero; avisos de paredes que se rompen.
+- **Exportar e imprimir:** color por cuerpo en el 3MF; revisión de paredes hasta 20 000 caras y voladizos.
+- **Interfaz:** errores del kernel en español con causa y consejo; vista previa opaca; flechas de Extruir, Revolución, Agujero y Unión; varias copias de recuperación y aviso de archivo abierto en otra ventana.
+- **Correcciones:** el chaflán que cerraba el programa en algunas esquinas; los sketches usados que tapaban las aristas en Redondeo, Chaflán y Vaciado; editar una pieza de un generador la sacaba de su grupo.
+- Suite del núcleo 451 casos; prueba de interfaz 79 de 79 pasos.
+- **Formato `.nuf`:** sin cambios de formato; los generadores guardan respuestas nuevas (`clip_tipo`, `clip_holgura`, `interlinea_pct`…) que la 0.2.2 ignora.
+- **Volver atrás:** instalar la 0.2.2 desde las Releases; en el código, `git revert -m 1 e35a279` (fusión de `integracion/mejoras`).
+
+---
+
+## 3 dic. 2026 — Arreglos tras la prueba manual: el chaflán ya no cierra el programa y los bocetos usados no tapan las aristas
+En `integracion/mejoras`.
+- **Cierre al hacer un chaflán** (informe de cierre del 3 dic.): OpenCASCADE leía un puntero nulo en `ChFi3d_Builder::PerformOneCorner` (esquina donde se juntan varias aristas) y el programa se cerraba. Ahora `edgeOperation` (`src/geometry/src/Modeling.cpp`, usado por Redondeo y Chaflán) ejecuta `Build` dentro de `guarded()` (nuevo `nuf/geometry/Guarded.hpp` + `src/geometry/src/Guarded.cpp`, `__try/__except` solo para fallos de memoria; las excepciones de C++ pasan igual): el fallo sale como el error de siempre («No se pudo…: … el núcleo geométrico falló en una esquina…») y el constructor de OCCT se deja sin liberar (su estado ya no es fiable). Prueba `[guarded]` en `tests/test_modeling.cpp`.
+- **Bocetos durante Redondeo, Chaflán y Vaciado:** al abrir cualquier herramienta se mostraban todos los bocetos (pensado para elegir perfiles en Extruir o Revolución), y en estas tres tapaban las aristas de la base y se elegían por error. Nuevo `FeatureTool::usesSketches()` (false en `EdgeTool` y `ShellTool`); `MainWindowView.cpp` solo fuerza todos visibles si la herramienta los usa. Paso de interfaz nuevo `InterfaceCheck_bocetos.cpp` (falla sin el arreglo y pasa con él). Guía: ARI.5 y ARI.6.
+- Para volver atrás: quitar `guarded(...)` en `edgeOperation` (volver a `buildCancellable(maker)` con el constructor en la pila) y el override `usesSketches()`.
+
+---
+
+## 3 dic. 2026 — PK11: clips de la Caja con tapa más resistentes y fáciles de quitar; auditoría de resistencia de los generadores
+Rama `feature/pk11-clips`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- **Clip de la Caja con tapa** (`BoxWithLid::make`, sección «3. Los clips»): el brazo pasa de una lengüeta plana de 1,2 mm a una **cuña** de 1,8 mm en la raíz y 1,0 en la punta (cuatro tramos), con el **rincón interno de la raíz redondeado** (radio 0,8, un relleno y un cilindro restado) y el gancho con la **cara de retención a 45°**; los desmontables llevan además una **pestaña en cuña** de 2 mm en la punta para soltarlos con el dedo o una uña. Pregunta nueva «Tipo de clips» (`clip_tipo`: desmontables de fábrica / fijos con cara recta y sin pestaña). El resalte de la caja sube 0,7 mm (hacia la tapa) para dejar sitio al gancho más grueso; «Largo de los clips» sube su mínimo de 5 a 6 mm (con el redondeo a menos largo tocaría el resalte). **Cambian a propósito** los volúmenes por omisión de la tapa con clips (`test_generators_audit.cpp`, `test_worm.cpp`: la tapa llega ahora a X = 54,85 por la pestaña).
+- **Auditoría** (tabla en `docs/generadores.md` y el informe PK11): cuatro avisos con palabras donde una medida dejaba una pared que se rompe: poste de tornillo con menos de 1,2 mm de pared, nudillo de bisagra con el pasador demasiado grueso, anilla del llavero con menos de 1,2 mm alrededor del agujero, y guía del bote deslizante que dejaba 0,4 mm de pared (ahora mínimo 0,8, como decía su ayuda).
+- Archivos: `src/document/src/Generators.cpp`, `tests/test_generators_audit.cpp` (pruebas `[pk11]`), `tests/test_worm.cpp` (valor actualizado), `docs/generadores.md`, `docs/guia-de-pruebas.md`, `docs/hoja-de-ruta.md`.
+
+---
+
+## 2 dic. 2026 — PK12: Alt para subir y bajar al arrastrar, y el menú radial ya no se ve desfasado
+
+- **Alt al arrastrar:** mantener `Alt` al pulsar un cuerpo (o durante el arrastre) lo mueve solo en Z desde el primer movimiento, con «Dejar caer» apagado y encendido (encendido: la pieza parte ya caída al plano y queda a la altura que elijas; no se vuelve a dejar caer). `Mayús` durante el arrastre sigue igual con «Dejar caer» apagado. Soltar `Alt` tras el arrastre no abre el menú de Windows. Archivos: `Viewport.hpp/.cpp`, `ViewportImpl.hpp` (modo `GroundOrAltVertical`, `keyReleaseEvent`), `MainWindowAssembly.cpp` (modo y mensajes).
+- **Menú radial desfasado (causa real):** el anillo dibujaba cada sector un paso (45° con 8 sectores) girado en sentido horario respecto de los iconos y de `sectorAt`; al mover el ratón se resaltaba el sector vecino. Además, un clic derecho con el temblor de la mano desplazaba la vista (OpenCASCADE desplazaba con el primer píxel); ahora el visor no le pasa el clic derecho hasta que el ratón se mueve más de 6 px. Archivos: `RadialMenu.cpp/.hpp`, `Viewport.cpp`.
+- Pruebas de interfaz: «Arrastrar: Dejar caer…» (ampliado, paso 5 con Alt) y «Menú radial: centrado en el cursor…» (nuevo, `InterfaceCheck_pk12.cpp`).
+- **Volver atrás:** no fusionar la rama `feature/pk12-alt-menu`, o `git revert` de su fusión.
+
+---
+
+## 2 dic. 2026 — PK7c: arrastrar piezas con «Dejar caer al plano XY» y altura con Mayús (A6)
+Rama `feature/pk7c-dejar-caer`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- Al arrastrar un cuerpo suelto ya no se mueve sobre el plano de la pantalla (se hundía bajo el plano XY): se mueve **solo en X e Y**, cortando el rayo del ratón con el plano horizontal del punto agarrado (con la vista casi de canto, < 10°, se proyecta el movimiento de pantalla sobre X/Y). Opción **Vista › Dejar caer al plano XY al arrastrar** (encendida por omisión, se recuerda en QSettings `assembly/dropToPlane`): la base (z mínima) queda en z = 0, también si la pieza estaba en el aire (la barra de estado lo dice); la bajada va en el mismo Mover (un solo paso de deshacer). Apagada: conserva la altura y, con **Mayús mantenido durante el arrastre**, solo sube o baja (se vuelve a anclar al cambiar, sin saltos); con Dejar caer encendido Mayús no cambia la altura (la barra de estado dice que apagues la opción). Mayús al pulsar sigue siendo el rectángulo de selección; las uniones, los fijos y el clic sin mover no cambian.
+- Archivos: `Viewport.hpp/.cpp`, `ViewportImpl.hpp` (`setBodyDragMotion`, `Impl::bodyDragDelta`), `MainWindowAssembly.cpp` (`beginBodyDrag`, `moveBodyDrag`), `MainWindowMenus.cpp`, `MainWindow.hpp`, paso `DropToPlaneDrag` en `InterfaceCheck_pk7.cpp`.
+
+---
+
+## 2 dic. 2026 — G1 (arreglo tras la prueba manual): editar con su panel una operación de un generador la deja en su grupo
+En `integracion/mejoras`. La prueba manual vio que al reabrir una Caja con tapa después de cambiar a mano el ancho no salía el aviso.
+Causa: `FeatureTool::make()` (`src/app/src/FeatureTools.cpp`) construye la operación nueva desde cero y no copiaba `origin` (la marca de
+generador), así que la operación editada salía del grupo y `ReplaceRecipe::handEdited` no la veía. Ahora copia `origin` del original
+(mismo tipo). La prueba del núcleo de G1 editaba con `clone()`, que sí la conserva: por eso no lo vio. Paso de interfaz nuevo
+`InterfaceCheck_g1.cpp` (edita con el panel de verdad; falla sin el arreglo y pasa con él). Guía: VPR.10.
+Para volver atrás: quitar las 4 líneas de `origin` en `FeatureTool::make()` y el paso (archivo y su línea en `src/app/CMakeLists.txt`).
+
+---
+
+## 2 dic. 2026 — PK10: cierre de la hoja de ruta tras las mejoras pequeñas (solo documentación)
+Rama `feature/pk10-docs`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- `hoja-de-ruta.md`: las casillas de cotas sin valor y de expresiones con cm (categoría P) se cierran como «No se hace»; M1 asimétrico, M3, U1, V3 y V4 pasan a «X — Más adelante»; se marcan como hechas E9, A6, A7, T2/AU4, F4, U3 y la cancelación de exportar, y como hechas en parte (con «Hecho … Pendiente de …») G1, G4, G5, F2, F3, I1, U4, AU4 y AU5; se corrigen los textos viejos (flecha del cable y del tamaño del texto, tecla `G`, reproducir de la timeline).
+- `registro-de-cambios.md`: separador `---` entre todas las entradas (faltaba en 13 sitios, p. ej. tras PK0). `guia-de-pruebas.md`: sin IDs repetidos; no se tocó.
+
+---
+
+## 2 dic. 2026 — PK7b: copiar y pegar cuerpos entre diseños con el portapapeles del sistema (A7)
+Rama `feature/pk7b-portapapeles`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- `Ctrl+C` deja además en el portapapeles del sistema (tipo `application/x-nufiocad-cuerpos`) la **forma final** de cada cuerpo elegido (BREP ya reparado, el mismo que guarda un STEP importado) con su nombre y color; se prepara en segundo plano (`MainWindowAssembly.cpp`: `copyBodies`). `Ctrl+V` en el mismo diseño y ventana sigue duplicando con la historia (`duplicateBodies`); en otro diseño u otra ventana (o tras abrir otro archivo) pega los cuerpos como **importados**, en un solo paso de deshacer (`PasteBodies`, `pasteBodies`). Datos ajenos o rotos: mensaje en la barra de estado, el diseño no cambia.
+- Formato y validación en `io::makeClipboardEntry`, `encodeBodyClipboard`, `bodyClipboardOrigin` y `decodeBodyClipboard` (`DocumentFile.hpp/.cpp`); los datos se leen con límites (nunca se sale de la memoria) y cada BREP se abre para validarlo.
+- Pruebas nuevas en `tests/test_document_file.cpp` (`[portapapeles]`) y paso de interfaz nuevo `InterfaceCheck_pk7b.cpp`.
+
+---
+
+## 2 dic. 2026 — PK7: arrastrar piezas siempre activo, como en Fusion (A6)
+Rama `feature/pk7-arrastrar`. Para volver atrás: no fusionarla, o `git revert -m 1` de su fusión.
+- **Arrastrar piezas ya no es un modo:** se quitan el botón «Arrastrar piezas», su entrada de menú y la tecla `G` (`MainWindowMenus.cpp`, `MainWindowView.cpp`, `MainWindow.hpp`). Pulsar un cuerpo y mover más de 3 píxeles lo arrastra (`Viewport::mousePressEvent/mouseMoveEvent/mouseReleaseEvent`); un clic sin mover sigue seleccionando (la pulsación se repite a OpenCASCADE al soltar); sobre el vacío, el botón derecho/central y con una herramienta o un sketch abiertos, todo sigue como antes (se orbita).
+- Un cuerpo fijo no se agarra (se orbita) y al mover avisa en la barra de estado (nueva señal `Viewport::bodyDragRefused`). El plano del arrastre sigue siendo el de la pantalla; `Ctrl` pega a la rejilla; con una unión solo se mueve como ella permite; cada arrastre es un paso de deshacer.
+- Paso de interfaz nuevo `InterfaceCheck_pk7.cpp`.
+
+---
+
+## 2 dic. 2026 — PK5: color por filamento al exportar 3MF y revisión de impresión de piezas grandes
+- **Color por filamento (F3):** el diálogo de Exportar, con formato 3MF, enseña «Filamentos:» con una muestra de color por cada cuerpo marcado (la paleta de fábrica de 8 como valor inicial); un clic abre el selector de color y «De fábrica» vuelve a la paleta. El 3MF escribe el color elegido en el material de cada cuerpo (`displaycolor`); el que no se toca sale igual que antes. Archivos: `ExportDialog.cpp/.hpp` (`filamentColors()`, `rebuildFilaments()`), `MainWindow.hpp` (`ExportJob::colors`, un color opcional por cuerpo) y `MainWindowView.cpp`, `Exchange.cpp/.hpp` (`defaultFilamentColor()`, la paleta). Los ajustes de impresión de Bambu/Orca quedan fuera. «Sin elegir» es un `std::optional` vacío (`ThreeMfPart::rgb`): el negro puro se guarda como negro.
+- **Revisión de impresión (I1):** `Printability.cpp` no revisaba paredes ni voladizos con más de 1 500 caras. Las paredes comparaban todas las caras con todas (cuadrático); ahora cada cara solo se compara con las de normal opuesta, repartidas por celdas de normal y ordenadas por distancia (casi lineal). Los voladizos se medían mallando todo el cuerpo; ahora las caras planas se miden sobre el sólido (normal y área exactas) y solo las curvas se mallan, y el informe dice qué caras son (`OverhangReport::faces`): el aviso de voladizo lleva «ver en la vista». La validez (`isValid`) se calculaba dos veces por cuerpo: ahora una. Topes nuevos: paredes hasta 20 000 caras, voladizos hasta 5 000; más allá, un aviso dice que no se revisó. Archivos: `Printability.cpp`, `Exchange.cpp/.hpp` (`analyzeOverhang`).
+- **Medida** (este equipo, build de publicación; cajas de 0,3 × 1 × 1 mm sueltas, 6 caras cada una; prueba oculta `nuf_tests "[.medida-impresion]"`): paredes 16 ms con 1 536 caras y 204 ms con 19 494; voladizos 81 ms con 1 536 y unos 250 ms con 4 700. Antes, con el tope de 1 500, la revisión no hacía ni lo uno ni lo otro. Lo que más tarda ya no es nuestro: `Shape::isValid` (BRepCheck de OpenCASCADE) cuesta ~0,19 ms por cara con cajas sueltas (0,3 s con 1 536 caras) y mucho más con una cara de cientos de contornos (1,4 s con una placa de 1 606 caras y 400 agujeros; 10 s con 4 906), y la comprobación de aristas abiertas se suma a eso: por eso la revisión completa de una pieza de miles de caras pasa de 300 ms aunque paredes y voladizos no. Va en un hilo de trabajo, sin bloquear la ventana.
+- **Volver atrás:** revertir la fusión; no cambia el formato de ningún archivo `.nuf`.
+
+---
+
+## 2 dic. 2026 — PK1: flecha del redondeo en aristas curvas y pasos de prueba de las flechas de Extruir, Revolución, Agujero y Unión
+- **Redondeo / chaflán de una arista curva:** `EdgeTool::dimensionArrow` ya no devuelve nada si la arista es una circunferencia o un arco (el borde de la tapa de un cilindro): la flecha sale del punto medio de la curva, perpendicular a su tangente y hacia el centro de la pieza, igual que en una arista recta. Una curva que no es círculo ni arco (elipse, spline) sigue sin flecha. La detección del punto y la tangente está en la función `edgeSpot` (sin tocar la geometría). Archivos: `src/app/src/FeatureToolsProfile.cpp`; `FeatureTools.hpp` (solo `friend struct InterfaceCheckSteps`, que obliga a compilar con `/limpio`).
+- **Pruebas de interfaz:** `src/app/src/InterfaceCheck_flechas.cpp` (nuevo, listado en `src/app/CMakeLists.txt`): «Flechas de Extruir, Revolución, Agujero y Unión» (cada medida visible tiene flecha o arco, la flecha tiene largo y no queda un cuadro numérico sin registrar; Extruir y Revolución con «Dos lados», Agujero simple, abocardado, avellanado y sobre una cara, Unión en cinco tipos) y «Redondeo: flecha del radio en el borde curvo de un cilindro».
+- **Hueco conocido:** la inclinación X/Y de la unión esférica (`tiltX`, `tiltY`) se registra como medida pero no tiene flecha ni arco (`FeatureToolsMore.cpp`, fuera de este encargo); el paso la exime a propósito.
+- **Volver atrás:** revertir la fusión de `feature/pk1-flechas`.
+
+---
+
+## 2 dic. 2026 — G1: avisar antes de perder lo editado a mano al reabrir un generador
+- Al aceptar un generador reabierto (clic derecho › «Reabrir «…»…»), si alguna operación del grupo (o un parámetro de la receta) se cambió a mano desde que se generó, sale un cuadro «Rehacer «…» descartará los cambios hechos a mano en: … ¿Continuar?» con Aceptar y Cancelar (hasta 5 nombres y «y N más»). Cancelar no cambia nada y el formulario sigue abierto; Aceptar rehace como antes (y se deshace igual). Sin cambios a mano no sale el cuadro.
+- Detección (`ReplaceRecipe::handEdited`): compara cada operación con la que daría la receta con las respuestas guardadas, sin recalcular geometría: números sin expresión, expresiones, dependencias y, en los sketches, curvas y cotas. No detecta cambios en opciones sin número (dirección, tipo de operación…). Archivos: `src/commands/src/ReplaceRecipe.cpp` y su `.hpp`, `src/app/src/MainWindow.cpp` (`finishTool`); pruebas en `tests/test_edge_ops.cpp` y `tests/test_generators_audit.cpp` (`[reopen]`). Para volver atrás: revertir el commit.
+
+---
+
+## Varias copias de recuperación y aviso de archivo ya abierto (2 dic. 2026, rama `feature/pk4-recuperacion`)
+
+- **F4:** `offerRecovery` ofrecía solo la copia huérfana más reciente. Ahora, al «Descartar», borra solo esa y ofrece la siguiente (el aviso dice cuántas más antiguas hay); «Restaurar» y «×» no tocan las demás. Archivos: `MainWindowFiles.cpp`.
+- **AU5:** nueva clase `DocumentLock` (`Recovery.hpp/.cpp`): un `QLockFile` por documento en `AppData/bloqueos/doc-<hash de la ruta>.lock` (nada junto al archivo del usuario). Al abrir un `.nuf` que otra ventana o instancia tiene abierto, `openPath` avisa y ofrece «Abrir en solo lectura» (el diseño queda sin ruta: «Guardar» pide otro nombre) o «Cancelar». El bloqueo se suelta al abrir otro, crear uno nuevo y al cerrar; «Guardar como» lo mueve al archivo nuevo. Un bloqueo de un proceso que murió se recupera solo (sin caducidad por edad). Si la carpeta de datos no se puede escribir, se abre normal. `MainWindow.hpp`: un miembro (`// PK4`).
+- **Guardar (vuelta 2):** `writeTo` comprueba el bloqueo del destino antes de escribir; si otra ventana lo tiene, avisa y no escribe. Una copia restaurada toma el bloqueo de su ruta de origen (si está ocupada, queda como solo lectura). El título muestra «(solo lectura)» (cambio mínimo en `MainWindow::updateTitle`, fuera de la lista de archivos del encargo).
+- **Límite:** la clave del bloqueo es la ruta canónica en minúsculas: no distingue enlaces duros ni la misma carpeta vista como unidad de red/UNC y como ruta local, ni protege entre equipos.
+- **Prueba:** pasos de interfaz en `InterfaceCheck_pk4.cpp`.
+- **Volver atrás:** revertir la fusión de `feature/pk4-recuperacion`.
+
+---
+
+## 2 dic. 2026 — PK2: flechas del Par de engranajes, interlineado en % y clips con holgura y chaflán
+- **Flechas del Par (E9):** el juego tiene flecha (a lo largo de la línea de ejes, desde el eje de la rueda 2 sin juego) y los ángulos de presión y de hélice tienen arco, con el mismo dibujo que la herramienta Engranaje. Nueva interfaz en `Generators.hpp`: `Generator::arcs()` (`ArcSpec`: eje, dirección de salida, centro y radio del arco); `GeneratorTool::dimensionArc` lo dibuja. Archivos: `src/document/src/Generators.cpp` (`GearPair::arrows`, `GearPair::arcs`), `src/app/src/GeneratorTool.cpp/.hpp`; paso nuevo de la prueba de interfaz en `src/app/src/InterfaceCheck_pk2.cpp`.
+- **Interlineado en % (G5):** el Letrero pregunta «Interlineado (%)» (`interlinea_pct`, 50 – 300, 100 de fábrica; 100 % = 1,2 veces el tamaño del texto). Los diseños viejos traen `interlinea` en mm y siguen dando lo mismo (`lineSpacingMm`). Un diseño nuevo parte de 100 %: con el texto de 20 mm de fábrica son 24 mm de base a base, igual que antes (1,1 × 20 + 2); con otros tamaños la separación de fábrica cambia un poco (ahora es proporcional).
+- **Clips con holgura y chaflán (G4):** la Caja con tapa pregunta «Holgura de los clips» (`clip_holgura`, 0,2 de fábrica = lo que había) y «Chaflán de entrada del gancho» (`clip_chaflan`, 0 de fábrica: sin cambio); el chaflán se hace con tres escalones. Los diseños anteriores se leen con 0,2 y sin chaflán.
+- Pruebas (`tests/test_generators_audit.cpp`, etiqueta `[pk2]`). Para volver atrás: revertir el commit; los diseños guardados con las claves nuevas las ignoran los generadores anteriores.
+
+---
+
+## 2 dic. 2026 — PK6: errores del kernel en español y vista previa opaca
+- **Errores (U3):** el mensaje de un fallo del kernel ahora es «No se pudo …. Causa probable: …. Qué probar: ….» y el texto técnico de OpenCASCADE (en inglés) pasa a un texto secundario al final, «Detalle técnico: …». El consejo depende de la causa (vector de longitud cero, valor negativo, ángulo fuera de rango, perfil abierto…) y solo cuando no hay uno propio se usa el fijo de la operación. Archivo: `src/geometry/src/Modeling.cpp` (`kernelFailureMessage`, nueva, y `kernelFailure`); prueba en `tests/test_modeling.cpp`. Para volver atrás: revertir el commit.
+- **Vista previa opaca (U4):** casilla en Archivo › Configuración, «Vista previa opaca de los generadores y herramientas»; se guarda en `view/opaquePreview` y se recuerda al reabrir. Archivos: `src/app/src/SettingsDialog.cpp`, `src/render/src/ViewportBodies.cpp`. Pendiente: los segundos transcurridos en «Calculando…» (el distintivo está en `MainWindow.cpp`, fuera de esta entrega).
+
+---
+
+## Andamio de la prueba de interfaz: pasos en archivos propios (2 dic. 2026, rama `feature/pk0-andamio`)
+
+- **Qué:** `InterfaceCheckExtras.hpp` registra pasos extra (`NUF_EXTRA_STEP`) que `InterfaceCheck::run()` ejecuta antes del paso final; cada paquete añade el suyo en `InterfaceCheck_<paquete>.cpp` sin tocar `InterfaceCheck.cpp`. Una línea `friend` en `MainWindow.hpp`. El paso «Coste de dibujar la vista vacía» se movió a `InterfaceCheck_ejemplo.cpp` (mismo nombre, mismo orden). Cómo añadir uno: `docs/desarrollo.md`.
+- **Volver atrás:** revertir la fusión de `feature/pk0-andamio`.
+
+---
+
+## Regiones con las mismas curvas se extruyen por separado (2 dic. 2026, rama `feature/regiones-distintas`)
+
+- **Causa:** `ProfileRef` identificaba una región solo por el conjunto de curvas de su contorno exterior. Un círculo cruzado por una recta, dos círculos solapados, un círculo sobre el lado de un cuadrado o el círculo con la elipse de `Error2.nuf` dan regiones que usan las mismas curvas: todas tenían la misma referencia y `resolveProfile` devolvía siempre la primera (se extruía dos veces la misma, sin aviso). No era un fallo de OpenCASCADE ni de la detección de regiones.
+- **Arreglo (`Features.hpp/.cpp`, `Profiles.hpp/.cpp`):** `ProfileRef` guarda además un **punto interior** de la región (el del polígono más lejos de todos los bordes, calculado por `sketch::interiorPoint`), su **área** y su **centroide**. La nueva `matchProfile` toma las regiones con las mismas curvas (o, si el sketch se editó, las que comparten más, al menos la mitad) y entre ellas elige la que **contiene el punto**; si ninguna lo contiene, la de centroide más cercano y área más parecida; un empate exacto se marca `ambiguous`. `resolveProfile` sigue existiendo y usa `matchProfile`.
+- **Avisos (`FeaturesCommon.hpp`, `regionsOf`):** «Una región elegida en “Extrusión2” no se distingue de otra con las mismas curvas: edita la operación y vuelve a elegirlas» (archivos viejos con varias regiones iguales; se usa la primera), y «“Extrusión2” elige más de una vez la misma región: se usa una sola vez» (dos referencias que dan a la misma región, p. ej. el `Error2.nuf` viejo). Un archivo viejo con una sola región posible se abre sin aviso, igual que antes.
+- **Herramientas (`FeatureTools.cpp`):** al editar una operación solo se marca en la vista la región elegida (antes se marcaban todas las que compartían curvas); una región no se elige dos veces.
+- **Formato del archivo `.nuf` (`DocumentFile.cpp`):** cada perfil de una extrusión, revolución, barrido, loft o vaciado guarda, además de `sketch` y `outer`, los campos `point` (`[x, y]`), `area` y `centroid` (`[x, y]`). Los tres van juntos y son opcionales al leer: un archivo sin ellos se abre como antes. Un archivo nuevo en la 0.2.1 sigue abriendo (los campos extra se ignoran), pero ahí vuelve el comportamiento viejo con regiones que comparten curvas.
+- **Pruebas:** `tests/test_profile_ref.cpp` (etiqueta `[perfil-ref]`): seis casos del adversario (círculo y recta, cuerda, círculo en cuatro, Venn, círculo sobre el lado de un cuadrado, elipse cortada) más Sketch1 y Sketch2 de `Error2`: referencias distintas, `resolveProfile` devuelve cada región, extruir todas suma las áreas, cada una por separado, ida y vuelta por archivo, sketch editado, avisos y referencia vieja. Guía: filas `REG.1` a `REG.6` (3.1.2).
+- **Volver atrás:** revertir la fusión de `feature/regiones-distintas`; los archivos guardados con los campos nuevos siguen abriendo (se ignoran).
+
+---
+
+## Versión 0.2.2: regiones del sketch que se tocan o comparten curvas (2 dic. 2026)
+
+Versión de corrección. Resumen para quien la instala:
+- **Cada región se extruye por separado.** Un círculo cruzado por una elipse o por una línea (o dos círculos que se solapan) daba regiones con las mismas curvas alrededor: al elegir una segunda región se extruía otra vez la primera. Ahora cada región elegida se recuerda por sus curvas, un punto de su interior, su área y su centro (`feature/regiones-distintas`). Un archivo guardado con la 0.2.1 que tenga ese caso avisa «no se distingue de otra…»: edita la operación y vuelve a elegir la región.
+- **Figuras que se tocan en un punto o se cortan con elipses y splines** forman sus regiones y se extruyen (antes un tramo de elipse cortado no daba cara). Si OpenCASCADE no puede construir una región que solo se toca en un punto, avisa «Las figuras se tocan casi en un punto: sepáralas o solápalas un poco» en vez de dar un sólido roto (`feature/perfiles-tangencias`).
+- **Importar SVG:** `use`, `defs`, `symbol` y los estilos `display:none` / `visibility:hidden`; avisa de lo que no importa; no se cuelga con archivos hostiles (`feature/svg-use-estilos`).
+- Trabajo hecho con agentes trabajadores y revisores independientes (informes en el registro de cada rama abajo); suite del núcleo 434 casos y prueba de interfaz 67 de 67 pasos.
+- **Formato `.nuf`:** las regiones guardan campos nuevos opcionales (`point`, `area`, `centroid`); la 0.2.1 abre los archivos nuevos (los ignora).
+- **Volver atrás:** instalar la 0.2.1 desde las Releases; en el código, `git revert -m 1` de la fusión de `integracion/auditoria-sketch`.
+
+---
+
+## Importar SVG: `use`, `symbol`, estilos de visibilidad y avisos (2 dic. 2026, feature/svg-use-estilos)
+
+- **`<use>`, `<defs>` y `<symbol>`** (`Svg.cpp`): el archivo se lee ahora en un árbol sin recursión (las etiquetas y los atributos son posiciones en el texto, sin copiar cadenas) y se dibuja siguiendo los `use` (`href` y `xlink:href`), con `x`, `y`, `transform` y el `viewBox` de `symbol` y `svg` anidado. Lo de `defs` no se dibuja solo.
+- **Protección por trabajo, no por elementos:** ciclos de `use` (directos o indirectos), 1 000 000 de elementos visitados a través de `use` (cada copia cuenta), 1 000 000 de curvas (el tope se aplica mientras se lee cada trazado, no después), 128 MB de datos de trazado (`d`) y puntos (`points`) analizados (si se pasa, se lee hasta el tope y se avisa); los atributos vacíos `=""` no se guardan y cada atributo cuenta 8 bytes para decidir si un elemento es «pesado», 200 niveles al dibujar y 100 al leer se cortan con un aviso en español. Los elementos con atributos largos se analizan una sola vez aunque se copien mil veces; así un SVG de 500 KB que copia un trazado cien mil veces tarda unos 70 ms (antes, 6 minutos) y uno de 50 MB con 10 millones de segmentos usa unos 370 MB de pico con la cadena de entrada incluida (antes, 1,5 GB). **Decisión del usuario:** el tope de curvas es de 1 000 000 (en `develop` no había: un dibujo mayor se importaba entero a costa de varios GB); se sube en `kMaxCurves` si hace falta.
+- **Estilos:** `display:none` y `visibility:hidden` (atributo o `style`, con espacios y mayúsculas; `visibility` se hereda y un hijo puede volver a `visible`). Relleno, trazo y opacidad no cambian la geometría.
+- **Avisos:** textos, imágenes y elementos sin soporte (cuántos y de qué tipo), `use` sin destino o externos, SVG incompleto, números fuera de rango (`1e400`, `nan`, más de 10 km), curvas que una transformación deja sin forma (`scale(0)`, viewBox enorme), `viewBox` no válido, `use` con ancho o alto negativo, raíz `display:none` y codificaciones no entendidas (UTF-16 con o sin marca sí se lee; el archivo se abre en binario, porque en modo texto un byte 0x1A de UTF-16 cortaba la lectura). Todo en un `try/catch` de «todo o nada». Si no sale ninguna geometría, Sketch › Importar muestra esos avisos (antes, un texto fijo sobre el texto del SVG).
+- **Rendimiento:** SVG de 5000 elementos, 10 ms (23 ms en `develop`); 50 000 círculos con id, class y style, 45 ms (125 ms en `develop`); 1 millón de círculos, 250 MB de pico y 0,6 s (323 MB y 2 s en `develop`).
+- **Pruebas:** `tests/test_svg.cpp` (etiquetas `[svg-use]`, `[svg-estilo]`, `[svg-robustez]`, `[svg-limites]`, y `[.svg-rendimiento]` oculta). Guía: filas `SVG.1` a `SVG.9` en su propia sección (2.8).
+- **Sin comprobar en la aplicación:** la lectura de un `.svg` UTF-16 por `ifstream` en binario (el revisor la comprobó fuera de la interfaz); las pruebas leen de `istringstream`.
+- **Volver atrás:** revertir la fusión de `feature/svg-use-estilos`; solo toca `Svg.cpp`, el aviso de `SketchSession::importDxf` y las pruebas.
+
+---
+
+## Perfiles con tangencias y elipses que se cruzan (2 dic. 2026, rama `feature/perfiles-tangencias`)
+
+- **Arreglo:** las regiones con un tramo de elipse, arco de elipse o spline cortado por otra curva no formaban cara («Un perfil no forma una cara válida»): el corte se calculaba entre las polilíneas y caía hasta 0,03 fuera de la curva. Ahora los cruces y los contactos (tangencias exactas o a menos de la tolerancia, 1e-6) se afinan sobre las curvas exactas (`src/sketch/src/CurveContacts.cpp`, nuevo); un círculo tangente a otro entra en el grafo con un vértice en el contacto (la «luna» y el círculo pequeño ya no se solapan); en un vértice las curvas salen con su tangente exacta y, si son tangentes, se ordenan por curvatura; el área de cada región se integra sobre las curvas (`Profiles.cpp`). Pruebas: `tests/test_sketch_tangent.cpp`.
+- **Segunda vuelta (revisión R-T1):** las escenas se prueban giradas (0; 0,3; π/2; π; 1,234) y en orden inverso, con áreas exactas. Las semillas de los contactos salen por subdivisión de las curvas, con tope por pareja, y el tramo donde dos curvas van juntas (≤ tolerancia) se recorre una sola vez: con curvas encimadas, 20 elipses casi iguales pasan de 5,8 s a 0,38 s y una spline duplicada de 50 s a 3 ms (la spline se evalúa sin reservar memoria: `BSpline::pointAt`). Una curva redibujada encima de otra (`liesOn`) se cuenta una vez: un círculo duplicado da 1 región, no 0. Un agujero casi tocando el borde se decide con la curva exacta, no con la polilínea. La lente fina entre dos círculos que casi se tocan ya no se pierde al girar (un tramo corto de curva no se tomaba como una recta repetida). En `SketchFaces.cpp`, el vértice de una región que pasa dos veces por un punto (la «luna») toma una tolerancia de 1e-5; si aun así el modelador no da cara o prisma válidos, se intenta reparar (`ShapeFix_Face`) y, si no, extruir avisa: «Las figuras se tocan casi en un punto: sepáralas o solápalas un poco».
+- **Tercera vuelta (revisión R-T1b, regresiones de la segunda):** una recta mucho más larga que el círculo (semilargo 50 y 200 con radio 5) volvía a no partirlo, y un círculo que asoma por un lado de un rectángulo (de 2e-6 a 0,1) hacía desaparecer el rectángulo: el alcance con el que se da por encontrado un contacto usaba el trozo más largo (la recta entera) y tapaba el otro cruce, y el recorrido de un tramo casi tangente atravesaba la otra curva sin ver su segundo cruce (`CurveContacts.cpp`). Ahora una recta se parte por su longitud hasta que su trozo es comparable al de la otra curva, el alcance es un cuarto del trozo más corto, el recorrido amplio de un contacto no atraviesa la otra curva (el cruce que hay al otro lado conserva su punto) y un cruce limpio (cuerdas que se cortan con ángulo ancho y flecha pequeña) se afina sin partir hasta la tolerancia, con un solo punto de flecha en el primer nivel: el banco `[.bench-tangencias]` baja de 28,5 ms a 16,5 ms (develop 13,1 ms, ×1,26). `BSpline::pointAt(NaN)` devuelve NaN, como antes, en vez de salirse de los polos. Pruebas nuevas en `tests/test_sketch_tangent.cpp` (recta larga, círculo que asoma, cuadrado con un círculo a 1e-4, los dos casos del adversario con semilla 20261202 y `pointAt(NaN)`).
+- **Límites que quedan:** (1) la luna de dos figuras tangentes por dentro es válida según hacia dónde mire el contacto: en las escenas giradas, el aviso «Las figuras se tocan casi en un punto» sale en cerca de la mitad de las lunas puras medidas (32 de 64 en las 8 lunas girando 8 ángulos: el círculo de radio 6 a 130°, la separación 1e-9 o 1e-7, el círculo de radio 9,9, la elipse…) y en ningún caso da un sólido roto al extruir recto. Pero la comprobación solo cubre el prisma recto: con desmoldeo (0,05 rad) o con una revolución, algunas de esas caras dan un sólido no válido sin aviso (ya pasaba en develop, que daba 50 y 8 sólidos rotos). Además, el aviso depende de que quien llama pase `origins` a `profileFace` (hoy solo lo hace `Modeling.cpp` al modelar); lo correcto sería un parámetro explícito, pero eso toca `Modeling.cpp`, fuera de esta tarea. Hace falta otra forma de construir la cara en el modelador. (2) 20 elipses casi iguales tardan ~0,4 s (40 tardan 1,6 s) frente a 11 ms en develop (que no daba esas regiones bien); la búsqueda en los tramos paralelos sigue siendo lo caro. (3) Dos curvas que van a menos de 4·1e-6 a lo largo de un tramo cuentan como un solo contacto en ese tramo. (4) Con la tolerancia de 1e-6, una recta que corta un círculo a una profundidad menor de 1e-6 no lo parte; de 2e-6 en adelante sí, y aparece la región fina que develop perdía.
+- **Cuarta vuelta (T1d):** dos círculos tangentes por dentro (separación 0 o 1e-9) volvían a dar el aviso «Las figuras se tocan casi en un punto» en 4 de 7 giros, cuando `develop` extruía bien; ahora, antes del aviso, se prueba el contorno partido en sus contornos simples (exterior y agujero que lo toca) sin tolerancias ampliadas, como lo construía `develop`, y solo si falla también eso se avisa (además, la reparación con `ShapeFix_Face` tenía el contexto sin crear y se caía al usarlo). Prueba nueva en `tests/test_sketch_tangent.cpp`. Toda cara de un contorno con punto doble (ensanchada, reparada o partida) solo se acepta si su área coincide con la exacta del perfil: un contorno en «ocho» de lóbulos no anidados ya no puede extruir un solo lóbulo sin avisar.
+- **Volver atrás:** revertir la fusión de la rama.
+
+---
+
+## Flujo Publicar solo manual y con comprobaciones (2 dic. 2026)
+
+- `.github/workflows/publicar.yml` reescrito a partir de un análisis (informe P1): solo `workflow_dispatch` (nada de etiquetas ni `push`), `permissions: contents: read` salvo el job de la Release, `concurrency`, `timeout`s, vcpkg propio con caché que se guarda justo después de configurar (un fallo tardío no tira 70 min de OpenCASCADE), comprobación del ZIP desempaquetado (`comprobar-dependencias.ps1`, sin `vc_redist`, `--self-check` con PATH limpio), AppImage probado con `--self-check`, y la Release en borrador solo con `publicar` y desde `main`.
+- **Primera ejecución (2 dic. 2026, Windows desde `main`, sin Release):** correcta; guardó la caché de vcpkg, compiló, pasó las pruebas del núcleo, empaquetó instalador y ZIP y el ZIP desempaquetado pasó la comprobación de dependencias. Linux sigue sin probar.
+- **Volver atrás:** `git revert` de la fusión; el flujo anterior está en el historial.
+
+---
+
+## Versión 0.2.1 y auditoría 5: rendimiento, usabilidad, ACID y documentación (25 nov. 2026)
+
+Resumen de la 0.2.1 respecto de la 0.2.0: menú radial centrado, aristas fáciles de elegir, timeline nueva, colocar con flechas y sombra, cinta y menús ordenados, bayoneta con tope y grada, auditorías 4 y 5. Detalle de la 5 en [`auditorias/auditoria-5-acid-usabilidad.md`](auditorias/auditoria-5-acid-usabilidad.md).
+
+- **ACID:** órdenes todo o nada (`Batch`, `AddRecipe`, `CommandStack`), `SafeApplication` (`main.cpp`), archivo comprobado y con huella (`DocumentFile.cpp`, `NufFile.cpp`), temporal propio, reemplazo que espera al disco, abrir en solo lectura, exportar a un temporal (`Exchange.cpp`), aviso si el archivo cambió en el disco y nombres de los cuerpos incluidos aunque se guarde enseguida (`MainWindowFiles.cpp`).
+- **Rendimiento:** una herramienta cerrada deja de escuchar al visor; la sombra usa la malla que ya existe (`ViewportHandles.cpp`): agarrar la flecha de un engranaje pasa de 270–1470 ms a 31 ms y con su forma real. Parada máxima de la prueba de interfaz: 117–208 ms según la pasada.
+- **Usabilidad:** menú Sketch en cuatro submenús, letras de acceso sin repetir, ayuda en todas las acciones, y un paso de la prueba de interfaz que lo vigila.
+- **Hotfix del paquete (25 nov. 2026, mismo número):** la primera 0.2.1 publicada llevaba `vc_redist.x64.exe` pero nadie lo ejecutaba: en un Windows sin las bibliotecas de Visual C++ el programa no arrancaba (ni con el instalador ni con el ZIP). Ahora van junto al programa (1,4 MB) y `vc_redist.x64.exe` ya no se copia: instalado pasa de 154 a 131 MB. `packaging/windows/comprobar-dependencias.ps1` lo vigila.
+- **Exportar sin impresión 3D** (pedido del usuario: que sirva igual a quien solo modela): Archivo › Exportar ya no revisa la pieza para imprimir, ni muestra «Mi impresora», ni habla de impresión en los formatos (`ExportDialog.cpp`). Todo eso sigue en Archivo › Imprimir (Ctrl+P). Al exportar solo se avisa si la malla tiene un defecto. La prueba de interfaz comprueba que no quede ninguna palabra de impresión.
+- **Documentación:** códigos de prueba únicos, sección 1.10 de la guía, enlaces y estado al día, opciones de línea de comandos que faltaban.
+- **Pruebas:** `tests/test_acid.cpp` (8) y dos pasos más de interfaz (67 en total).
+- **Volver atrás:** revertir la fusión de `feature/auditoria-rendimiento-consistencia` (lleva las auditorías 4 y 5). Un archivo guardado con tubos (versión 2 del esquema) no se abre en la 0.2.0, y lo dice.
+
+---
+
+## Auditoría 4: rendimiento, fiabilidad y consistencia (25 nov. 2026)
+
+Detalle y medidas en [`auditorias/auditoria-4-rendimiento-consistencia.md`](auditorias/auditoria-4-rendimiento-consistencia.md).
+
+- **El bote de rosca salía macizo y tardaba 5,3 s:** ahora sale hueco, con un hombro a 45° y en 0,83 s. La causa (`touches`, en `Modeling.cpp`) afectaba a cualquier operación con una rosca y a cualquier hueco cerrado. El chaflán de entrada de las roscas se hace en la propia superficie (5 ms en vez de 623).
+- **Editar no desliga de los parámetros** (`ExpressionSpinBox`) ni pierde campos (`FeatureTool::make`, Cilindro y Rosca con sus campos completos; `CylinderFeature::topChamfer` nuevo, se guarda en el archivo).
+- **Flechas en todas las medidas** (`Generator::ArrowSpec` con puntos del diseño, `GeneratorTool::dimensionArrow`; Engranaje, Dividir, Agujero, Redondeo, Cilindro y Rosca).
+- **Herramientas:** `leaveViewport` al cerrar; el sufijo de parámetros se busca en el hilo de trabajo; los cuerpos fijos no se pierden al aceptar; el bote avisa de las medidas imposibles.
+- **Pruebas:** `tests/test_generators_audit.cpp` y tres pasos en la prueba de interfaz (65 en total). La comprobación de las flechas con foco se omite, y lo dice, si Windows no da el primer plano a la ventana.
+- **La grada de la bayoneta ya no abre la pared de la tapa** (pedido en la prueba): era una caja recta cuyas esquinas llegaban más afuera que el carril, que es redondo (con pines de 4 mm quedaban 0,05 mm de pared, y con otras medidas, un agujero). Ahora acaba justo en el fondo del carril («Tapa: pared de la guía»); la grada, el tope y las entradas no cambian. Para eso el Cilindro tiene **Diámetro interior** (un tubo; 0 = macizo), también en su panel, con su flecha y guardado en el archivo. Prueba con seis tamaños de pin, pared y bote, que falla con el código anterior.
+- **Volver atrás:** revertir la fusión de `feature/auditoria-rendimiento-consistencia`.
+
+---
+
+## Segunda tanda de ajustes: menú Sólido, grada de la bayoneta y sombra al colocar (25 nov. 2026)
+
+- **Menú «Sólido» de la barra superior en submenús** (`MainWindowMenus.cpp`): Crear, Modificar, Organizar, Construir e Inspeccionar, en vez de treinta entradas seguidas. Las acciones y sus atajos son los mismos.
+- **Bayoneta con grada** (`Generators.cpp`): el hueco de cierre pasa a ser una grada de cierre, pegada al tope y del ancho justo de un pin, más hondo que la guía. Los pines descansan en ella al cerrar; para abrir hay que levantar la tapa por encima del escalón. Campo nuevo «Altura de la grada» (1,5 mm por defecto) que es lo que hay que levantar. Prueba de ajuste ampliada (`test_edge_ops.cpp`).
+- **Sombra al arrastrar las flechas de colocación** (`FeatureTools.cpp`): al agarrar una flecha de Caja, Cilindro, Engranaje, Rosca… el cuerpo nuevo se quita de su sitio y queda una sombra translúcida que sigue al arrastre, sin recalcular; al soltar se calcula en su sitio nuevo. Un cuerpo con más de 60 caras (un engranaje) usa como sombra su caja envolvente, para que agarrar la flecha no se quede pensando; el mallado de las sombras es más grueso (`ViewportHandles.cpp`).
+- Al abrir Mover y girar se piden los tres ejes del gizmo aunque una colocación los hubiera dejado en dos.
+- Prueba de interfaz: paso nuevo que arrastra las flechas en Engranaje y comprueba que la posición sigue al arrastre y que al soltar queda una vista previa válida.
+- **Documentación:** README del proyecto con una captura; `docs/capturas/` (ventana con la herramienta Caja y las flechas, menú Sólido en submenús); el apartado de la bayoneta en `generadores.md`; un bloque «AJ» en la hoja de ruta con lo pendiente; `desarrollo.md` dice de dónde salen las capturas.
+- **Volver atrás:** revertir la fusión de `feature/menu-solido-grada`.
+
+---
+
+## Ajustes: colocar con flechas, cinta con desplegables y bayoneta con tope (24 nov. 2026)
+
+- **Colocar un cuerpo nuevo con flechas** (`FeatureTools.cpp`: `syncPlacementGizmo`; `Viewport::setGizmoAxes`): en Caja, Cilindro, Engranaje, Rosca y las demás herramientas con «Plano o cara» y posición X/Y, mientras el plano es el XY de origen aparecen las flechas X (roja) e Y (verde) del gizmo de mover (sin la Z). Arrastrar una cambia la posición X o Y (con Ctrl se pega a la rejilla) y la sombra se mueve con ella, así el cuerpo nuevo se aparta del origen sin que se fusione con lo que haya ahí. Los cuadros de posición siguen valiendo.
+- **Cinta SÓLIDO con desplegables** (`MainWindowMenus.cpp`): las herramientas parecidas van juntas en un botón con menú que recuerda la última usada: Extruir/Revolución/Barrido/Loft, Caja/Cilindro, Redondeo/Chaflán, Simetría/Dividir/Patrón, Alinear/Unión/Vínculo y Plano/Eje. De 30 botones pasa a 20.
+- **Bayoneta del bote con tapa** (`Generators.cpp`, `JarWithLid`): la guía de la tapa va un peldaño más arriba que las entradas, así que para girar hay que levantar la tapa un poco; al final del giro hay un tope (un muro junto a cada entrada) que no deja seguir hasta la entrada siguiente, y un hueco de cierre donde el pin cae al soltar. Para abrir hay que levantar la tapa y girar de vuelta hasta las entradas. Prueba de ajuste actualizada (`test_edge_ops.cpp`).
+- Se incluye la rama de la timeline (`feature/timeline-mejoras`) porque aún no estaba en `develop`.
+- **Volver atrás:** revertir la fusión de `feature/ajustes-colocacion-menus-bayoneta`.
+
+---
+
+## Hotfix: elegir aristas en Redondeo y Chaflán (24 nov. 2026)
+
+- `Viewport::setEdgeAssist` (`ViewportHandles.cpp`, `ViewportScene.cpp`): mientras Redondeo o Chaflán están abiertos, la zona donde el cursor agarra una arista es más ancha (7 px en vez de 2; las aristas pesan más que las caras, así que ganan a la cara de detrás) y la arista más cercana se marca en naranja y en negrita (una arista temporal encima, que no se puede agarrar).
+- `EdgeTool` (`FeatureToolsProfile.cpp`): se recuerdan las caras elegidas; con una, todas sus aristas (como antes); con dos o más, solo las que comparten (la unión entre ellas). Las aristas elegidas a mano no se tocan al rehacer.
+- Prueba de interfaz: dos caras vecinas dejan solo su arista común y quitar una vuelve a las de la otra; al barrer el cursor se marca una arista y se ve naranja en pantalla.
+- Nota de compilación: tras cambiar un `.hpp` de la interfaz hay que tocar (o recompilar) todos los `.cpp` que lo incluyen; con una compilación parcial la prueba se cayó por corrupción de memoria (tamaños distintos de `EdgeTool`).
+- **Volver atrás:** revertir la fusión de `feature/hotfix-seleccion-aristas`.
+
+---
+
+## Timeline: barra de desplazamiento, selección múltiple e iconos nuevos (24 nov. 2026)
+
+- `ModelPanels.cpp/.hpp` (`TimelineWidget`): el ancho mínimo es el de todas las fichas, así que el área de desplazamiento saca su barra horizontal (antes las de la derecha se perdían); rueda del ratón de lado, desplazamiento automático al arrastrar cerca de un borde y al añadir operaciones.
+- Selección de varias fichas **seguidas** (Mayús+clic rango, Ctrl+clic suma o quita un extremo, Ctrl+A, flechas, Esc); Supr las borra, arrastrar o Alt+←/→ las mueve juntas y el menú del clic derecho actúa sobre todas.
+- `FeatureCommands`: `Batch` (varias órdenes como un solo paso de Deshacer). `MainWindow`: `deleteFeatures`, `moveFeatures` (comprueba que el bloque no cruce lo que necesita o lo que lo usa), `showSelectionMenu`.
+- Los botones de reproducción (inicio, atrás, reproducir/pausa, adelante, final) usan iconos SVG nuevos (`timeline-*.svg`) en vez de símbolos de texto.
+- Iconos: cada ficha usa el icono de su herramienta (`resources/icons/ui`) en vez de un símbolo de texto, más su número de orden. Solo se pintan las fichas visibles.
+- Pruebas: `Batch` en `test_command_stack.cpp`; en la interfaz, un paso con 24 operaciones (barra, borrar y mover bloques con un solo Deshacer).
+- **Volver atrás:** revertir la fusión de `feature/timeline-mejoras`.
+
+---
+
+## Hotfix: el menú radial se abre centrado en el cursor (24 nov. 2026)
+
+- `RadialMenu.cpp`: ahora es una ventana emergente propia; como hijo de la vista se corría para no salirse de ella (a menos de ~142 px de un borde), y se veía desfasado del cursor. Solo lo limita la pantalla.
+- `InterfaceCheck.cpp`: el centro del anillo coincide con el cursor, en el centro y junto al borde (59 pasos, 0 fallidos en Release).
+- **Volver atrás:** revertir la fusión de `feature/hotfix-menu-radial`.
+
+---
+
+## Versión 0.2.0 y primera Release (24 nov. 2026)
+
+- `CMakeLists.txt` y `vcpkg.json` pasan a 0.2.0; los instaladores de Windows (`.exe` y `.zip`) se publican como Release de GitHub con sus SHA-256.
+- **Volver atrás:** revertir la fusión de `feature/version-0-2-0` y borrar la etiqueta `v0.2.0`.
+
+---
+
+## Aceptar un generador sin esperar el cálculo (24 nov. 2026)
+
+- `Document::afterCompute`: una acción que se hace cuando el resultado ya es el vigente (en el acto si no hay cálculo en curso).
+- `AddRecipe` y `ReplaceRecipe` nombran los cuerpos nuevos con ella en vez de `waitForCompute` (bloqueaba la interfaz hasta 53 s en Debug con el bote de rosca); deshacer antes de que llegue el resultado anula el nombrado.
+- Prueba de interfaz en Release: 59 pasos, 0 fallidos, parada máxima 133 ms (el bote de rosca acepta en 53 ms).
+- **Volver atrás:** revertir la fusión de `feature/aceptar-sin-esperar`.
+
+---
+
+## Instalador NSIS: arreglo de la asociación de `.nuf` (24 nov. 2026)
+
+- `cmake/Packaging.cmake`: las órdenes de registro de `.nuf` (instalar y desinstalar) van entre corchetes de CMake y con comillas simples de NSIS; con comillas dobles escapadas, CPack las estropeaba y NSIS no compilaba el instalador.
+- Probado: con NSIS 3.13 se generan el instalador (65 MB) y el ZIP; el ZIP descomprimido pasa la prueba de interfaz. La instalación del `.exe` queda por probar (pide administrador).
+- **Volver atrás:** revertir la fusión de `feature/instalador-nsis`.
+
+---
+
+## Licencia MIT (24 nov. 2026)
+
+- `LICENSE` (MIT) en la raíz; se instala junto al programa (`LICENSE.txt` en Windows, en la carpeta de documentación en Linux) y es la página de licencia del instalador (`cmake/Packaging.cmake`). README, avisos de terceros y `distribucion.md` la citan.
+- **Volver atrás:** revertir la fusión de `feature/licencia-mit`.
+
+---
+
+## Pruebas (categoría T, 2.ª parte): flechas de Redondeo y Vaciado
+
+- `InterfaceCheck.cpp`: `arrowCheck` acepta una elección de cara; dos pasos nuevos (58 en total). `FeatureTools.hpp`: `EdgeTool` y `ShellTool` declaran amiga a `InterfaceCheck`.
+- Solo pruebas. **Volver atrás:** revertir la fusión de `feature/pendientes-t-flechas`.
+
+---
+
+## Bote con tapa y redondeo del fondo (24 nov. 2026)
+
+- `Generators.cpp`: generador nuevo **Bote con tapa** (`JarWithLid`): forma redonda (rosca o bayoneta) o rectangular (tapa deslizante) con holgura de ajuste editable; y el campo «Redondeo del fondo por dentro» (`interior`) en la Caja con tapa redonda.
+- `Features.hpp` / `FeaturesMore.cpp` / `DocumentFile.cpp`: el cilindro redondea el borde de su base (`baseRound`) y la rosca se puede empezar a una altura (`z`); los archivos anteriores abren igual.
+- `GeneratorTool.cpp`: las preguntas dependen unas de otras en cadena (forma, luego cierre, luego sus medidas).
+- Pruebas: `test_edge_ops.cpp` (estructura de las tres formas, redondeo del fondo y, ocultas con `[.fit]`, el ajuste real: la rosca sin solape con una fase de giro, la bayoneta que entra, gira y queda retenida, y la deslizante que entra en las guías y topa).
+- **Volver atrás:** revertir la fusión de `feature/bote-con-tapa`.
+
+---
+
 ## Fluidez (categoría V): cancelar exportar, importar y medir
 
 - `Exchange.cpp`: `forEachMeshedFace` comprueba `cancelRequested()` entre cuerpos y caras (lanza «Exportación cancelada»; los escritores borran el archivo a medias).
@@ -209,12 +527,16 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - **Tren planetario** (generador): sol, planetas, corona fija, portasatélites, ejes, uniones y enlace de movimiento; las recetas pueden ahora llevar uniones y enlaces (`@axis:#k`, `kRecipeFeatureBase`) y cuerpos que salen fijos (`Recipe::fixedBodies`).
 - **Cómo volver atrás:** no fusionar `feature/fase-21-mover-piezas`.
 
+---
+
 ## Pendientes de fases ya hechas — tanda 1 (20 nov. 2026)
 
 - **O5:** el ángulo de voladizo de la revisión de impresión se elige en el diálogo (**Voladizo máximo**, `PrintSettings::overhangAngle`) y se acuerda.
 - **O6:** color propio por cuerpo (`BodyInfo::color`, `Body::color`): columna Color en «Cuerpos y componentes», se dibuja en la vista y se guarda en el archivo (los archivos anteriores abren sin color).
 - **Tanda 2 (20 nov. 2026):** O2 radio en el centro del redondeo variable (`filletVariable(…, middle)`); O3 agujero con un clic en una cara (`HoleFeature::onFace`, `Viewport::lastPickPoint`) y rosca sobre un agujero o cilindro existentes (`ThreadFeature::onCylinder`, `Shape::cylinderFace`, `threadOnCylinderTool`); O1 patrón y espejo de una operación (`sourceFeature`, `ModelState::operationTools`) y patrón a lo largo de una trayectoria (`PatternLayout::Path`, `pathPoints`); O4 dividir con una cara curva (`SplitFeature::byFace`, `splitBodyByFace`).
 - **Cómo volver atrás:** no fusionar `feature/pendientes-fases`.
+
+---
 
 ## Fase 19: distribución — 19 nov. 2026
 
@@ -225,6 +547,8 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - La versión del programa sale de `project(NufioCAD VERSION …)` (`NUF_VERSION`).
 - **Cómo volver atrás:** no fusionar `feature/fase-19-distribucion`.
 
+---
+
 ## Fase 18 (parte): ampliaciones de modelado — 19 nov. 2026
 
 - **Chaflán:** dos distancias o distancia y ángulo (`ChamferStyle`, `ChamferSpec`); un clic en una cara elige todas sus aristas (`Shape::faceEdges`).
@@ -233,6 +557,8 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - **Espejo de varios cuerpos** a la vez (`MirrorFeature::alsoBodies`).
 - **Segunda tanda (19 nov. 2026):** redondeo de radio variable (`filletVariable`), voladizos en la revisión de impresión (`analyzeOverhang`) y línea de la medida, **Dividir cuerpo** (`SplitFeature`, `splitBody`), escala al final del barrido, patrón de varios cuerpos, cámara guardada en el diseño, calidad de malla personalizada, actualizar una importación desde su archivo (`ImportFeature::sourcePath`) y aviso de las unidades del STEP.
 - **Cómo volver atrás:** no fusionar `feature/fase-18-modelado`.
+
+---
 
 ## Fase 17: generadores y salida — 19 nov. 2026
 
@@ -245,11 +571,15 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - **Tarjeta de inicio** sobre el lienzo vacío y **revisión de la malla** (`analyzeMesh`) en el diálogo de Exportar.
 - **Cómo volver atrás:** no fusionar `feature/fase-17-generadores`.
 
+---
+
 ## Espina de pescado en corona y cremallera, y nombres de cuerpos y componentes — 19 nov. 2026
 
 - **Corona y cremallera helicoidales y en espina de pescado:** la corona (tipo Interno) admite ángulo de hélice y espina de pescado (los lofts de las secciones giradas, con la tapa de aro y la pared exterior cosidas); la cremallera admite inclinación de los dientes y «V» (secciones corridas a lo largo de la barra). Con la corona y el piñón del mismo sentido, y con la cremallera con el mismo ángulo y signo que su rueda, engranan sin chocar (probado con la booleana). Los generadores Engranaje interno y Cremallera traen «Ángulo de hélice» y «Dientes helicoidales».
 - **Nombres según lo que se hizo:** los cuerpos nuevos ya no son «Cuerpo1»: «Caja 1», «Cilindro 1», «Extrusión 2», «Engranaje 1», «Corona 1»… (`newBodyName`, con un contador por clase). Los generadores agrupan en componentes numerados («Par de engranajes 1», «Par de engranajes 2», «Lightbox 1»…; `numberedComponent`), con los cuerpos con su nombre propio («Engranaje 1» y «Engranaje 2», «Caja» y «Tapa»); al rehacer un generador conserva su componente.
 - **Cómo volver atrás:** no fusionar `feature/espina-corona-nombres`.
+
+---
 
 ## Mejoras de las pruebas de la Fase 16 — 18 nov. 2026
 
@@ -258,12 +588,16 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - **Valores por defecto por tipo** en el Engranaje, con el botón «Valores por defecto de este tipo»: al cambiar de tipo se parte de los valores de fábrica de ese tipo.
 - **Clic derecho que bloqueaba la vista:** la pulsación sobre el menú radial subía a la vista (que empezaba a girar o desplazar) y la suelta se la quedaba el menú, así que la vista no veía nunca soltar el botón. Ahora el menú se queda con el clic entero, se cierra al pulsar fuera, no se abre si hay otro botón pulsado y la vista suelta los botones al perder el foco (`Viewport::resetNavigationInput`).
 
+---
+
 ## Fase 16, E4 a E6: tornillo sin fin, cónicos y selector de tipo — 18 nov. 2026
 
 - **Qué hace:** el **tornillo sin fin** (1 a 4 entradas) con su rueda helicoidal, los **engranajes cónicos** a 90° y el **surco central** de la espina de pescado; el panel del Engranaje elige el tipo y enseña solo sus campos. Dos generadores nuevos: «Tornillo sin fin y rueda» y «Engranajes cónicos».
 - **Cómo:** `twistedRod` (la rosca generalizada: una sección que gira al avanzar, por tramos) sirve a la rosca y al tornillo; `GearType::Worm` y `GearType::Bevel` en `GearSpec` (campos `wormDiameter`, `leftHanded`, `mateTeeth`, `heightScale`, `herringboneGroove`, que viajan en el archivo y se ligan a parámetros); el cónico reutiliza el loft del engranaje helicoidal con una homotecia respecto al vértice del cono.
 - **Pruebas:** `tests/test_worm.cpp` (tornillo, cónico y los dos generadores con la booleana: sin material compartido bien girados, choque mal girados) y el surco en `test_gear_tuning.cpp`.
 - **Cómo volver atrás:** no fusionar `feature/fase-16-familias`.
+
+---
 
 ## Fase 16, E1: engranaje de espina de pescado — 18 nov. 2026
 
@@ -496,6 +830,9 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 
 - **Pruebas:** 221 unitarias y 34 pasos de la prueba de interfaz, en verde en Windows (Debug). La prueba de interfaz **aún no cuenta los píxeles naranjas** de la guía (pendiente I8).
 - **Riesgos al volver atrás:** ninguno en archivos guardados: las restricciones creadas son las horizontal/vertical de siempre.
+
+---
+
 ## Pulido final: diálogos, sketch claro, avisos, referencia despierta y llamada de cotas — 12 nov. 2026
 
 - **Rama:** `feature/pulido-final` (sale de `develop`). Sin fusionar hasta la prueba manual (guía TEM.7–TEM.9, SKI y SKC nuevas).
@@ -630,6 +967,9 @@ Dos campos nuevos del engranaje, ambos en 0 por defecto (los diseños anteriores
 - **Pruebas:** 241 unitarias (2060 aserciones) y 34 pasos de la prueba de interfaz, en verde en Windows (Debug). Nota: el compilador sale en español y ninja no rastrea las cabeceras; tras cambiar un `.hpp` o de rama hay que limpiar `nuf_sketch` y `nuf_tests` (con objetos viejos salían «Stack around the variable corrupted» y SIGSEGV falsos).
 - **Un solo paso en Deshacer:** corregir la figura recién creada no añade otro paso: Deshacer vuelve a antes de crearla.
 - **Pendiente:** la elipse y el arco de ranura no tienen campos que editar (no cambia nada); al redimensionar se pierden las uniones del segundo clic con puntos existentes (las del primero se conservan).
+
+---
+
 ## Tangente desde un arco e histéresis de la guía — 11 nov. 2026
 
 - **Rama:** `feature/inferencias-sketch-2` (sale de `develop`). **Sin fusionar** hasta la prueba manual (guía L.1–L.3).

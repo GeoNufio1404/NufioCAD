@@ -44,6 +44,16 @@ struct Profile {
     double area = 0.0;  // del contorno exterior menos la de los agujeros
 };
 
+// Área y centroide de la región (el contorno exterior menos los agujeros), con los polígonos aproximados.
+Vec2 profileCentroid(const Profile& profile);
+
+// Si el punto está dentro de la región: dentro del contorno exterior y fuera de los agujeros.
+bool profileContains(const Profile& profile, Vec2 point);
+
+// Un punto bien adentro de la región (no en un borde ni en un agujero): el del polígono más lejos de todos los bordes,
+// aproximado. Sirve para reconocer la región aunque otra comparta sus mismas curvas. Determinista.
+Vec2 interiorPoint(const Profile& profile);
+
 // Puntos a menos de «tolerance» se consideran el mismo vértice.
 std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance = 1e-6);
 

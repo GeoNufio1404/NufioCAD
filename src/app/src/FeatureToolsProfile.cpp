@@ -595,6 +595,7 @@ EdgeTool::EdgeTool(document::Document& document, render::Viewport& viewport,
         style_ = e->kind() == document::FeatureKind::Chamfer ? Style::Chamfer : Style::Fillet;
         edges_ = e->edges;
     }
+    viewport_.setEdgeAssist(true);  // zona de captura más ancha y la arista cercana marcada en naranja
 }
 
 QString EdgeTool::title() const
@@ -679,6 +680,8 @@ void EdgeTool::createFields(QFormLayout* form)
     form->addRow(QString(), clear);
     connect(clear, &QPushButton::clicked, this, [this] {
         edges_.clear();
+        pickedFaces_.clear();
+        faceEdges_.clear();
         viewport_.clearModelSelection();
         updatePreview();
     });
@@ -689,28 +692,23 @@ void EdgeTool::selectionChanged(const render::ModelSelection& selection)
     // La lista de aristas es de la herramienta, no del visor (que redibuja el
     // resultado en cada cambio y pierde su selección): cada clic en una arista
     // la agrega o la quita, y el visor se deja sin selección.
-    // Un clic en una cara elige (o quita, si ya estaban todas) todas sus aristas (O2).
+    // Un clic en una cara la elige (o la quita si ya estaba): con una sola, sus aristas; con dos o más, las aristas que
+    // comparten, que es donde se unen (O2).
+    bool facesChanged = false;
     for (const render::ModelSelection::Face& face : selection.faces) {
-        const auto hit = before().findFace(face.ref);
-        if (!hit) {
+        if (!before().findFace(face.ref)) {
             continue;
         }
-        const geometry::Shape& shape = before().bodies[hit->body].shape;
-        std::vector<geometry::ElementRef> around;
-        for (const int edge : shape.faceEdges(hit->face)) {
-            around.push_back(shape.edgeRef(edge));
+        const auto it = std::ranges::find(pickedFaces_, face.ref);
+        if (it == pickedFaces_.end()) {
+            pickedFaces_.push_back(face.ref);
+        } else {
+            pickedFaces_.erase(it);
         }
-        const bool allIn = !around.empty() && std::ranges::all_of(around, [&](const geometry::ElementRef& ref) {
-            return std::ranges::find(edges_, ref) != edges_.end();
-        });
-        for (const geometry::ElementRef& ref : around) {
-            const auto it = std::ranges::find(edges_, ref);
-            if (allIn && it != edges_.end()) {
-                edges_.erase(it);
-            } else if (!allIn && it == edges_.end()) {
-                edges_.push_back(ref);
-            }
-        }
+        facesChanged = true;
+    }
+    if (facesChanged) {
+        applyFaces();
     }
     for (const render::ModelSelection::Edge& edge : selection.edges) {
         if (!before().findEdge(edge.ref)) {
@@ -721,10 +719,48 @@ void EdgeTool::selectionChanged(const render::ModelSelection& selection)
             edges_.push_back(edge.ref);
         } else {
             edges_.erase(it);
+            std::erase(faceEdges_, edge.ref);  // la quitó a mano: que rehacer las caras no la devuelva
         }
     }
     if (!selection.empty()) {
         viewport_.clearModelSelection();
+    }
+}
+
+void EdgeTool::applyFaces()
+{
+    // Primero se quitan las que sumaron las caras la vez anterior.
+    for (const geometry::ElementRef& ref : faceEdges_) {
+        std::erase(edges_, ref);
+    }
+    faceEdges_.clear();
+    // Por cuerpo, cuántas de las caras elegidas toca cada arista.
+    std::map<std::size_t, std::vector<int>> facesOfBody;
+    for (const geometry::ElementRef& face : pickedFaces_) {
+        if (const auto hit = before().findFace(face)) {
+            facesOfBody[hit->body].push_back(hit->face);
+        }
+    }
+    const int needed = pickedFaces_.size() >= 2 ? 2 : 1;
+    for (const auto& [body, faces] : facesOfBody) {
+        const geometry::Shape& shape = before().bodies[body].shape;
+        std::map<int, int> touches;
+        for (const int face : faces) {
+            const std::vector<int> around = shape.faceEdges(face);
+            for (const int edge : std::set<int>(around.begin(), around.end())) {  // una arista con costura no cuenta doble
+                ++touches[edge];
+            }
+        }
+        for (const auto& [edge, count] : touches) {
+            if (count < needed) {
+                continue;
+            }
+            const geometry::ElementRef ref = shape.edgeRef(edge);
+            if (std::ranges::find(edges_, ref) == edges_.end()) {
+                edges_.push_back(ref);
+                faceEdges_.push_back(ref);
+            }
+        }
     }
 }
 
@@ -778,9 +814,11 @@ void EdgeTool::afterPreview(const document::ModelState& before)
 QString EdgeTool::inputsText() const
 {
     if (edges_.empty()) {
-        return QStringLiteral("Elige las aristas del cuerpo (varias con clics sucesivos) o una cara para elegir todas las suyas");
+        return QStringLiteral("Elige las aristas (se marcan en naranja al acercar el cursor; varias con clics sucesivos), una cara "
+                              "para elegir todas las suyas, o dos caras para elegir la arista donde se unen");
     }
-    return edges_.size() == 1 ? QStringLiteral("1 arista") : QStringLiteral("%1 aristas (un clic en una cara elige todas las suyas)").arg(edges_.size());
+    return edges_.size() == 1 ? QStringLiteral("1 arista")
+                              : QStringLiteral("%1 aristas (dos caras elegen la arista donde se unen)").arg(edges_.size());
 }
 
 // --- Vaciado -----------------------------------------------------------------------
@@ -1053,9 +1091,62 @@ QString HoleTool::inputsText() const
 
 namespace nuf::app {
 
+namespace {
+
+// Un punto de la arista donde dibujar la flecha de la medida y la tangente de la arista ahí.
+struct EdgeSpot {
+    sketch::Vec3 point;
+    sketch::Vec3 tangent;  // unitaria
+};
+
+// Arista recta: su recta. Arista circular (el borde de un cilindro, un arco): el punto medio de la curva. Otra curva: nada.
+std::optional<EdgeSpot> edgeSpot(const geometry::Shape& shape, int edge)
+{
+    if (const auto line = shape.edgeLine(edge)) {
+        return EdgeSpot{line->first, line->second};
+    }
+    const auto frame = shape.edgeFrame(edge);
+    if (!frame) {
+        return std::nullopt;
+    }
+    // La circunferencia vista en el plano que la contiene (la normal es el eje): centro, radio y el ángulo del punto medio.
+    const sketch::Plane plane = sketch::Plane::fromPointAndNormal(frame->origin, frame->direction);
+    for (const sketch::Geometry& g : shape.projectEdge(edge, plane)) {
+        sketch::Vec2 center;
+        double radius = 0.0;
+        double middle = 0.0;
+        if (const auto* circle = std::get_if<sketch::Circle>(&g)) {
+            center = circle->center;
+            radius = circle->radius;
+        } else if (const auto* arc = std::get_if<sketch::Arc>(&g)) {
+            center = arc->center;
+            radius = arc->radius;
+            double sweep = arc->endAngle - arc->startAngle;
+            while (sweep < 0.0) {
+                sweep += 2.0 * std::numbers::pi;
+            }
+            middle = arc->startAngle + sweep / 2.0;
+        } else {
+            continue;
+        }
+        if (radius < 1e-9) {
+            continue;
+        }
+        const sketch::Vec3 point = plane.toWorld({center.x + radius * std::cos(middle), center.y + radius * std::sin(middle)});
+        const sketch::Vec3 radial = normalized(minus(point, plane.toWorld(center)));
+        const sketch::Vec3 tangent = cross(plane.normal, radial);
+        return EdgeSpot{point, normalized(tangent)};
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
 std::optional<FeatureTool::Arrow> EdgeTool::dimensionArrow(const std::string& key) const
 {
-    if (key != "size" || edges_.empty()) {
+    // Radio o distancia, la segunda (o el radio del final) y el del medio: todas salen de la arista hacia dentro.
+    const QDoubleSpinBox* measure = key == "size" ? size_ : key == "size2" ? size2_ : key == "middle" ? middle_ : nullptr;
+    if (measure == nullptr || edges_.empty()) {
         return std::nullopt;
     }
     const auto hit = before().findEdge(edges_.front());
@@ -1063,22 +1154,22 @@ std::optional<FeatureTool::Arrow> EdgeTool::dimensionArrow(const std::string& ke
         return std::nullopt;
     }
     const geometry::Shape& shape = before().bodies[hit->body].shape;
-    const auto line = shape.edgeLine(hit->edge);
-    if (!line) {
-        return std::nullopt;  // arista curva: sin flecha
+    const auto spot = edgeSpot(shape, hit->edge);
+    if (!spot) {
+        return std::nullopt;  // una curva que no es un círculo ni un arco: sin flecha
     }
     // Desde el punto de la arista hacia dentro del cuerpo, perpendicular a la arista.
     const geometry::Box box = shape.bounds();
-    sketch::Vec3 v{(box.min.x + box.max.x) / 2.0 - line->first.x, (box.min.y + box.max.y) / 2.0 - line->first.y,
-                   (box.min.z + box.max.z) / 2.0 - line->first.z};
-    const sketch::Vec3 d = line->second;
+    sketch::Vec3 v{(box.min.x + box.max.x) / 2.0 - spot->point.x, (box.min.y + box.max.y) / 2.0 - spot->point.y,
+                   (box.min.z + box.max.z) / 2.0 - spot->point.z};
+    const sketch::Vec3 d = spot->tangent;
     const double along = v.x * d.x + v.y * d.y + v.z * d.z;
     v = {v.x - d.x * along, v.y - d.y * along, v.z - d.z * along};
     const double length = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
     if (length < 1e-9) {
         return std::nullopt;
     }
-    return arrowAlong(line->first, {v.x / length, v.y / length, v.z / length}, size_->value());
+    return arrowAlong(spot->point, {v.x / length, v.y / length, v.z / length}, measure->value());
 }
 
 std::optional<FeatureTool::Arrow> ShellTool::dimensionArrow(const std::string& key) const
@@ -1102,6 +1193,28 @@ std::optional<FeatureTool::Arrow> ShellTool::dimensionArrow(const std::string& k
 
 std::optional<FeatureTool::Arrow> HoleTool::dimensionArrow(const std::string& key) const
 {
+    if (faceMode()) {
+        // Sobre una cara: el agujero entra por el punto elegido, hacia dentro de la pieza.
+        if (key == "x" || key == "y") {
+            return placementArrow(placement_, key);
+        }
+        const sketch::Plane face = document::attachmentPlane(before(), placementAttachment(placement_));
+        const sketch::Vec3 c = face.toWorld({placement_.x->value(), placement_.y->value()});
+        const double side = flip_->isChecked() ? 1.0 : -1.0;
+        const auto across = [&](const QDoubleSpinBox* box) {
+            return arrowAlong(moved(c, face.xAxis, -box->value() / 2.0), face.xAxis, box->value());
+        };
+        if (key == "diameter") {
+            return across(diameter_);
+        }
+        if (key == "headDiameter") {
+            return across(headDiameter_);
+        }
+        if (key == "depth" || key == "headDepth") {
+            return arrowAlong(c, face.normal, side * (key == "depth" ? depth_ : headDepth_)->value());
+        }
+        return std::nullopt;
+    }
     const auto out = before().sketches.find(sketch_);
     if (out == before().sketches.end()) {
         return std::nullopt;

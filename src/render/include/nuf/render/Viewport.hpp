@@ -175,6 +175,11 @@ public:
     // Con una operación en curso, un clic agrega o quita de la selección
     // (sin Shift), como en Fusion 360.
     void setAdditiveSelection(bool on);
+    // Ayuda para elegir aristas (Redondeo, Chaflán…): la zona donde el cursor "agarra" una arista es más ancha (así no
+    // se cae en la cara de detrás) y la arista que se agarraría se marca en naranja y en negrita al acercar el cursor.
+    void setEdgeAssist(bool on);
+    // ¿Hay una arista marcada en naranja bajo el cursor? (la prueba de interfaz lo mira)
+    bool edgeHoverActive() const;
 
     // Flecha para arrastrar la distancia de una extrusión: sale de «origin»
     // en «direction» y su punta está a «distance». Al arrastrarla se emite
@@ -188,6 +193,9 @@ public:
     // al soltar (gizmoReleased) calcula.
     enum class GizmoKind { None, Move, Rotate };
     void showGizmo(GizmoKind kind, const sketch::Vec3& origin);
+    // Qué ejes dibuja el gizmo: bits 0, 1 y 2 = X, Y y Z (7 = todos). Volver a ocultarlo los restablece a todos.
+    // Colocar un cuerpo nuevo solo usa X e Y.
+    void setGizmoAxes(int mask);
     void hideGizmo();
     // Deja solo la flecha o el anillo «axis» (0 = X, 1 = Y, 2 = Z) y quita los otros dos, para ver el efecto sin
     // estorbos mientras se arrastra uno; con -1 vuelven todos.
@@ -265,12 +273,26 @@ public:
     std::vector<sketch::Annotation> sketchAnnotations(const sketch::Sketch& sketch);
     double sketchGridStep() const;
 
-    // Arrastrar piezas (Fase 21): con el modo encendido, agarrar un cuerpo con el botón izquierdo y arrastrar no
-    // orbita la vista sino que avisa con bodyDragged (cuánto se arrastró sobre el plano de la pantalla, en mm); sobre
-    // el vacío, la vista se orbita como siempre. El filtro dice si ese cuerpo se puede arrastrar (los fijos, no).
+    // Arrastrar piezas (Fase 21): siempre activo, como en Fusion. Pulsar un cuerpo con el botón izquierdo y mover más
+    // de unos píxeles no orbita la vista sino que avisa con bodyDragged (cuánto se arrastró sobre el plano de la
+    // pantalla, en mm); un clic sin mover sigue seleccionando, y sobre el vacío la vista se orbita como siempre. El
+    // filtro dice si ese cuerpo se puede arrastrar (con una herramienta abierta o fijo, no: entonces se orbita y, si
+    // el cuerpo no se arrastra, sale bodyDragRefused la primera vez que se mueve el ratón).
     void setBodyDragEnabled(bool on);
     bool bodyDragEnabled() const;
     void setBodyDragFilter(std::function<bool(const std::string& key)> filter);
+    // Cómo se mide el arrastre (se fija al empezar, en la respuesta a bodyDragStarted):
+    //   Screen: sobre el plano de la pantalla (lo que necesitan las uniones).
+    //   Ground: solo en X e Y, cortando el rayo del ratón con el plano horizontal del punto agarrado (con la vista casi
+    //           de canto se proyecta el movimiento de pantalla sobre X/Y); el delta sale con z = 0.
+    //   GroundOrShiftVertical: igual, pero mientras se mantiene Mayús solo en Z (según el eje Z en pantalla). Al cambiar
+    //           de uno a otro se vuelve a anclar el punto de referencia, sin saltos.
+    // «groundOffsetZ»: cuánto se desplaza en Z el punto agarrado antes de medir (el plano horizontal pasa por grab.z + offset).
+    //   GroundOrAltVertical: como Ground, pero con Alt (al pulsar o durante el arrastre) solo en Z; Mayús no hace nada
+    //           (con «Dejar caer» encendido: la pieza sube o baja desde su posición ya caída).
+    //   En GroundOrShiftVertical, Alt también mueve solo en Z (desde el primer movimiento, sin mover antes).
+    enum class BodyDragMotion { Screen, Ground, GroundOrShiftVertical, GroundOrAltVertical };
+    void setBodyDragMotion(BodyDragMotion motion, double groundOffsetZ = 0.0);
 
 signals:
     // Se agarró el cuerpo «key» en el punto «grab» (en mm), se arrastró «delta» desde allí y se soltó. La dirección de
@@ -278,6 +300,8 @@ signals:
     void bodyDragStarted(const QString& key, const nuf::sketch::Vec3& grab);
     void bodyDragged(const QString& key, const nuf::sketch::Vec3& delta, bool snap);
     void bodyDragFinished(const QString& key, bool moved);
+    // Se intentó arrastrar el cuerpo «key» pero el filtro no lo deja (por ejemplo, está fijo).
+    void bodyDragRefused(const QString& key);
     // Texto breve para la barra de estado ("Cara seleccionada", "2 aristas"…).
     // Se está preparando en segundo plano el dibujo de un cuerpo pesado (una rosca): mientras tanto se
     // sigue viendo lo anterior.
@@ -331,6 +355,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    void keyReleaseEvent(QKeyEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;

@@ -4,6 +4,7 @@ nuf_add_library(geometry SOURCES
     src/Cancel.cpp
     src/DisplayMesh.cpp
     src/Exchange.cpp
+    src/Guarded.cpp
     src/Kernel.cpp
     src/Measure.cpp
     src/Modeling.cpp

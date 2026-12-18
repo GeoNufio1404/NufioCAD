@@ -48,6 +48,8 @@ protected:
     void updatePreview() override;
 
 private:
+    friend class InterfaceCheck;  // la prueba de interfaz recorre sus preguntas
+    friend struct InterfaceCheckSteps;  // y sus pasos extra, en archivos propios
     // Lo que se calcula en el hilo de trabajo: el diseño que saldría, en un documento aparte (solo lo generado).
     struct Calculation {
         std::shared_ptr<const document::Recipe> recipe;
@@ -57,12 +59,13 @@ private:
     void showResult(const Calculation& calculation, bool first);
     // La receta de la última vista previa que salió bien, con las respuestas que la hicieron: al aceptar se reutiliza
     // (armarla otra vez en el hilo de la interfaz repetía, por ejemplo, el contorno de las letras del Letrero).
-    std::string lastKey_;
+    std::string lastKey_;  // las respuestas, codificadas
     std::shared_ptr<const document::Recipe> lastRecipe_;
     document::GeneratorValues values() const;
     void resetValues();
     void updateVisibility();
     std::optional<Arrow> dimensionArrow(const std::string& key) const override;
+    std::optional<Arc> dimensionArc(const std::string& key) const override;
 
     struct Row {
         document::GeneratorField field;

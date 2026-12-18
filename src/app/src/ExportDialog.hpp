@@ -8,7 +8,9 @@
 
 #include <QDialog>
 
+#include <cstdint>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -29,7 +31,8 @@ class ExportDialog final : public QDialog {
 
 public:
     enum class Format { Stl, Obj, Step, ThreeMf };
-    // Exportar a un archivo, o Imprimir: lo mismo pero siempre STL y, al aceptar, se abre en el slicer.
+    // Exportar a un archivo (sin nada de impresión 3D: hay quien solo modela), o Imprimir: siempre STL, con la revisión para
+    // imprimir y «Mi impresora», y al aceptar se abre en el slicer.
     enum class Mode { Export, Print };
 
     // `bodies` son los cuerpos del modelo; `checkedKeys` los que se marcan al abrir.
@@ -47,6 +50,9 @@ public:
     geometry::PrintSettings printSettings() const;
     // Posiciones (en `bodies`) de los cuerpos marcados.
     std::vector<std::size_t> selected() const;
+    // El color de filamento elegido para cada cuerpo (0xRRGGBB, uno por cada elemento de `bodies`), solo en 3MF. Sin valor es «no
+    // se eligió»: el 3MF le pone el de la paleta de fábrica según su orden, como siempre.
+    std::vector<std::optional<std::uint32_t>> filamentColors() const;
 
     // Extensión sin punto: «stl», «obj» o «step».
     static QString extension(Format format);
@@ -60,13 +66,18 @@ private:
     // Cuenta los triángulos de los cuerpos marcados (en segundo plano; lo ya contado no se repite).
     void refreshTriangleCount();
     void showTriangleCount();
-    // Revisión para imprimir de los cuerpos marcados (solo con mallas), en segundo plano.
+    // Revisión de los cuerpos marcados (solo con mallas), en segundo plano. Al exportar, solo los defectos de la malla (abierta,
+    // con triángulos al revés…), y solo se ve si hay alguno; al imprimir, además, la revisión para imprimir.
     void runReview();
     void showReview(const std::vector<geometry::PrintIssue>& issues, const std::string& failure);
 
     void savePrinterSettings() const;
+    // Una fila (muestra de color + nombre) por cada cuerpo marcado; solo se ve en 3MF al exportar.
+    void rebuildFilaments();
 
     const std::vector<document::Body>& bodies_;
+    QWidget* filaments_ = nullptr;
+    std::vector<std::optional<std::uint32_t>> chosenColors_;  // por cuerpo; sin valor = sin elegir
     QComboBox* format_ = nullptr;
     QComboBox* quality_ = nullptr;
     QDoubleSpinBox* customLinear_ = nullptr;   // calidad personalizada: desviación lineal (mm)

@@ -35,6 +35,7 @@ Va en el mismo orden que el programa: **1. General**, **2. Sketch**, **3. Sólid
 | 2.5 Restricciones e iconos | `SKR` |
 | 2.6 Rendimiento del sketch | `SKP` |
 | 2.7 Pendientes del sketch (categoría S) | `SKS` |
+| 2.8 Importar SVG: use, symbol, estilos y avisos | `SVG` |
 | 3.1 Extruir y modelado básico | `EXT` |
 | 3.2 Operaciones de acabado (modificar) | `ACA` |
 | 3.3 Flecha de la medida que se edita (todas las herramientas con medidas) | `FLE` |
@@ -133,7 +134,7 @@ Código: **UNI**.
 | UNI.1 | Abre Sólido › Rosca y mira Diámetro, Paso y Largo | El «mm» sale como una etiqueta gris a la derecha del número, junto a las flechas; el número va solo |
 | UNI.2 | Haz doble clic en el valor de un cuadro o pulsa Ctrl+A dentro | Solo se selecciona el número, no el «mm» |
 | UNI.3 | Escribe `10` y Enter; luego `diametro*2` con un parámetro; luego `5 mm` | Las tres se aceptan |
-| UNI.4 | Revisa Sección, Exportar/Imprimir (impresora) y la altura del texto del sketch | También con la unidad como etiqueta |
+| UNI.4 | Revisa Sección, Imprimir (impresora) y la altura del texto del sketch | También con la unidad como etiqueta |
 
 #### 1.3.2 Unidades de longitud
 
@@ -173,6 +174,11 @@ Código: **VPR**.
 | VPR.3 | Acepta el generador | Las piezas pasan a verse grises y opacas, como cualquier cuerpo |
 | VPR.4 | Reabre el generador (clic derecho › Reabrir) | Lo anterior se oculta y se ve la vista previa azul en su lugar |
 | VPR.5 | Cambia el diámetro de un cilindro con una rosca encima | Mientras recalcula sale «Calculando…» sobre la vista y desaparece al terminar |
+| VPR.6 | Genera una Lightbox; abre una de sus extrusiones con su propio panel, cambia la distancia y acepta. Clic derecho › Reabrir «Lightbox»… y Aceptar el formulario | Sale «Rehacer «Lightbox» descartará los cambios hechos a mano en: «<la extrusión>». ¿Continuar?» con Aceptar y Cancelar |
+| VPR.7 | En ese cuadro, Cancelar | No cambia nada y el formulario sigue abierto para seguir editando |
+| VPR.8 | Repite y esta vez Aceptar | El diseño se rehace con las respuestas del formulario; Ctrl+Z devuelve lo editado a mano |
+| VPR.9 | Genera otra Lightbox sin tocarla; Reabrir › Aceptar | No sale el cuadro: se rehace directamente |
+| VPR.10 | Herramientas › **Caja con tapa**; doble clic en «Caja: cuerpo» del historial, cambia el ancho y acepta; clic derecho › Reabrir «Caja con tapa»…, cambia algo y Aceptar | Sale el cuadro nombrando «Caja: cuerpo» (antes, editar con el panel sacaba la operación del grupo y no salía nada) |
 
 ### 1.6 Errores de geometría en lenguaje claro
 
@@ -201,18 +207,20 @@ Código: **ARC**. Las pruebas **31–38** están en la hoja de ruta («Pruebas m
 
 **Fíjate en:** ¿los mensajes de error al abrir un archivo malo son comprensibles? ¿Alguna vez pierdes trabajo?
 
-#### 1.7.2 Revisión para imprimir (Exportar)
+#### 1.7.2 Revisión para imprimir (Imprimir)
+
+Desde la v0.2.1 la revisión y «Mi impresora» están solo en **Archivo › Imprimir…**; Exportar no habla de impresión (ARC.23).
 
 | ID | Haz esto | Debe pasar |
 |---|---|---|
-| ARC.6 | Archivo › **Exportar** con una pieza normal, formato STL | Debajo del resumen de triángulos aparece «✓ Todo en orden para imprimir con tu impresora» |
-| ARC.7 | Hacer una extrusión de `0.3` mm de grosor y exportar | Aviso naranja «Pared de 0.30 mm … más fina que tu boquilla … no se imprimirá» |
+| ARC.6 | Archivo › **Imprimir…** con una pieza normal | Debajo del resumen de triángulos aparece «✓ Todo en orden para imprimir con tu impresora» |
+| ARC.7 | Hacer una extrusión de `0.3` mm de grosor y abrir Imprimir | Aviso naranja «Pared de 0.30 mm … más fina que tu boquilla … no se imprimirá» |
 | ARC.8 | Grosor `0.6` | Aviso de «menos de dos líneas de boquilla … saldrá débil» |
-| ARC.9 | Vaciar una caja con espesor `0.3` y exportar | Aviso de pared fina en esa pieza |
+| ARC.9 | Vaciar una caja con espesor `0.3` y abrir Imprimir | Aviso de pared fina en esa pieza |
 | ARC.10 | Dos cuerpos que se solapan (copia desplazada 15 mm de una caja de 20) | Aviso «Cuerpo1 y Cuerpo2 se solapan (… mm³)»; si los separas, desaparece |
 | ARC.11 | En «Mi impresora», poner la cama en `10 × 256 × 256` | Aviso «no cabe en tu cama» (el resumen se actualiza al cambiar el número); al volver a `256` desaparece |
 | ARC.12 | Cerrar el diálogo y abrirlo de nuevo, o reiniciar el programa | La boquilla y la cama se recuerdan |
-| ARC.13 | Cambiar el formato a STEP | La revisión y «Mi impresora» se ocultan (no es malla) |
+| ARC.13 | En Imprimir, mirar el formato | Siempre STL, y no se puede cambiar |
 | ARC.14 | Pieza con muchos detalles (engranaje de 60 dientes) | La revisión no se queda colgada (puede tardar un poco) |
 
 #### 1.7.3 Imprimir (slicer)
@@ -226,6 +234,13 @@ Código: **ARC**. Las pruebas **31–38** están en la hoja de ruta («Pruebas m
 | ARC.19 | Exporta un cubo y un par de engranajes a STL y vuelve a traer el STL con Archivo › **Importar STEP, STL u OBJ…** (o arrastrándolo a la ventana) | El cubo aparece como un cuerpo con su volumen y las caras planas; el aviso dice que se tomó en milímetros. Sobre una cara plana grande se puede hacer un sketch y cortar |
 | ARC.20 | Importa un STL con **huecos** (borra una cara en un programa de mallas) y uno de más de 30 000 triángulos | Un mensaje explica que no es hermética o que es demasiado grande; el diseño no cambia |
 | ARC.21 | Exportar con la casilla **Un archivo por componente** (con un Lightbox y un cuerpo suelto en el diseño) | Elige una carpeta; salen `Lightbox 1.stl` con la caja y la tapa juntas y un archivo aparte para el cuerpo suelto; «Un archivo por cuerpo» y esta se desmarcan entre sí |
+| ARC.23 | Archivo › **Exportar** con cualquier pieza (también una lámina de 0,3 mm) y pasa por los cuatro formatos | Ni revisión para imprimir, ni «Mi impresora», ni palabras de impresión: formato, calidad, cuerpos y triángulos. Solo sale un aviso si la malla que se va a escribir tiene un defecto (abierta, triángulos al revés o muy apartada del sólido) |
+| ARC.PK5.1 | Con 3 cuerpos: Archivo › Exportar › formato **3MF** | Debajo de la lista de cuerpos sale «Filamentos:» con una muestra de color y el nombre de cada cuerpo marcado (naranja, azul, verde: la paleta de siempre); con otro formato desaparece |
+| ARC.PK5.2 | Pulsa la muestra de un cuerpo, elige un rojo y acepta; luego «De fábrica» | La muestra cambia al rojo y aparece el botón «De fábrica», que la devuelve a su color de paleta; los otros cuerpos no cambian |
+| ARC.PK5.3 | Exporta ese 3MF con un color elegido y otro sin tocar, y ábrelo en Bambu Studio u Orca | Cada cuerpo llega con el filamento del color pedido (el rojo en el que cambiaste y el de la paleta en el otro); sin tocar ningún color, todo sale igual que antes |
+| ARC.PK5.4 | Exportar 3MF con «Un archivo por cuerpo» marcado | Las muestras de los cuerpos sin elegir enseñan el primer color de la paleta (cada archivo lleva un solo cuerpo); un color elegido sí se respeta en su archivo |
+| IMP.PK5.1 | Archivo › Imprimir con una pieza de más de 1 500 caras (por ejemplo, una placa con unos 400 agujeros cuadrados, con tabiques de 0,3 mm entre ellos) | Sigue sin decir «demasiadas caras para revisar sus paredes»: avisa de la pared fina de 0,3 mm, con «ver en la vista» que resalta las dos caras; la revisión sigue en segundo plano sin bloquear la ventana |
+| IMP.PK5.2 | Archivo › Imprimir con una pieza con un techo en voladizo (una placa ancha sobre un pie estrecho) | El aviso de voladizo trae «ver en la vista» y resalta el contorno de las caras que miran hacia abajo |
 | ARC.22 | Guarda un diseño como `uno.nuf`, y luego **Guardar como** `dos.nuf` | El título pasa a «dos» y en Recientes sale «dos»; si antes le habías puesto otro nombre (Renombrar diseño), se queda con el tuyo |
 
 **Fíjate en:** ¿los avisos se entienden sin explicación? ¿Hay falsos avisos (te avisa de una pared que no existe)? ¿Echas de menos que señale dónde está el problema en la vista? ¿Los valores de tu impresora son los correctos (anota tu modelo)?
@@ -302,10 +317,60 @@ Código: **USA**. Rama `feature/fase-15-usabilidad`.
 | USA.27 | Cambia el tema a claro y abre una herramienta (por ejemplo Caja) | La vista previa translúcida se ve en un azul más profundo que en el tema oscuro; al cambiar de tema con la herramienta abierta, cambia de color |
 | USA.28 | Provoca un error del kernel (por ejemplo, un redondeo con un radio enorme) | El mensaje del historial dice qué se intentaba, «Causa probable: …» en español y, al final, el detalle técnico |
 | USA.29 | Con la ventana a 1366 × 768 (con una herramienta abierta, que ocupa el lado derecho), mira la cinta de Sólido | Se ven **todos los grupos** (Crear, Modificar, Organizar, Construir, Generar e Inspeccionar) solo con iconos, sin el botón «Más »» |
+| UI.40 | Provoca un fallo del kernel (p. ej. Unir dos cuerpos que solo se tocan por una arista) y lee el historial o la barra | El mensaje empieza por «No se pudo …», dice «Causa probable: …» y «Qué probar: …» en español, y el texto técnico en inglés va al final tras «Detalle técnico:» |
+| UI.41 | Archivo › Configuración…, marca «Vista previa opaca de los generadores y herramientas», cierra y abre una herramienta (Caja o un generador) | La vista previa se ve sólida, sin transparencia; desmarcada, vuelve a ser translúcida |
+| UI.42 | Con la casilla marcada, cierra la aplicación, ábrela y mira Configuración | La casilla sigue marcada (se recuerda) |
 | USA.30 | Pon varios pasos en el historial y pulsa **▶** de la línea de tiempo; deja que llegue al final (o pulsa ⏸); luego **Ctrl+Z** | El marcador vuelve **de una vez** a donde estaba al empezar (un solo paso de Deshacer para toda la reproducción) |
 | USA.31 | Reduce la ventana a unos 560 px de alto | La barra de acceso rápido (guardar, deshacer, rehacer, nombre del diseño) **sigue a la vista**; por debajo de 520 px se esconde |
-| USA.32 | Archivo › Exportar o Imprimir: mira la sección «Mi impresora» | Los tres cuadros de la cama (X, Y, Z) tienen sitio para «256.00 mm» y sus flechas, sin apretarse |
+| USA.32 | Archivo › Imprimir: mira la sección «Mi impresora» | Los tres cuadros de la cama (X, Y, Z) tienen sitio para «256.00 mm» y sus flechas, sin apretarse |
+| FLU.32 | Herramientas › Bote con tapa (rosca) y Aceptar; justo después mira el Navegador | La ventana no se congela al aceptar; los cuerpos salen primero como «Cuerpo1», «Cuerpo2» y, en cuanto termina el cálculo, pasan a «Bote» y «Tapa» dentro del componente «Bote con tapa». Deshacer enseguida (antes de que termine) no deja nombres sueltos |
+| FLU.33 | Clic derecho en la vista, a unos píxeles del borde (arriba a la izquierda, abajo a la derecha, junto a un panel) | El centro del menú radial queda justo bajo el cursor, sin correrse; solo se corre si no cabe en la pantalla |
 | FLU.31 | Diseño con piezas grandes: Archivo › Exportar › STL y, con la insignia «ocupado» visible, pulsa su botón Cancelar | La exportación se para, sale «Cancelado: el diseño no cambió», no queda archivo a medias y el diseño sigue igual |
+
+### 1.10 Novedades de la v0.2.1 (`ARI`, `TL`, `AJU`, `REN`, `ACI`)
+
+Elegir aristas, timeline, colocar con flechas, menús, bote con tapa, rendimiento y guardar sin perder nada.
+
+| ID | Pasos | Qué debe pasar |
+|---|---|---|
+| ARI.1 | Redondeo o Chaflán: acerca el cursor a una línea del cuerpo (sin llegar a tocarla) | La arista más cercana se marca en naranja y en negrita, y un clic la elige aunque haya una cara detrás; otro clic la quita |
+| ARI.2 | Elige una cara | Se eligen todas sus aristas (como antes) |
+| ARI.3 | Elige una segunda cara vecina | Quedan solo las aristas que comparten (la unión entre las dos); quitar una de las caras (clic otra vez) vuelve a las de la otra |
+| ARI.4 | Elige dos caras, luego una arista suelta con clic, y quita una cara | La arista suelta se conserva; «Quitar selección» limpia todo |
+| ARI.5 | Dibuja un sketch en el plano XY, extrúyelo y abre Redondeo o Chaflán | El sketch ya usado **no** aparece (no tapa las aristas de la base); con el ojo del navegador puedes mostrarlo si lo quieres. Con Extruir sí se ven todos, para elegir perfiles |
+| ARI.6 | Chaflán en varias aristas que se juntan en una esquina, con una medida grande (por ejemplo, las 3 aristas de una esquina de una caja de 10 mm con 6 mm) | Si el núcleo no puede resolver la esquina, sale «No se pudo hacer el chaflán…» en la barra de estado; el programa **no se cierra** |
+| TL.1 | Con muchas operaciones (unas 20 o más), mira la timeline | Aparece una barra de desplazamiento abajo; la rueda del ratón también la mueve; con la última ficha a la vista se ve el marcador naranja |
+| TL.2 | Añade una operación con la timeline desplazada a la izquierda | La timeline se mueve sola para dejar a la vista el marcador |
+| TL.3 | Clic en una ficha, Mayús+clic en otra | Se eligen todas las de en medio (resaltadas); Ctrl+clic en la ficha de al lado suma o quita una del extremo; Ctrl+A elige todas; Esc las suelta |
+| TL.4 | Con varias elegidas, pulsa Supr | Se borran juntas (si algo que se queda depende de ellas, pregunta antes) y un solo Deshacer las devuelve todas en su sitio |
+| TL.5 | Arrastra una de las elegidas a otro hueco; o Alt+← / Alt+→ | Se mueve el bloque entero, en su orden; con un solo Deshacer vuelve. Si quedaría antes de lo que necesita, avisa en la barra de estado y no mueve |
+| TL.6 | Clic derecho sobre una de varias elegidas | Menú con «Suprimir/Reactivar las N», «Mover el marcador tras la última» y «Borrar las N» |
+| TL.7 | Arrastra una ficha hasta el borde derecho o izquierdo de lo visible | La timeline se desplaza sola mientras sigues cerca del borde |
+| TL.8 | Mira los iconos de las fichas | Cada ficha lleva el mismo dibujo que su herramienta (Extruir, Redondeo, Caja…), con los colores del tema, y su número de orden arriba a la izquierda |
+| TL.9 | Mira los botones de inicio, atrás, reproducir, adelante y final sobre la timeline; pulsa reproducir | Llevan iconos del mismo estilo que las herramientas; al reproducir el icono pasa a pausa y vuelve a reproducir al parar |
+| AJU.1 | Abre Caja (o Engranaje) con algo ya en el origen y arrastra la flecha roja o la verde que sale en la vista | La sombra se mueve y los cuadros «Posición X/Y» cambian; al aceptar la caja queda aparte, sin fusionarse con la del origen. Con Ctrl se pega a la rejilla |
+| AJU.2 | En Caja, cambia «Plano o cara» a otro plano | Las flechas desaparecen (solo salen sobre el plano XY) |
+| AJU.3 | Mira la pestaña SÓLIDO | Las herramientas parecidas están en botones con desplegable (Extruir…, Caja/Cilindro, Redondeo/Chaflán…); el botón recuerda la última usada y todo sigue funcionando |
+| AJU.4 | Genera un Bote con tapa de bayoneta, deja la tapa sobre el bote y gírala sin levantarla | No gira: hay que levantarla un poco; al girar hasta el final topa y cae en su hueco; seguir girando no la abre; para abrir se levanta y se gira de vuelta |
+| AJU.5 | Abre Engranaje y arrastra la flecha roja o la verde | Aparece una sombra azul con la forma del engranaje que sigue al cursor; al soltar vuelve a dibujarse el engranaje en su sitio, con la posición X/Y de los cuadros |
+| AJU.6 | Mira el menú «Sólido» de la barra superior | Tiene cinco submenús (Crear, Modificar, Organizar, Construir, Inspeccionar) y todas las herramientas siguen funcionando, también con su atajo (así se ve: [captura](capturas/menu-solido.png)) |
+| AJU.7 | Bote con tapa de bayoneta: junta la tapa y gírala hasta el tope, suéltala, e intenta abrir solo girando | Los pines descansan en la grada junto al tope; girando sin levantar no se abre, hay que levantar la tapa (la «Altura de la grada») y girar de vuelta |
+| REN.1 | Herramientas › Bote con tapa, con «Restablecer valores» | La vista previa sale en torno a un segundo, sin avisos; con Sección se ve hueco y con un hombro inclinado bajo el cuello |
+| REN.2 | En el bote, entra en cada cuadro (diámetro, pared, base, rosca, pines, grada…), con los tres cierres | Aparece la flecha turquesa sobre esa medida |
+| REN.3 | En Caja con tapa con patas, bisagra o clips, entra en sus medidas | La flecha cae sobre la pata, la bisagra o el clip |
+| REN.4 | Doble clic en una operación generada (por ejemplo «Bote: cuerpo»), mira sus cuadros y acepta sin tocar nada | Los cuadros muestran la expresión (`diametro`, `alto - rosca_alto`) y siguen ligados: al cambiar el parámetro, la pieza cambia |
+| REN.5 | Edita «Bote: hueco» y cambia el diámetro | Conserva el redondeo del fondo y el chaflán de arriba, que ahora salen en el panel |
+| REN.6 | Abre Redondeo y, sin cerrarlo, pulsa Chaflán | Las aristas se siguen marcando en naranja al acercar el cursor |
+| REN.7 | Un cilindro grande y, dentro de él, otro más pequeño con «Cortar» que no llegue a ninguna cara | Se corta (hueco cerrado) sin el aviso «No corta ningún cuerpo» |
+| REN.8 | En el bote de bayoneta pon «Alto del cuello» 6 | Un mensaje dice que el cuello es corto y qué cambiar |
+| REN.9 | Bote de bayoneta con pines de 4 mm (y con otros): mira la tapa por fuera y por dentro junto a las entradas | La pared no tiene agujeros ni cavidades más hondas que el carril; la grada y el tope siguen igual |
+| REN.10 | Cilindro con «Diámetro interior» 12 y diámetro 20 | Sale un tubo, con la flecha en el diámetro interior; con 25 dice que debe ser menor que el diámetro |
+| ACI.1 | Abre el mismo `.nuf` en dos ventanas; cambia y guarda en una; cambia y guarda en la otra | La segunda avisa de que cambió en el disco y ofrece guardar con otro nombre, sobrescribir o cancelar |
+| ACI.2 | Herramientas › Caja con tapa, Aceptar y Ctrl+S enseguida; cierra y vuelve a abrir | Los cuerpos conservan sus nombres (Caja y Tapa) y su componente |
+| ACI.3 | Exporta un STL encima de otro y cancélalo con la insignia de «ocupado» | El STL de antes sigue intacto y no queda ningún archivo `.exportando` |
+| ACI.4 | Guarda un diseño en una carpeta sin permiso de escritura | Error claro; el archivo de antes sigue entero y no queda ningún `.guardando` |
+| ACI.5 | Menú Sketch de la barra superior, y Alt + letra en los menús | Cuatro submenús (Dibujar, Modificar, Acotar y restringir, Insertar); ninguna letra repetida dentro de un menú |
+| ACI.6 | Abre Engranaje y agarra una de sus flechas | La sombra es el engranaje (no una caja) y no se queda pensando |
 
 ## 2. Sketch
 
@@ -482,6 +547,21 @@ Rama `feature/auditoria-sketch`. Hace falta un sketch grande: dibuja una **rejil
 | SKP.2 | Termina el sketch y extruye el perfil | Los perfiles salen sin esperas largas |
 | SKP.3 | Acerca y aleja la vista con muchas cotas en pantalla | Las cotas se recolocan con fluidez |
 
+### 2.6 bis Figuras que se tocan o se cruzan con elipses (tangencias)
+
+Código: **TAN**. Estado: **sin probar** (rama `feature/perfiles-tangencias`, sin fusionar hasta que se pruebe). Pruebas automáticas: `nuf_tests "[tangencias]"`.
+
+| ID | Haz esto | Debe pasar |
+|---|---|---|
+| TAN.1 | Círculo de radio 10 en (0, 0) y elipse de centro (2,9948, 0), semiejes 9 y 7,00517, girada 90° (el caso del usuario: toca el círculo en (10, 0) y lo cruza en (5,2; ±8,54)); termina y extruye | Salen **4 regiones** (la parte común, lo del círculo fuera de la elipse y dos puntas finas fuera del círculo que se tocan en (10, 0)); cada una se extruye a su altura |
+| TAN.2 | Elipse que cruza una recta (o un círculo) en cualquier punto; extruye cada región | Todas las regiones forman cara y sólido (antes ninguna región con un tramo de elipse o spline cortado lo hacía) |
+| TAN.3 | Círculo de radio 10 y otro de radio 5 en (5, 0) (tocándolo por dentro en un punto); extruye la «luna» y el círculo pequeño a alturas distintas. Repite con el círculo pequeño en (−5, 0) y en (3,54; 3,54) (el contacto mirando a otro lado) | Dos regiones que no se solapan; el círculo pequeño siempre da sólido; la luna da sólido o el aviso «Las figuras se tocan casi en un punto: sepáralas o solápalas un poco» (con (−5, 0) sale el aviso), nunca un sólido roto ni otro error |
+| TAN.4 | Lo mismo con el círculo pequeño en (4,9999, 0) (separado 1e-4), y girado | El círculo grande con un agujero y el pequeño, los dos extruibles |
+| TAN.5 | Dibuja un círculo, cópialo y pégalo en el mismo sitio (o dibuja 20 elipses de semieje mayor 10 y menor 10; 9,999; 9,998…) | Un círculo duplicado da 1 región; las elipses responden enseguida (menos de 1 s) |
+| TAN.6 | Dos círculos de radio 10 en (0, 0) y (0, 19,99) (una lente muy fina) | Salen 3 regiones (la lente incluida), en cualquier giro |
+| TAN.7 | Círculo de radio 5 en (0, 0) y una sola recta horizontal mucho más larga (de −200 a 200) a y = 4 (o a 0 para el diámetro); termina | Salen 2 regiones (el círculo partido por la recta), no 1, aunque la recta sea 40 veces más larga que el círculo |
+| TAN.8 | Rectángulo de (−8, −8) a (8, 4,9) y círculo de radio 5 en (0, 0), que asoma 0,1 por el lado de arriba; repite con 0,01 y con 1 | Salen 3 regiones (el casquete que asoma, el círculo dentro del rectángulo y el rectángulo con la muesca), nunca 0 |
+
 ### 2.7 Pendientes del sketch (categoría S de la hoja de ruta)
 
 Código: **SKS**. Estado: **sin probar** (rama `feature/pendientes-s-sketch`, sin fusionar hasta que se pruebe). Cada prueba tiene su prueba automática, pero ninguna se ha hecho con el ratón.
@@ -502,6 +582,21 @@ Código: **SKS**. Estado: **sin probar** (rama `feature/pendientes-s-sketch`, si
 | SKS.12 | En **Cota**, haz clic en un círculo, cancela con Esc y haz clic en otra cosa | No pasa nada raro: el clic en el vacío limpia la selección |
 | SKS.13 | En **Cota**, **Mayús + clic** en una línea | Se crea una cota de referencia (entre paréntesis) sin preguntar el valor, y sigue la medida si la pieza cambia |
 | SKS.14 | Dibuja varios **arcos con el mismo centro** (por ejemplo, una ranura curva) y acótalos con radio | Cada cota va a un ángulo distinto: los textos no se pisan. Las cotas de **radio y diámetro se ven siempre**, aunque el cursor esté lejos (antes se ocultaban) |
+
+
+### 2.8 Importar SVG: `use`, `symbol`, estilos y avisos (`SVG`)
+
+| ID | Qué hacer | Qué debería pasar |
+|---|---|---|
+| SVG.1 | Sketch › **Importar DXF o SVG…** con un SVG que define una forma en `<defs>` y la dibuja con varios `<use>` (con `x`, `y` y `transform`) | La forma de `defs` no aparece sola; salen tantas copias como `use`, cada una en su sitio; un `use` dentro de otro también funciona |
+| SVG.2 | Importa un SVG con un `<symbol>` con `viewBox` y un `<use width height>` | El símbolo se escala al ancho y alto del `use`; si el símbolo tiene `viewBox` pero no hay tamaño, el aviso dice que se dibujó sin escalar |
+| SVG.3 | Importa un SVG cuyo `use` se apunta a sí mismo (o dos que se apuntan entre sí) y otro que multiplica copias (cada nivel con 10 `use` del anterior) | El programa no se cuelga: se importa el resto y el aviso dice «el SVG se referencia a sí mismo…» o «multiplica sus «use»…» (el tope es de un millón de elementos copiados) |
+| SVG.4 | Importa un SVG con elementos con `display:none`, `visibility:hidden` (en atributo o en `style="…"`, con mayúsculas y espacios) y un trazado con `fill:none` | Lo oculto y sus hijos no se importan; el trazado con `fill:none` sí sale (el relleno no cambia la geometría); un hijo con `visibility:visible` dentro de un grupo oculto sí se importa |
+| SVG.5 | Importa un SVG con `<text>`, `<image>` y algún elemento raro | Se importa lo demás y el aviso cuenta cuántos se omitieron y de qué tipo (los textos: «conviértelos en trazados») |
+| SVG.6 | Importa un archivo vacío, uno que no es SVG, uno cortado a mitad, uno con 10 000 grupos anidados y uno con coordenadas como `1e400` o `nan` | Nunca falla el programa: o un mensaje claro (no es un SVG, codificación no entendida) o una importación parcial con el aviso de que está incompleto, de la anidación o de las curvas no válidas |
+| SVG.7 | Importa un SVG de unos 500 KB con un trazado larguísimo (cientos de miles de comandos) en `<defs>` y una cadena de cinco niveles de 10 `<use>` que lo copia | La importación termina en un par de segundos como mucho (la ventana no se queda congelada) y no se cuelga el programa |
+| SVG.8 | Importa un SVG con `transform="scale(0)"`, otro con `viewBox="0 0 0 100"` y otro con `<svg style="display:none">` | Cada uno dice en el mensaje qué pasó (curvas sin forma por la transformación, viewBox no válido, etiqueta «svg» oculta); ninguno habla de «texto» ni de «no es un SVG» |
+| SVG.9 | Importa un SVG que no es SVG (un `.txt` renombrado) y uno guardado en una codificación rara (UTF-32) | El mensaje de la barra de estado dice lo que pasó («el archivo no es un SVG», «la codificación del archivo no se entiende…») en vez de un texto fijo sobre trazados |
 
 ---
 
@@ -530,6 +625,19 @@ superficies libres.
 | EXT.6 | Acepta, guarda, cierra y abre el `.nuf`; mueve el cilindro y mira la extrusión | Sigue llegando a la pared, y se recalcula al editar el cilindro |
 | EXT.7 | Medio cilindro (Revolución de un rectángulo, 180°). Un cuadrado que sale del eje, desde cada lado, hasta su pared curva | Desde el lado de la pared llega a ella; desde el otro lado cruza el cilindro por dentro y termina en la pared de enfrente (no se detiene en el aire donde no hay pared) |
 | EXT.8 | Un cuarto o un octavo de cilindro y un cuadrado que cruza la superficie solo por donde no hay pared | Mensaje «cruza la superficie de la cara de destino, pero no en el trozo que forma la cara» |
+
+#### 3.1.2 Regiones que comparten curvas se extruyen por separado (`REG`)
+
+Un círculo cruzado por una recta, dos círculos solapados o un círculo con una elipse dan regiones limitadas por las mismas curvas. Cada región se reconoce por sus curvas y por un punto que contiene.
+
+| ID | Haz esto | Debe pasar |
+|---|---|---|
+| REG.1 | Abre `Error.nuf` (o dibuja un círculo de 20 mm y una elipse que lo cruce). Extruir › elige solo una de las regiones y acepta; luego otra Extruir con otra región y otra altura | Cada extrusión crea el sólido de la región elegida, no el de la primera; las alturas son las que pusiste |
+| REG.2 | Extruir › elige a la vez las tres regiones (círculo y elipse solapados) con una altura | Sale el sólido completo con las tres partes, no tres veces la misma |
+| REG.3 | Dibuja un círculo y una recta que lo cruce sin ser diámetro. Extruir la parte menor a 5 mm y la mayor a 8 mm (dos operaciones) | Cada parte con su altura |
+| REG.4 | Guarda, cierra y abre el `.nuf` de REG.1; edita la operación con doble clic | Los mismos sólidos; al editar, solo la región elegida aparece marcada en la vista |
+| REG.5 | Abre un `.nuf` guardado antes de este cambio con una extrusión de regiones que comparten curvas (`Error2.nuf` viejo) | La operación muestra un aviso («no se distingue de otra…» o «elige más de una vez la misma región»); al editarla y volver a elegir las regiones el aviso desaparece |
+| REG.6 | Con las regiones de REG.1 ya extruidas, mueve la elipse o cambia su tamaño un poco | Cada extrusión sigue a su región; Deshacer y Rehacer devuelven los mismos sólidos |
 
 ### 3.2 Operaciones de acabado (modificar)
 
@@ -576,8 +684,10 @@ Código: **FLE**.
 | FLE.12 | **Engranaje**: haz clic en «Giro inicial», «Ángulo de presión» y «Ángulo de hélice» (con hélice distinta de 0) | Un arco alrededor del eje (giro inicial, desde el eje X), otro en el punto primitivo (presión) y otro entre el eje y el diente (hélice) |
 | FLE.13 | **Caja**: radio de esquinas con un valor distinto de 0; **Rosca** con «Cortar»: «Holgura» | Una flecha del tamaño del radio desde la esquina; en la rosca, una flecha con el diámetro del agujero resultante (diámetro + 2 × holgura) |
 | FLE.14 | **Generadores** (Caja con tapa, Lightbox, Letrero, Par de engranajes): haz clic en radio de esquinas, grosor del labio, diámetro de postes y agujeros (cierre con tornillos), margen, anilla y agujero de la anilla (llavero), módulo, dientes y agujeros del par | Cada medida tiene su flecha sobre la pieza: los postes y los agujeros en la esquina de arriba a la derecha, los agujeros del par en el centro de la rueda, el módulo y los dientes como Ø primitivo |
-| FLE.15 | **Redondeo / Chaflán** (tamaño), **Vaciado** (espesor), **Agujero** (diámetro, profundidad, cabeza), **Engranaje** (módulo y dientes = diámetro primitivo, ancho, agujero), **Rosca** (paso) y **Posición X / Y** de Caja, Cilindro, Rosca y Engranaje | Cada medida tiene su flecha: el tamaño del redondeo desde la arista hacia dentro (solo aristas rectas), el espesor desde la cara abierta, el agujero en el primero de los círculos del sketch, X e Y desde el origen del plano |
+| FLE.15 | **Redondeo / Chaflán** (tamaño), **Vaciado** (espesor), **Agujero** (diámetro, profundidad, cabeza), **Engranaje** (módulo y dientes = diámetro primitivo, ancho, agujero), **Rosca** (paso) y **Posición X / Y** de Caja, Cilindro, Rosca y Engranaje | Cada medida tiene su flecha: el tamaño del redondeo desde la arista hacia dentro (aristas rectas, circunferencias y arcos), el espesor desde la cara abierta, el agujero en el primero de los círculos del sketch, X e Y desde el origen del plano |
 | FLE.16 | Acepta o cancela la herramienta | No queda ninguna flecha en la vista |
+| FLE.17 | Crea un **Cilindro**, abre **Redondeo**, elige el borde de la tapa superior (una circunferencia) y haz clic en «Radio» | Sale la flecha turquesa del radio desde un punto del borde (su punto medio) y hacia dentro de la pieza; antes, en una arista curva, no salía ninguna |
+| FLE.18 | En el mismo Redondeo con el borde circular, cambia el radio y pasa a **Chaflán** con el mismo borde | La flecha sigue al valor (más larga con un radio mayor) y en Chaflán sale igual desde el borde circular |
 
 ### 3.4 Mover y girar arrastrando (estilo Orca)
 
@@ -679,10 +789,10 @@ Código: **GEN**.
 | GEN.6 | Sólido › **Rosca**; medida M8 × 1.25, largo `10` | Varilla roscada; el panel dice el diámetro menor (6.47 mm) |
 | GEN.7 | Cambiar «Medida» a M6; luego tocar el diámetro a mano | La medida pasa a «Personalizada» |
 | GEN.8 | «Rosca a izquierdas» | La hélice gira al otro lado |
-| GEN.9 | Caja con tapa › **Forma: Redonda** (diámetro 100) y, aparte, «Cierre: Tornillos» | La caja es un cilindro hueco con la tapa redonda al lado; con tornillos, los cuatro postes quedan sobre la circunferencia, a 45° |
-| GEN.10 | Caja con tapa rectangular › **Bisagra atrás** (nudillos de 7 mm, largo 40) | La tapa queda cerrada sobre la caja (0,2 mm por encima) y unida por tres nudillos al borde de atrás; cada cuerpo sigue siendo suyo (Navegador: Caja y Tapa); el agujero del pasador cruza los tres; mete un trozo de filamento y la tapa gira |
-| GEN.11 | Caja con tapa › «Ranuras por pared» 3 y «Paredes con ranuras: Las cuatro» | Salen tres ranuras de 2 mm una sobre otra, a media altura, en cada pared |
-| GEN.12 | Caja con tapa › **Clips para cerrarla**, solos y con bisagra | Dos resaltes en los lados cortos de la caja y dos lengüetas con gancho en la tapa; al cerrar la tapa los ganchos quedan justo bajo los resaltes (imprime y prueba que encajan con un clic) |
+| GEN.25 | Caja con tapa › **Forma: Redonda** (diámetro 100) y, aparte, «Cierre: Tornillos» | La caja es un cilindro hueco con la tapa redonda al lado; con tornillos, los cuatro postes quedan sobre la circunferencia, a 45° |
+| GEN.26 | Caja con tapa rectangular › **Bisagra atrás** (nudillos de 7 mm, largo 40) | La tapa queda cerrada sobre la caja (0,2 mm por encima) y unida por tres nudillos al borde de atrás; cada cuerpo sigue siendo suyo (Navegador: Caja y Tapa); el agujero del pasador cruza los tres; mete un trozo de filamento y la tapa gira |
+| GEN.27 | Caja con tapa › «Ranuras por pared» 3 y «Paredes con ranuras: Las cuatro» | Salen tres ranuras de 2 mm una sobre otra, a media altura, en cada pared |
+| GEN.28 | Caja con tapa › **Clips para cerrarla**, solos y con bisagra | Dos resaltes en los lados cortos de la caja y dos lengüetas con gancho en la tapa; al cerrar la tapa los ganchos quedan justo bajo los resaltes (imprime y prueba que encajan con un clic) |
 | MOD.1 | Sólido › Chaflán: elige una arista y el tipo **Dos distancias** (2 y 4) | El chaflán sale asimétrico (2 por una cara, 4 por la otra); «Medir desde la otra cara» lo gira al revés; con **Distancia y ángulo** (3 y 60°) el otro lado sale de 3·tan 60° |
 | MOD.2 | Sólido › Redondeo o Chaflán: haz clic en **una cara** del cuerpo | Se eligen todas sus aristas a la vez; otro clic en la misma cara las quita |
 | MOD.3 | Sólido › Vaciado: marca **Vaciado cerrado** y haz clic en una cara de una caja | El panel pide solo un clic; la caja queda con una cavidad cerrada por dentro (úsala con la Sección para verla) y el volumen baja en lo que mide el hueco |
@@ -694,7 +804,7 @@ Código: **GEN**.
 | MOD.9 | Sólido › **Dividir cuerpo**: elige una caja, el plano YZ y una posición de 5 | La caja se parte en dos cuerpos (el original y «Parte 1»); cambiar la posición los rehace; un plano que no la atraviesa da un error claro |
 | MOD.10 | Sólido › Barrido con «Escala al final» 0,5 | El perfil se va afinando a lo largo de la trayectoria hasta la mitad de su tamaño |
 | MOD.11 | Sólido › Medir: elige dos caras | Además del panel, se dibuja en la vista la línea de la distancia más corta entre ellas |
-| MOD.12 | Exportar o Imprimir un cuerpo con una pieza en voladizo (un escalón ancho sobre una base estrecha) | La revisión de abajo avisa de «cm² de voladizo» y de que necesitará soportes o girar la pieza |
+| MOD.12 | Imprimir (Ctrl+P) un cuerpo con una pieza en voladizo (un escalón ancho sobre una base estrecha) | La revisión de abajo avisa de «cm² de voladizo» y de que necesitará soportes o girar la pieza |
 | MOD.13 | Exportar › Calidad de malla **Personalizada…** | Salen dos casillas (desviación y giro máximos); al bajar la desviación sube el número de triángulos; se acuerdan |
 | MOD.14 | Guarda un diseño con la vista girada y con zoom, ciérralo y ábrelo | Se abre mirando igual que cuando lo guardaste (sin «encuadrar todo»); un diseño anterior se abre encuadrado como siempre |
 | MOD.15 | Importa un STEP, cámbialo en tu programa de CAD y usa Archivo › **Actualizar importación desde su archivo…** | El sólido se sustituye por el nuevo, lo que hiciste encima se rehace solo y se puede deshacer; si el archivo ya no está en la ruta, te pregunta dónde está |
@@ -726,7 +836,12 @@ Código: **GEN**.
 | ASM.7 | Fija la pieza que iba a moverse y repite el alineado | Se mueve la otra pieza; con las dos fijas, error claro |
 | ASM.8 | **Unión** entre una placa y un bloque: prueba los tipos Giratoria, Deslizante, Cilíndrica, Plana y Esférica y cambia sus valores | Cada tipo deja mover solo lo suyo; con «Límite de giro» (0° a 90°) pedir 180° se queda en el tope y avisa en naranja |
 | ASM.9 | En la herramienta de una unión giratoria o deslizante: **▶ Animar** | La pieza se mueve sola entre los límites; al parar, vuelve a su valor |
-| ASM.10 | Enciende **Arrastrar piezas** (`G`) y arrastra un cuerpo suelto (con `Ctrl`, a la rejilla) | Una sombra azul lo sigue; al soltar queda guardado como una operación **Mover**; sobre el vacío la vista se orbita como siempre; una pieza fija no se agarra |
+| ASM.10 | Sin activar nada, pulsa un cuerpo suelto y arrastra (con `Ctrl`, a la rejilla) | Una sombra azul lo sigue; al soltar queda guardado como una operación **Mover** (un paso de deshacer); sobre el vacío la vista se orbita como siempre; una pieza fija no se agarra y lo dice |
+| ASM.10c | Coloca una caja en el aire (p. ej. con un Mover de 30 mm en Z). Con **Vista › Dejar caer al plano XY al arrastrar** encendido, arrástrala | Solo se mueve en X e Y y baja al plano: su base queda en z = 0 (la barra de estado lo dice); un solo paso de deshacer la devuelve a su sitio y altura |
+| ASM.10d | Apaga Dejar caer y arrastra la caja elevada; a mitad del arrastre mantén `Mayús`, muévela y suéltala | Sin `Mayús` se mueve en X e Y conservando la altura; con `Mayús` mantenido solo sube o baja, sin saltos al pulsar y soltar la tecla. Con Dejar caer encendido `Mayús` no cambia la altura. Con la vista de canto (casi horizontal) no se dispara. `Mayús` al pulsar sigue siendo el rectángulo de selección |
+| ASM.10e | Con la caja elevada, **mantén `Alt`**, pulsa sobre ella y arrastra arriba/abajo (con Dejar caer apagado y también encendido); suelta el botón y luego `Alt` | Desde el primer movimiento solo sube o baja (X e Y quietos; la barra de estado dice «mantén Alt: solo altura»); con Dejar caer encendido la pieza parte ya caída al plano y queda a la altura que elijas (no se vuelve a dejar caer); `Mayús` durante el arrastre sigue funcionando con Dejar caer apagado; al soltar `Alt` **no** se abre el menú de Windows; un deshacer la devuelve |
+| MR.1 | Clic derecho (sin arrastrar) en un punto de la vista; mueve el ratón por los sectores del anillo | El anillo queda centrado en el cursor, el sector resaltado es siempre el que está bajo el cursor y la vista no se desplaza al abrirlo |
+| ASM.10b | Clic sin mover sobre un cuerpo; clic derecho; con una herramienta o un sketch abiertos, arrastrar un cuerpo | El clic selecciona como siempre; el menú contextual sale; con la herramienta abierta no se arrastra (se orbita). Ya no existe el botón ni la tecla `G` de Arrastrar |
 | ASM.11 | Con una unión giratoria puesta, arrastra la pieza que coloca | Solo gira sobre su eje (en vivo, respetando los límites); al soltar, el ángulo queda en la propia unión; Ctrl+Z lo deshace |
 | ASM.12 | Con dos uniones giratorias: **Enlace de movimiento**: marca las dos, razón 1 y −2, y gira la posición o pulsa ▶ Animar | Las dos giran a la vez, la segunda al revés y al doble |
 | ASM.13 | **Interferencias…** con dos cuerpos que se pisan | La lista da la pareja y el volumen común; al elegir la fila se ve en rojo en la vista |
@@ -734,6 +849,9 @@ Código: **GEN**.
 | ASM.15 | Herramientas › Engranajes › **Tren planetario** (valores por defecto) | Sale el sol, 3 planetas, la corona, el portasatélites y los ejes en un componente «Tren planetario 1», con la corona fija |
 | ASM.16 | En el tren planetario: Sólido › **Enlace de movimiento** › elige el enlace › **▶ Animar** | Gira el sol, los planetas giran sobre su eje y el portasatélites con ellos, y los dientes engranan sin pisarse; Interferencias › Revisar el giro no encuentra nada |
 | ASM.17 | Tren planetario con 5 planetas (12, 12 y 36 dientes) | El formulario avisa de que (dientes del sol + de la corona) ÷ planetas no es entero |
+| ASM.18 | Con un cuerpo elegido en el Navegador (o una cara en la vista): `Ctrl+C`; luego `Ctrl+V` en la vista | En el mismo diseño pasa como siempre: sale una copia paramétrica al lado («Caja 1» → «Caja 2») y la barra de estado dice «Copiado: Ctrl+V lo pega, aquí o en otro diseño» al copiar |
+| ASM.19 | Copia un cuerpo con color y nombre (`Ctrl+C`), abre **otro diseño** (o una ventana nueva con Archivo › Nuevo) y pulsa `Ctrl+V` en su vista | Aparece el cuerpo con el mismo aspecto, volumen, nombre y color, como **importado** (sin historia paramétrica); la barra de estado lo dice; un solo `Ctrl+Z` lo quita y `Ctrl+Y` lo devuelve |
+| ASM.20 | Copia texto en otro programa y pulsa `Ctrl+V` en la vista de NufioCAD | No pasa nada: la barra de estado dice «El portapapeles no trae cuerpos de NufioCAD…»; el diseño no cambia |
 | GEN.9 | **Rosca interior**: caja, agujero de Ø 6.47 con la herramienta Agujero, y rosca M8 con operación «Cortar» | El agujero queda roscado |
 | GEN.20 | Sólido › **Rosca**; abre la lista «Medida» | Además de las M, salen las **UNC** (#6-32 a 3/4-10) y las **Tr** (Tr8 a Tr24). Al elegir una UNC o una M, el perfil queda en «Métrica / unificada»; al elegir una Tr, en «Trapezoidal» |
 | GEN.21 | Medida **Tr10 × 2**, largo `12`, y compara con la misma M10 × 1.5 | La trapezoidal tiene los dientes más anchos y cuadrados (cresta y fondo planos de casi la misma anchura); el panel dice Ø menor 8 mm (Ø − paso) |
@@ -829,7 +947,7 @@ Código: **INS**.
 | INS.9 | Cambiar de plano XY / XZ / YZ | El corte vuelve al centro de la pieza en ese eje |
 | INS.10 | «Ver el otro lado» | Se ve la mitad contraria |
 | INS.11 | Esc, o iniciar un sketch | La pieza vuelve entera; el modelo no cambió |
-| INS.12 | Una lámina fina (por ejemplo, una caja de 20 × 10 × 0,3) → Archivo › **Imprimir…** (o Exportar) y mira el aviso de la pared | El aviso «Pared de 0,3 mm…» lleva el enlace **«ver en la vista»**; al pulsarlo, se dibuja en azul el contorno de las dos caras de la pared sobre el modelo (mueve el diálogo si lo tapa). Al cerrar el diálogo se quita |
+| INS.12 | Una lámina fina (por ejemplo, una caja de 20 × 10 × 0,3) → Archivo › **Imprimir…** y mira el aviso de la pared | El aviso «Pared de 0,3 mm…» lleva el enlace **«ver en la vista»**; al pulsarlo, se dibuja en azul el contorno de las dos caras de la pared sobre el modelo (mueve el diálogo si lo tapa). Al cerrar el diálogo se quita |
 | INS.13 | Sólido › **Medir** sobre una cara circular o dos caras (con el idioma del sistema en español) | Los números del panel salen con **coma** decimal («12,50 mm²») y Ctrl+C copia lo mismo |
 
 ---
@@ -850,7 +968,7 @@ Código: **LIG**.
 | LIG.6 | Sólido › Parámetros | Aparecen ancho, alto, profundidad, pared, frente, tapa, labio, holgura y cable; al cambiar uno, todo se recalcula |
 | LIG.7 | Ctrl+Z | Desaparece todo de una vez (operaciones, parámetros y componente) |
 | LIG.8 | Genera un segundo Lightbox | Sus parámetros salen como ancho_2, alto_2… y no pisan los del primero |
-| LIG.9 | Exporta o imprime los dos cuerpos | La revisión no avisa de paredes finas con los valores por defecto |
+| LIG.9 | Abre Imprimir con los dos cuerpos | La revisión no avisa de paredes finas con los valores por defecto |
 | LIG.10 | Sólido › Caja / Cilindro | Primitivas con posición, centradas o no, con alto ± y operación; doble clic en una operación «Lightbox: …» del historial abre su panel |
 | LIG.11 | Compara con tus lightboxes de referencia (Illescas, Aguilar) | Las medidas son las de `docs/generadores.md`: 175 × 131 × 37 con pared 2; para igualar la de Illescas pon ancho 174,664, alto 132,036, profundidad 37 y holgura 0 |
 | LIG.12 | Aceptar y selecciona la tapa en el Navegador o con un clic en ella | Se marca **toda** la tapa (placa y labio) como un solo cuerpo; no hay marco, labio ni cara sueltos |
@@ -870,6 +988,29 @@ Código: **CAJ**.
 | CAJ.4 | Imprime la tapa con labio sobre la caja | Entra a presión sin forzar con holgura 0,2 (subir a 0,3 si queda dura) |
 | CAJ.5 | Prueba un tornillo M3 en un poste y en la tapa | Se enrosca en el poste (Ø2,5) y pasa libre por la tapa (Ø3,4) |
 | CAJ.6 | Aceptar con cada cierre y mira el Navegador | Solo hay dos cuerpos, «Caja» y «Tapa»; la tapa (placa, labio y agujeros) es uno solo. No cambia nada respecto a antes (la Caja con tapa ya era así) |
+| CAJ.PK2.1 | Caja con tapa › **Clips: 2 clips en los lados** y, en «Holgura de los clips», prueba 0,2 y luego 0,5 (con la bisagra, la tapa sale cerrada) | Con 0,5 el gancho queda más delgado por dentro y más separado de la pared; al enfocar el cuadro sale una flecha con la holgura, a la altura del gancho |
+| CAJ.PK2.2 | Con los clips, pon «Chaflán de entrada del gancho» en 0,6 (y luego 0) | El gancho gana una rampa de tres escalones en la punta, del lado de la pared (la que toca el resalte al cerrar); con 0 vuelve a ser un bloque; la flecha sale en la punta del gancho. Imprime la tapa y cierra: encaja sin forzar |
+| CAJ.PK11.1 | Caja con tapa › **Clips: 2 clips en los lados**, con la bisagra, y mira un clip de cerca (con el cuadro de Medir o girando la vista) | El brazo es más grueso junto a la tapa que en la punta; el rincón entre el brazo y la tapa es un arco, no una esquina viva; el gancho tiene la cara que mira a la tapa inclinada a 45° |
+| CAJ.PK11.2 | Con «Tipo de clips» en **Desmontables** (de fábrica), mira la punta de cada brazo | Cada brazo lleva por fuera una cuña (plana arriba, a 45° abajo) de unos 2 mm; imprime la caja y la tapa: cierra con un clic y se suelta tirando de la pestaña con el dedo o haciendo palanca con una uña, sin romperse |
+| CAJ.PK11.3 | Cambia «Tipo de clips» a **Fijos** | Desaparecen las pestañas y el gancho tiene la cara recta (90°); la raíz sigue redondeada y el brazo en cuña. Agarra más: casi no se suelta a mano |
+| CAJ.PK11.4 | Pon «Largo de los clips» en 5 (intenta bajarlo) y luego en 6, 8 y 12 | El mínimo es 6; con más largo el clip flexa con menos esfuerzo (con 8 mm la deformación calculada es ~2 %). Comprueba que con cada largo el gancho queda bajo el resalte al cerrar |
+| CAJ.PK11.5 | Caja con tapa › cierre **Tornillos**, «Medidas a mano»: poste 5 y agujero 3,5; en la bisagra, nudillos de 5 y pasador 3,5; en un Llavero, anilla 8 y agujero 6,5; en un Bote rectangular, pared 2 y hondo de la guía 1,4 | Cada una da un mensaje en español que dice qué pared queda fina (menos de 1,2 mm; 0,8 en la guía) y qué cambiar; con los valores de fábrica vuelve a generar |
+
+### 4.2b Bote con tapa y redondeo del fondo (`BOT`)
+
+Código: **BOT**. Imprime con tu impresora: la holgura de ajuste por defecto (0,3 mm) es solo un punto de partida.
+
+| ID | Haz esto | Debe pasar |
+|---|---|---|
+| BOT.1 | Herramientas › **Bote con tapa** | Un bote redondo con cuello roscado y su tapa (un vaso) al lado; el formulario pide Forma, medidas, tapa y ajuste, y cierre |
+| BOT.2 | Cambia «Forma» a Rectangular | Desaparecen el diámetro y el cierre; salen ancho, fondo, radio de esquinas, hondo de la guía y labio |
+| BOT.3 | Forma redonda, «Cierre» Bayoneta | Salen los campos de los pines y el cuello, y desaparecen los de la rosca; el bote lleva cuatro pines y la tapa una guía redonda con cuatro entradas |
+| BOT.4 | Imprime bote y tapa de rosca y enrosca la tapa | Entra y gira sin forzar; si queda dura sube la «Holgura de ajuste» (0,4), si baila bájala |
+| BOT.5 | Imprime la de bayoneta: alinea los pines con las entradas, empuja y gira | Entra, gira y queda retenida; al volver a alinear sale |
+| BOT.6 | Imprime la rectangular y mete la tapa por delante | Entra por la ranura de delante, desliza por las guías y topa con la pared de atrás; levantada no sale |
+| BOT.7 | Cambia «Holgura de ajuste» y mira la tapa | La tapa cambia en las tres formas (el hueco es más ancho con más holgura) |
+| BOT.8 | Forma redonda: «Redondeo del fondo por dentro» a 4 y mira un corte (Sólido › Sección) | La unión de la pared con el fondo es un arco, no una esquina viva; con 0 vuelve la esquina |
+| CAJ.7 | Caja con tapa, forma Redonda: mira el campo «Redondeo del fondo por dentro» | Sale solo con la forma redonda (2 mm por defecto); la caja rectangular no lo muestra |
 
 ### 4.3 Letrero o llavero
 
@@ -887,6 +1028,8 @@ Código: **LET**.
 | LET.8 | Por defecto («En relieve (un solo cuerpo)») acepta | Navegador: un solo cuerpo «Placa» en el componente; el texto está unido a la placa, sin juntas visibles |
 | LET.9 | Igual con «Tipo» Llavero | Placa, texto y anilla (con su agujero) son un solo cuerpo; mover o girar lo lleva todo junto |
 | LET.10 | Reabre el letrero (doble clic en una operación) y cambia el grosor, el relieve o el modo | Se rehace en su sitio; Ctrl+Z lo deshace de una vez; un diseño guardado antes sigue abriendo con su modo |
+| LET.PK2.1 | Letrero con dos líneas: mira «Interlineado (%)» (100 de fábrica) y pon 150 y luego 60 | Las líneas se separan o se juntan en proporción al tamaño del texto (100 % = línea normal, 1,2 veces el tamaño); la flecha mide de una línea base a la siguiente |
+| LET.PK2.2 | Abre un diseño de letrero guardado antes de este cambio (con espacio entre líneas en mm) | Las líneas están igual de separadas que antes (no se mueve nada al abrirlo) |
 
 ### 4.4 Par de engranajes
 
@@ -940,14 +1083,16 @@ Código: **PAR**.
 | PAR.45 | Lo mismo con **Engranaje interno** (la corona) y con **Cremallera** | En la corona, un anillo ranurado a media altura sobre los dientes; en la barra, una ranura a lo largo de todos los dientes, a media altura. Ninguno se parte en dos piezas |
 | PAR.46 | Par de engranajes › **Colocación de las ruedas: Separadas, para imprimir** | La rueda 2 queda al lado de la 1, sin tocarla (unos 5 mm entre las puntas); con «Engranadas» vuelven a encajar |
 | PAR.43 | Crea con las herramientas sueltas una Caja, un Cilindro, una Extrusión y un Engranaje | Los cuerpos se llaman «Caja 1», «Cilindro 1», «Extrusión 1», «Engranaje 1» (en lugar de «Cuerpo1», «Cuerpo2»…), y la segunda caja «Caja 2» |
-| GEN.1 | Sketch › **Importar DXF o SVG…** y elige un SVG con un logotipo hecho de trazados (con curvas) | El dibujo aparece en el primer cuadrante, con el tamaño en mm del archivo y el eje Y hacia arriba; las curvas son splines; el mensaje dice cuántas entidades y qué se omitió (texto, imágenes) |
-| GEN.2 | Con ese dibujo cerrado: Extruir | Sale el sólido con la forma del logotipo; un SVG con esquinas redondeadas o círculos sale con arcos y círculos reales |
-| GEN.3 | Crea una caja y un cilindro; Exportar › formato **3MF** y ábrelo en Bambu Studio u Orca Slicer | Salen dos objetos con sus nombres y un filamento de color cada uno, sin avisos de malla abierta; se puede asignar otro filamento a cada cuerpo |
-| GEN.4 | Herramientas › **Letrero o llavero**: escribe dos líneas (Intro) y cambia la alineación | El texto sale en dos líneas, centrado, a la izquierda o a la derecha según elijas; «Espacio entre líneas» las separa más; la vista previa se actualiza al escribir |
-| GEN.5 | Herramientas › **Lightbox** con «Canal para tira LED» y una tira de 10 mm | Aparece un muro bajo dentro de la caja, a 10 mm de las paredes, que deja un canal para la tira; con una tira demasiado ancha el formulario avisa |
-| GEN.6 | Herramientas › **Caja con tapa**: 2 divisiones, patas, 5 ranuras de ventilación y «Cierre: Tornillos» con M4 | Dos paredes parten la caja; cuatro patas salen por debajo; la tapa lleva 5 ranuras; los postes y agujeros son los de M4 (poste 10, roscar 3,3, tapa 4,5) |
-| GEN.7 | Abre el programa con un diseño nuevo y vacío | Sale la tarjeta **«Empieza un diseño»** sobre el lienzo con los comandos a un clic; desaparece al abrir una herramienta y vuelve si se cancela; «×» la cierra; con «No mostrar más» no vuelve a salir |
-| GEN.8 | Exportar un engranaje con calidad **Baja** y luego **Alta** | La revisión de abajo avisa con calidad baja de que la malla se aparta del volumen del sólido (más del 2 %) y con alta ya no |
+| GEN.31 | Sketch › **Importar DXF o SVG…** y elige un SVG con un logotipo hecho de trazados (con curvas) | El dibujo aparece en el primer cuadrante, con el tamaño en mm del archivo y el eje Y hacia arriba; las curvas son splines; el mensaje dice cuántas entidades y qué se omitió (texto, imágenes) |
+| GEN.32 | Con ese dibujo cerrado: Extruir | Sale el sólido con la forma del logotipo; un SVG con esquinas redondeadas o círculos sale con arcos y círculos reales |
+| GEN.33 | Crea una caja y un cilindro; Exportar › formato **3MF** y ábrelo en Bambu Studio u Orca Slicer | Salen dos objetos con sus nombres y un filamento de color cada uno, sin avisos de malla abierta; se puede asignar otro filamento a cada cuerpo |
+| GEN.34 | Herramientas › **Letrero o llavero**: escribe dos líneas (Intro) y cambia la alineación | El texto sale en dos líneas, centrado, a la izquierda o a la derecha según elijas; «Interlineado (%)» las separa más; la vista previa se actualiza al escribir |
+| GEN.35 | Herramientas › **Lightbox** con «Canal para tira LED» y una tira de 10 mm | Aparece un muro bajo dentro de la caja, a 10 mm de las paredes, que deja un canal para la tira; con una tira demasiado ancha el formulario avisa |
+| GEN.36 | Herramientas › **Caja con tapa**: 2 divisiones, patas, 5 ranuras de ventilación y «Cierre: Tornillos» con M4 | Dos paredes parten la caja; cuatro patas salen por debajo; la tapa lleva 5 ranuras; los postes y agujeros son los de M4 (poste 10, roscar 3,3, tapa 4,5) |
+| GEN.37 | Abre el programa con un diseño nuevo y vacío | Sale la tarjeta **«Empieza un diseño»** sobre el lienzo con los comandos a un clic; desaparece al abrir una herramienta y vuelve si se cancela; «×» la cierra; con «No mostrar más» no vuelve a salir |
+| GEN.38 | Exportar un engranaje con calidad **Baja** y luego **Alta** | La revisión de abajo avisa con calidad baja de que la malla se aparta del volumen del sólido (más del 2 %) y con alta ya no |
+| PAR.PK2.1 | Par de engranajes: enfoca «Juego entre dientes» | Sale una flecha en el eje de la rueda 2, a lo largo de la línea de ejes, que mide el juego (0,15 mm) |
+| PAR.PK2.2 | Enfoca «Ángulo de presión» y luego «Ángulo de hélice» | Sale un arco: el de presión en el punto primitivo de la rueda 1 (entre la tangente y la línea de acción), el de hélice entre el eje de la rueda y el diente; los dos crecen al subir el valor |
 
 ### 4.5 Todos los generadores: reabrir, recordar y restablecer
 
@@ -1022,7 +1167,7 @@ Fase 13, F2. Todas estas acciones ya no deben dejar la ventana sin responder. Us
 | FLU.1 | Archivo › Exportar, STL, calidad Alta; mientras escribe, gira la vista y mueve el ratón | La ventana responde; la barra dice «Exportando a …» y al terminar «Exportado a …». El archivo abre bien en el slicer |
 | FLU.2 | Lanza una exportación y, sin esperar, otra | La segunda dice «Ya se está exportando; espera a que termine» |
 | FLU.3 | Abre Exportar con varios cuerpos; marca y desmarca cuerpos y cambia la calidad (Baja, Media, Alta) | Aparece «Contando los triángulos…» y luego «Unos N triángulos». Marcar y desmarcar no congela el diálogo; repetir una combinación ya contada es instantáneo |
-| FLU.4 | En ese diálogo, cambia la boquilla o la cama | «Revisando la pieza para imprimir…» y después el resultado, sin congelar |
+| FLU.4 | En Archivo › Imprimir, cambia la boquilla o la cama | «Revisando la pieza para imprimir…» y después el resultado, sin congelar |
 | FLU.5 | Archivo › Imprimir con un slicer configurado | «Preparando el STL para el slicer…» y luego se abre el slicer con el archivo |
 | FLU.6 | Importa un STEP grande (de otro programa); mientras importa, mueve la vista | La ventana responde y dice «Importando …»; al terminar aparece la ficha «Importación» y el cuerpo, igual que antes |
 | FLU.7 | Importa un STEP y, antes de que termine, abre otro diseño (Archivo › Nuevo o Abrir) | Al terminar avisa «Se descartó la importación…» y no añade nada al diseño nuevo. Otra prueba: con un sketch abierto al terminar, avisa que lo cierres y vuelvas a importar |
@@ -1081,6 +1226,21 @@ Fase 13, F6. Mismos archivos que antes, con menos memoria.
 |---|---|---|
 | FLU.29 | Exporta a STL, OBJ y STEP una pieza con muchas curvas (un engranaje de 100 dientes helicoidal) en calidad **Alta**, mirando el uso de memoria en el Administrador de tareas | La exportación termina bien; los archivos abren en tu slicer, **cerrados, en mm y con el mismo aspecto que antes**; la memoria sube menos que antes |
 | FLU.30 | Abre Exportar, elige calidad Alta con varios cuerpos y mira «Unos N triángulos» | El número sale igual que antes (misma cuenta) y el diálogo no se queda sin responder |
+
+### 5.10 Recuperación con varias copias y archivo ya abierto (`REC`)
+
+| ID | Qué hacer | Qué debería pasar |
+|---|---|---|
+| REC.1 | Con dos ventanas abiertas con trabajo sin guardar y distintos nombres, mata los dos procesos y abre NufioCAD | El aviso ofrece la copia más reciente y dice «Hay 1 copia más antigua» |
+| REC.2 | Pulsa «Descartar» | Se borra solo esa copia y aparece el aviso de la otra; no se pierde ninguna |
+| REC.3 | Con dos copias, pulsa «Restaurar», cierra sin guardar y reabre | La restaurada se abrió; la otra sigue ofreciéndose en la siguiente ejecución |
+| REC.4 | Abre `x.nuf` en una ventana; abre otra instancia de NufioCAD y abre el mismo `x.nuf` | Avisa «“x.nuf” ya está abierto en otra ventana de NufioCAD» con «Abrir en solo lectura» y «Cancelar» |
+| REC.5 | En REC.4 elige «Abrir en solo lectura» y pulsa Guardar | Se abre el diseño; Guardar pide un nombre nuevo (no pisa `x.nuf`) |
+| REC.6 | Cierra la primera ventana y abre `x.nuf` desde la otra | Abre normal, sin aviso (el bloqueo se soltó) |
+| REC.7 | Abre `x.nuf`, mata el proceso desde el Administrador de tareas y abre `x.nuf` de nuevo | Abre normal, sin aviso (el bloqueo de un proceso muerto se recupera solo) |
+| REC.9 | Abre `x.nuf` en solo lectura (REC.5), mira el título; luego Guardar y elige el nombre `x.nuf` del archivo abierto en la otra ventana | El título dice «x (solo lectura)». Avisa «está abierto en otra ventana de NufioCAD: guarda con otro nombre o ciérralo allí» y no escribe |
+| REC.10 | Restaura una copia cuyo original está abierto en otra ventana | Queda sin ruta y con «(solo lectura)» en el título; Guardar pide nombre |
+| REC.8 | Abre `x.nuf` y, sin cerrarlo, usa Archivo › Nuevo; luego abre `x.nuf` en otra instancia | Abre normal: Nuevo soltó el bloqueo |
 
 ### 5.2 Letrero con fuentes decorativas
 

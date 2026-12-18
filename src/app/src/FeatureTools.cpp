@@ -7,6 +7,7 @@
 #include <nuf/geometry/Modeling.hpp>
 #include <nuf/render/Viewport.hpp>
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
@@ -56,13 +57,30 @@ FeatureTool::FeatureTool(document::Document& document, render::Viewport& viewpor
 
 FeatureTool::~FeatureTool()
 {
-    viewport_.clearToolPreview();
-    viewport_.hideDistanceHandle();
-    viewport_.hideDimensionArrow();
-    viewport_.setAdditiveSelection(false);
+    leaveViewport();
     if (panel_) {
         panel_->deleteLater();
     }
+}
+
+void FeatureTool::leaveViewport()
+{
+    if (left_) {
+        return;
+    }
+    left_ = true;
+    // Una herramienta cerrada no escucha más al visor: hasta que se destruye, agarrar una flecha de la siguiente la despertaba
+    // y redibujaba sus cuerpos y su sombra.
+    disconnect(&viewport_, nullptr, this, nullptr);
+    viewport_.clearToolPreview();
+    viewport_.hideDistanceHandle();
+    viewport_.hideDimensionArrow();
+    viewport_.hideGhost();
+    viewport_.hideGizmo();
+    viewport_.hideAngleSweep();
+    viewport_.hideAlignmentLine();
+    viewport_.setAdditiveSelection(false);
+    viewport_.setEdgeAssist(false);
 }
 
 FeatureTool::PrimaryField FeatureTool::primaryField() const
@@ -170,14 +188,10 @@ void FeatureTool::start()
             if (sk == nullptr) {
                 continue;
             }
+            // La región que señala la referencia, y solo esa: otras con las mismas curvas no se marcan.
             const std::vector<sketch::Profile> found = sketch::findProfiles(*sk);
-            if (const auto profile = document::resolveProfile(found, ref)) {
-                const document::ProfileRef exact = document::profileRef(ref.sketch, *profile);
-                for (std::size_t i = 0; i < found.size(); ++i) {
-                    if (document::profileRef(ref.sketch, found[i]) == exact) {
-                        regions.push_back({ref.sketch, int(i)});
-                    }
-                }
+            if (const auto match = document::matchProfile(found, ref); match.index) {
+                regions.push_back({ref.sketch, int(*match.index)});
             }
         }
         viewport_.selectProfiles(regions);
@@ -197,6 +211,27 @@ std::unique_ptr<document::Feature> FeatureTool::make() const
         for (const auto& [key, box] : fields_) {
             if (const auto* e = dynamic_cast<const ExpressionSpinBox*>(box); e != nullptr && !e->expression().isEmpty()) {
                 feature->expressions[key] = e->expression().toStdString();
+            }
+        }
+        // Lo ligado a parámetros que este panel no muestra (o muestra sin expresión) se conserva mientras su valor no se
+        // haya cambiado aquí: editar el diámetro de un hueco generado no puede quitarle el redondeo del fondo.
+        // Editar una operación que salió de un generador no la saca de su grupo: sin su marca, «Reabrir» ya no la veía como
+        // parte del generador (no avisaba de lo editado a mano y la dejaba suelta al rehacerlo).
+        if (original_ && original_->kind() == feature->kind()) {
+            feature->origin = original_->origin;
+        }
+        if (original_ && original_->kind() == feature->kind()) {
+            const auto numbers = feature->numericFields();
+            for (const auto& [key, expression] : original_->expressions) {
+                if (std::ranges::any_of(fields_, [&](const auto& f) { return f.first == key; })) {
+                    continue;
+                }
+                const auto now = std::ranges::find_if(numbers, [&](const auto& f) { return f.key == key; });
+                const auto old = original_->numericFields();
+                const auto before = std::ranges::find_if(old, [&](const auto& f) { return f.key == key; });
+                if (now != numbers.end() && before != old.end() && std::abs(now->get() - before->get()) < 1e-9) {
+                    feature->expressions[key] = expression;
+                }
             }
         }
     }
@@ -231,7 +266,11 @@ std::vector<document::ProfileRef> FeatureTool::profilesOf(const render::ModelSel
         }
         const std::vector<sketch::Profile> found = sketch::findProfiles(*sk);
         if (p.index >= 0 && p.index < int(found.size())) {
-            refs.push_back(document::profileRef(p.sketch, found[std::size_t(p.index)]));
+            // Una región no se elige dos veces.
+            const document::ProfileRef ref = document::profileRef(p.sketch, found[std::size_t(p.index)]);
+            if (std::ranges::find(refs, ref) == refs.end()) {
+                refs.push_back(ref);
+            }
         }
     }
     return refs;
@@ -294,6 +333,68 @@ void FeatureTool::createPlacement(QFormLayout* form, Placement& p, const documen
     for (QDoubleSpinBox* box : {p.x, p.y}) {
         connect(box, &QDoubleSpinBox::valueChanged, this, [this] { updatePreview(); });
     }
+    // Las flechas para arrastrar la posición en la vista.
+    movable_ = &p;
+    connect(&viewport_, &render::Viewport::gizmoPressed, this, [this](int axis) {
+        if (movable_ == nullptr || axis < 0 || axis > 1) {
+            return;
+        }
+        placementDragging_ = true;
+        dragStartX_ = movable_->x->value();
+        dragStartY_ = movable_->y->value();
+        viewport_.isolateGizmo(axis);  // la otra flecha se quita mientras se arrastra esta
+        // Lo nuevo se quita de su sitio de antes y queda su sombra, que es lo que sigue al arrastrar: así se ve dónde caerá
+        // sin esperar a que se vuelva a calcular (un engranaje tarda).
+        previewRun_.cancel();
+        emit computingChanged(false);
+        viewport_.showBodies(before().bodies);
+        viewport_.clearToolPreview();
+        viewport_.showGhost(previewShapes_);
+        viewport_.setGhostMotion({0.0, 0.0, 0.0}, {0.0, 0.0, 0.0}, {0.0, 0.0, 0.0});
+    });
+    connect(&viewport_, &render::Viewport::gizmoDragged, this, [this](int axis, double amount) {
+        if (!placementDragging_ || movable_ == nullptr || axis < 0 || axis > 1) {
+            return;
+        }
+        // Con Ctrl se pega a una rejilla de una unidad entera (como al mover).
+        const bool grid = QApplication::keyboardModifiers().testFlag(Qt::ControlModifier);
+        const double step = Units::instance().factor();
+        const double raw = (axis == 0 ? dragStartX_ : dragStartY_) + amount;
+        const double value = grid ? std::round(raw / step) * step : std::round(raw * 100.0) / 100.0;
+        {
+            // Sin recalcular la vista previa a cada paso: solo se mueve la sombra; el cálculo es al soltar.
+            const QSignalBlocker block(axis == 0 ? movable_->x : movable_->y);
+            (axis == 0 ? movable_->x : movable_->y)->setValue(value);
+        }
+        viewport_.setGhostMotion({0.0, 0.0, 0.0}, {0.0, 0.0, 0.0},
+                                 {movable_->x->value() - dragStartX_, movable_->y->value() - dragStartY_, 0.0});
+        emit message(QStringLiteral("Colocar en %1: %2").arg(QString(QLatin1Char("XY"[axis])), Units::instance().formatWithUnit(value)));
+    });
+    connect(&viewport_, &render::Viewport::gizmoReleased, this, [this](int) {
+        if (!placementDragging_) {
+            return;
+        }
+        placementDragging_ = false;
+        viewport_.hideGhost();
+        viewport_.isolateGizmo(-1);
+        updatePreview();  // el cuerpo vuelve a dibujarse en su nueva posición
+        syncPlacementGizmo();
+    });
+}
+
+void FeatureTool::syncPlacementGizmo()
+{
+    if (movable_ == nullptr || !panel_) {
+        return;
+    }
+    const Placement& p = *movable_;
+    // Solo sobre el plano XY de origen (los ejes de la flecha son los del mundo) y mientras la colocación se use.
+    if (p.base == nullptr || p.base->isHidden() || p.base->currentIndex() != 0) {
+        viewport_.hideGizmo();
+        return;
+    }
+    viewport_.setGizmoAxes(3);
+    viewport_.showGizmo(render::Viewport::GizmoKind::Move, {p.x->value(), p.y->value(), 0.0});
 }
 
 bool FeatureTool::placementSelection(Placement& p, const render::ModelSelection& selection)
@@ -455,6 +556,20 @@ void FeatureTool::updatePreview()
 
 void FeatureTool::showPreview(const document::Feature& feature, const document::Preview& result, const geometry::Shape& tool)
 {
+    if (placementDragging_) {
+        return;  // se arrastra una flecha: manda la sombra
+    }
+    // Lo que esta vista previa trae de nuevo (para la sombra al arrastrar las flechas de colocación).
+    previewShapes_.clear();
+    for (const document::Body& body : result.state.bodies) {
+        const bool known = std::ranges::any_of(before().bodies, [&](const document::Body& other) { return other.key == body.key; });
+        if (!known && !body.shape.isNull()) {
+            previewShapes_.push_back(body.shape);
+        }
+    }
+    if (previewShapes_.empty() && !tool.isNull()) {
+        previewShapes_.push_back(tool);
+    }
     viewport_.showBodies(result.state.bodies);
     showPlanes(viewport_, document_, result.state, &feature);
 
@@ -481,6 +596,7 @@ void FeatureTool::showPreview(const document::Feature& feature, const document::
     }
     afterPreview(before());
     refreshArrow();
+    syncPlacementGizmo();
 }
 
 std::vector<std::pair<std::string, QWidget*>> FeatureTool::markableFields() const

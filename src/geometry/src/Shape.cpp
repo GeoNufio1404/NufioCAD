@@ -173,6 +173,25 @@ Box Shape::bounds() const
     return box;
 }
 
+Box Shape::tightBounds() const
+{
+    Box box;
+    if (isNull()) {
+        return box;
+    }
+    Bnd_Box bnd;
+    BRepBndLib::AddOptimal(impl_->shape, bnd, true, false);
+    if (bnd.IsVoid()) {
+        return box;
+    }
+    double x0, y0, z0, x1, y1, z1;
+    bnd.Get(x0, y0, z0, x1, y1, z1);
+    box.min = {x0, y0, z0};
+    box.max = {x1, y1, z1};
+    box.empty = false;
+    return box;
+}
+
 int Shape::faceCount() const { return impl_ ? int(impl_->faceNames.size()) : 0; }
 int Shape::edgeCount() const { return impl_ ? int(impl_->edgeNames.size()) : 0; }
 

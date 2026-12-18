@@ -155,6 +155,37 @@ std::string MoveFeature::label() const
     return "Mover " + name_;
 }
 
+// --- Batch -------------------------------------------------------------------
+
+Batch::Batch(std::string label, std::vector<std::unique_ptr<Command>> commands)
+    : label_(std::move(label))
+    , commands_(std::move(commands))
+{
+}
+
+void Batch::execute(document::Document& doc)
+{
+    // Todo o nada: si una falla, se deshacen las que ya se habían hecho y el documento queda como estaba.
+    std::size_t done = 0;
+    try {
+        for (; done < commands_.size(); ++done) {
+            commands_[done]->execute(doc);
+        }
+    } catch (...) {
+        while (done > 0) {
+            commands_[--done]->undo(doc);
+        }
+        throw;
+    }
+}
+
+void Batch::undo(document::Document& doc)
+{
+    for (auto it = commands_.rbegin(); it != commands_.rend(); ++it) {
+        (*it)->undo(doc);
+    }
+}
+
 // --- SetMarker ---------------------------------------------------------------
 
 SetMarker::SetMarker(std::size_t marker)

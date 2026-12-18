@@ -1,7 +1,7 @@
 # NufioCAD
 
 CAD paramétrico de escritorio para **Windows y Linux**: **offline**, con **archivos locales privados** y la facilidad de
-uso de **Fusion 360** como meta. Pensado para diseñar piezas e imprimirlas en 3D.
+uso de **Fusion 360** como meta. Para diseñar piezas y modelos 3D: para imprimirlos, fabricarlos o lo que necesites.
 
 > **NufioCAD** es el nombre de trabajo. En el código se usa el prefijo `nuf` (espacio de nombres `nuf::`, bibliotecas
 > `nuf::<módulo>`), igual que la extensión de los diseños, `.nuf`.
@@ -18,6 +18,8 @@ flowchart LR
     hist <--> nuf[("Diseño .nuf")]
 ```
 
+![Ventana de NufioCAD (tema oscuro) con la herramienta Caja: las flechas X (roja) e Y (verde) colocan el cuerpo nuevo](docs/capturas/ventana-caja-flechas.png)
+
 - **Sketch:** líneas, rectángulos, círculos, arcos, polígonos, ranuras, elipses, splines, cónicas, texto, imagen de
   referencia y DXF; restricciones automáticas al dibujar con líneas guía al estilo Onshape; cotas sobre el lienzo.
 - **Modelado paramétrico:** cada operación guarda sus parámetros (pueden ser expresiones como `alto*2`) y al cambiar una
@@ -25,7 +27,7 @@ flowchart LR
 - **Más:** planos y ejes de construcción, mover y girar cuerpos con el ratón, uniones, medir, sección, revisión para
   imprimir, roscas, engranajes, unidades mm/cm/m/in, temas claro y oscuro, copia de recuperación.
 
-**Estado:** versión **0.1.0** (9 nov. 2026). Funciona en Windows y Fedora; el trabajo sigue en la rama `develop`. Lo
+**Estado:** versión **0.2.3** (3 dic. 2026). Instalador y ZIP para Windows en las [Releases](https://github.com/GeoNufio1404/NufioCAD/releases); Fedora por probar; el trabajo sigue en la rama `develop`. Lo
 hecho y lo que falta: [hoja de ruta](docs/hoja-de-ruta.md).
 
 ## Con qué está hecho
@@ -78,6 +80,10 @@ NufioCAD/
 
 Empieza por el [índice de `docs/`](docs/README.md). Los diagramas están en [Mermaid](https://mermaid.js.org) y GitHub
 los dibuja solos.
+
+## Licencia
+
+NufioCAD es de código abierto, con licencia [MIT](LICENSE).
 
 ## Licencias de terceros
 

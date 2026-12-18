@@ -72,6 +72,44 @@
 
 namespace nuf::app {
 
+namespace {
+
+// Dos entradas del mismo menú no pueden tener la misma letra de acceso (Alt): la primera se la queda y a las demás se les da
+// otra de su texto que esté libre, o ninguna.
+void resolveMnemonics(const QList<QAction*>& actions)
+{
+    std::vector<QChar> used;
+    for (QAction* action : actions) {
+        if (action->menu() != nullptr) {
+            resolveMnemonics(action->menu()->actions());
+        }
+        QString text = action->text();
+        const qsizetype mark = text.indexOf(QLatin1Char('&'));
+        if (action->isSeparator() || mark < 0 || mark + 1 >= text.size()) {
+            continue;
+        }
+        const QChar letter = text.at(mark + 1).toLower();
+        if (std::ranges::find(used, letter) == used.end()) {
+            used.push_back(letter);
+            continue;
+        }
+        text.remove(mark, 1);
+        for (qsizetype i = 0; i < text.size(); ++i) {
+            const QChar candidate = text.at(i).toLower();
+            if (candidate.isLetter() && std::ranges::find(used, candidate) == used.end()) {
+                used.push_back(candidate);
+                text.insert(i, QLatin1Char('&'));
+                break;
+            }
+        }
+        const QString iconText = action->iconText();  // cambiar el texto no debe cambiar el nombre del botón de la cinta
+        action->setText(text);
+        action->setIconText(iconText);
+    }
+}
+
+} // namespace
+
 void MainWindow::createMenus()
 {
     // Barras con icono y el nombre debajo; el tooltip da el detalle.
@@ -187,6 +225,7 @@ void MainWindow::createMenus()
                             QStringLiteral("file-open"), &MainWindow::importStep);
     reimportAction_ = addFile(QStringLiteral("Actualizar &importación desde su archivo…"), QKeySequence(), QStringLiteral("file-open"),
                               &MainWindow::reimportStep);
+    addHint(reimportAction_, QStringLiteral("Vuelve a leer del disco un STEP o una malla ya importados y rehace lo que se hizo sobre ellos"));
     exportAction_ = addFile(QStringLiteral("&Exportar…"), QKeySequence(), QStringLiteral("file-export"),
                             &MainWindow::exportBodies);
     exportAction_->setEnabled(false);
@@ -194,12 +233,14 @@ void MainWindow::createMenus()
                            &MainWindow::printBodies);
     printAction_->setEnabled(false);
     file->addSeparator();
-    file->addAction(QStringLiteral("&Configuración…"), this, [this] {
+    QAction* settingsAction = file->addAction(QStringLiteral("&Configuración…"), this, [this] {
         SettingsDialog dialog(this);
         dialog.exec();
     });
+    addHint(settingsAction, QStringLiteral("Unidades, tema, navegación y lo que se recuerda entre sesiones"));
     file->addSeparator();
-    file->addAction(QStringLiteral("&Salir"), QKeySequence(QKeySequence::Quit), this, &QWidget::close);
+    QAction* quitAction = file->addAction(QStringLiteral("&Salir"), QKeySequence(QKeySequence::Quit), this, &QWidget::close);
+    addHint(quitAction, QStringLiteral("Cierra el programa; si hay cambios sin guardar, pregunta antes"));
 
     QMenu* edit = menuBar()->addMenu(QStringLiteral("&Editar"));
     // Mientras se edita un sketch, deshacer/rehacer actúan dentro del sketch.
@@ -359,16 +400,7 @@ void MainWindow::createMenus()
     decorate(duplicateAction_, QStringLiteral("copy"),
              QStringLiteral("Copiar el cuerpo o el componente elegido (en el navegador o en la vista) al lado (Ctrl+D)"),
              QStringLiteral("Duplicar"));
-    dragAction_ = solidMenu->addAction(QStringLiteral("Arrastrar &piezas"), this, [this](bool on) {
-        viewport_->setBodyDragEnabled(on);
-        statusBar()->showMessage(on ? QStringLiteral("Arrastrar piezas: agarra un cuerpo y arrástralo (Ctrl pega a la rejilla; los fijos no se mueven; con una unión solo se mueve como ella permite) · G para salir")
-                                    : QStringLiteral("Arrastrar piezas apagado"),
-                                 6000);
-    });
-    dragAction_->setCheckable(true);
-    decorate(dragAction_, QStringLiteral("move"),
-             QStringLiteral("Mover piezas con el ratón: arrastra un cuerpo (Ctrl pega a la rejilla); con una unión, solo gira o desliza como ella permite (G)"),
-             QStringLiteral("Arrastrar"));
+    // Arrastrar piezas ya no es un modo (A6): siempre activo en la vista, como en Fusion (ver MainWindowAssembly.cpp).
     alignAction_ = solidMenu->addAction(QStringLiteral("&Alinear"), this, [this] {
         startTool(std::make_unique<JointTool>(document_, *viewport_, std::nullopt, true));
     });
@@ -404,6 +436,45 @@ void MainWindow::createMenus()
     decorate(sectionAction_, QStringLiteral("section-solid"),
              QStringLiteral("Cortar la vista con un plano para ver el interior (no cambia el modelo)"), QStringLiteral("Sección"));
     decorate(shellAction_, QStringLiteral("shell"), QStringLiteral("Vaciar un cuerpo dejando abiertas las caras elegidas"));
+
+    // El menú Sólido en submenús por familia (eran treinta entradas seguidas). Las acciones ya existen: se sacan del menú
+    // (removeAction no las borra) y se vuelven a poner donde toca; lo que no esté en la lista queda al final.
+    {
+        const QList<QAction*> all = solidMenu->actions();
+        for (QAction* action : all) {
+            solidMenu->removeAction(action);
+        }
+        std::vector<QAction*> placed;
+        const auto group = [&](const QString& title, std::initializer_list<QAction*> actions) {
+            QMenu* sub = solidMenu->addMenu(title);
+            for (QAction* action : actions) {
+                if (action == nullptr) {
+                    sub->addSeparator();
+                } else {
+                    sub->addAction(action);
+                    placed.push_back(action);
+                }
+            }
+        };
+        group(QStringLiteral("&Crear"), {extrudeAction_, revolveAction_, sweepAction_, loftAction_, nullptr, boxAction_, cylinderAction_,
+                                         nullptr, gearAction_, threadAction_});
+        group(QStringLiteral("&Modificar"), {filletAction_, chamferAction_, shellAction_, holeAction_, nullptr, mirrorAction_,
+                                             splitAction_, patternAction_, nullptr, moveAction_, combineAction_});
+        group(QStringLiteral("&Organizar"), {organizeAction_, duplicateAction_, nullptr, alignAction_, jointAction_,
+                                             linkAction_});
+        group(QStringLiteral("C&onstruir"), {planeAction_, axisAction_, parametersAction_});
+        group(QStringLiteral("&Inspeccionar"), {measureAction_, sectionAction_, interferenceAction_});
+        bool separated = false;
+        for (QAction* action : all) {
+            if (std::ranges::find(placed, action) == placed.end() && !action->isSeparator()) {
+                if (!separated) {
+                    solidMenu->addSeparator();
+                    separated = true;
+                }
+                solidMenu->addAction(action);
+            }
+        }
+    }
 
     // Herramientas generadoras: hacen unas preguntas y crean un diseño normal en el historial.
     QMenu* toolsMenu = menuBar()->addMenu(QStringLiteral("&Herramientas"));
@@ -579,41 +650,79 @@ void MainWindow::createMenus()
             sketch_->importDxf(path);
         }
     });
-    decorate(importDxfAction_, QStringLiteral("import-dxf"));
+    decorate(importDxfAction_, QStringLiteral("import-dxf"), QStringLiteral("Trae a este sketch las curvas de un dibujo DXF o SVG"));
+    // El menú Sketch en submenús, como el de Sólido (eran veintiocho entradas seguidas). Lo que no está en la lista queda al final.
+    {
+        const QList<QAction*> all = sketchMenu->actions();
+        for (QAction* action : all) {
+            sketchMenu->removeAction(action);
+        }
+        std::vector<QAction*> placed;
+        const auto put = [&](QMenu* into, QAction* action) {
+            into->addAction(action);
+            placed.push_back(action);
+        };
+        put(sketchMenu, createSketchAction_);
+        put(sketchMenu, finishSketchAction_);
+        sketchMenu->addSeparator();
+        const auto group = [&](const QString& title, std::initializer_list<const char*> names) {
+            QMenu* sub = sketchMenu->addMenu(title);
+            for (const char* name : names) {
+                const QString wanted = QString::fromUtf8(name);
+                for (QAction* action : all) {
+                    if (action->text().remove(QLatin1Char('&')) == wanted) {
+                        put(sub, action);
+                    }
+                }
+            }
+        };
+        group(QStringLiteral("&Dibujar"), {"Línea", "Rectángulo", "Círculo", "Arco", "Polígono", "Ranura", "Elipse", "Spline", "Curva cónica", "Punto"});
+        group(QStringLiteral("&Modificar"), {"Recortar", "Empalme", "Desfase", "Simetría", "Mover", "Patrón", "Borrar", "Alternar construcción", "Alternar bloqueo"});
+        group(QStringLiteral("&Acotar y restringir"), {"Cota", "Restricciones"});
+        group(QStringLiteral("&Insertar"), {"Proyectar aristas", "Intersección con la pieza", "Texto", "Editar texto…", "Importar DXF o SVG…"});
+        bool separated = false;
+        for (QAction* action : all) {
+            if (std::ranges::find(placed, action) == placed.end() && !action->isSeparator()) {
+                if (!separated) {
+                    sketchMenu->addSeparator();
+                    separated = true;
+                }
+                sketchMenu->addAction(action);
+            }
+        }
+    }
 
     // Cinta al estilo de Fusion 360: pestaña Sólido y, mientras se edita un
     // sketch, la pestaña Sketch con «Terminar sketch» al final.
     ribbon_ = new Ribbon(this);
     solidTab_ = ribbon_->addTab(QStringLiteral("SÓLIDO"));
     sketchTab_ = ribbon_->addTab(QStringLiteral("SKETCH"));
+    // Las herramientas parecidas van juntas en un desplegable (el botón se queda con la última usada), para que la pestaña no
+    // sea una hilera interminable de botones.
+    const auto solidFamily = [this](std::initializer_list<QAction*> actions) {
+        auto* menu = new QMenu(this);
+        for (QAction* action : actions) {
+            menu->addAction(action);
+        }
+        return ribbon_->addFamily(solidTab_, menu, std::vector<QAction*>(actions));
+    };
     ribbon_->addGroup(solidTab_, QStringLiteral("CREAR"));
     ribbon_->addAction(solidTab_, createSketchAction_);
-    ribbon_->addAction(solidTab_, extrudeAction_);
-    ribbon_->addAction(solidTab_, revolveAction_);
-    ribbon_->addAction(solidTab_, sweepAction_);
-    ribbon_->addAction(solidTab_, loftAction_);
-    ribbon_->addAction(solidTab_, boxAction_);
-    ribbon_->addAction(solidTab_, cylinderAction_);
+    solidFamily({extrudeAction_, revolveAction_, sweepAction_, loftAction_});
+    solidFamily({boxAction_, cylinderAction_});
     ribbon_->addGroup(solidTab_, QStringLiteral("MODIFICAR"));
-    ribbon_->addAction(solidTab_, filletAction_);
-    ribbon_->addAction(solidTab_, chamferAction_);
+    solidFamily({filletAction_, chamferAction_});
     ribbon_->addAction(solidTab_, shellAction_);
     ribbon_->addAction(solidTab_, holeAction_);
-    ribbon_->addAction(solidTab_, mirrorAction_);
-    ribbon_->addAction(solidTab_, splitAction_);
-    ribbon_->addAction(solidTab_, patternAction_);
+    solidFamily({mirrorAction_, splitAction_, patternAction_});
     ribbon_->addAction(solidTab_, moveAction_);
     ribbon_->addAction(solidTab_, combineAction_);
     ribbon_->addGroup(solidTab_, QStringLiteral("ORGANIZAR"));
     ribbon_->addAction(solidTab_, organizeAction_);
     ribbon_->addAction(solidTab_, duplicateAction_);
-    ribbon_->addAction(solidTab_, dragAction_);
-    ribbon_->addAction(solidTab_, alignAction_);
-    ribbon_->addAction(solidTab_, jointAction_);
-    ribbon_->addAction(solidTab_, linkAction_);
+    solidFamily({alignAction_, jointAction_, linkAction_});
     ribbon_->addGroup(solidTab_, QStringLiteral("CONSTRUIR"));
-    ribbon_->addAction(solidTab_, planeAction_);
-    ribbon_->addAction(solidTab_, axisAction_);
+    solidFamily({planeAction_, axisAction_});
     ribbon_->addAction(solidTab_, parametersAction_);
     ribbon_->addGroup(solidTab_, QStringLiteral("GENERAR"));
     ribbon_->addAction(solidTab_, gearAction_);
@@ -813,16 +922,28 @@ void MainWindow::createMenus()
     floating->setToolTip(QStringLiteral("El panel de cada herramienta flota sobre el lienzo (arriba a la derecha) en vez de ir acoplado"));
     connect(floating, &QAction::toggled, this,
             [](bool on) { QSettings().setValue(QStringLiteral("view/floatingCommands"), on); });
+    auto* dropAction = view->addAction(QStringLiteral("&Dejar caer al plano XY al arrastrar"));
+    dropAction->setCheckable(true);
+    dropToPlane_ = QSettings().value(QStringLiteral("assembly/dropToPlane"), true).toBool();
+    dropAction->setChecked(dropToPlane_);
+    dropAction->setToolTip(QStringLiteral("Al arrastrar una pieza solo se mueve en X e Y y su base queda en el plano XY. "
+                                          "Apagado: conserva su altura y, con Mayús mantenido durante el arrastre, solo sube o baja"));
+    connect(dropAction, &QAction::toggled, this, [this](bool on) {
+        dropToPlane_ = on;
+        QSettings().setValue(QStringLiteral("assembly/dropToPlane"), on);
+    });
+    view->addSeparator();
     QMenu* panels = view->addMenu(QStringLiteral("&Paneles"));
     panels->addAction(navigatorDock_->toggleViewAction());
     panels->addAction(propertiesDock_->toggleViewAction());
-    view->addAction(QStringLiteral("&Restablecer paneles"), this, [this] {
+    QAction* resetPanels = view->addAction(QStringLiteral("&Restablecer paneles"), this, [this] {
         restoreState(defaultLayout_, kLayoutVersion);
         for (QDockWidget* dock : {navigatorDock_, propertiesDock_, timelineDock_}) {
             dock->setFloating(false);
             dock->show();
         }
     });
+    addHint(resetPanels, QStringLiteral("Devuelve el navegador, las propiedades y la timeline a su sitio de fábrica"));
     view->addSeparator();
     QMenu* themeMenu = view->addMenu(QStringLiteral("&Tema"));
     auto* themeGroup = new QActionGroup(this);
@@ -849,6 +970,7 @@ void MainWindow::createMenus()
     }
     assignShortcuts();
     createSketchPalette();
+    resolveMnemonics(menuBar()->actions());
 }
 
 void MainWindow::createSketchPalette()
@@ -943,7 +1065,6 @@ void MainWindow::assignShortcuts()
     key(combineAction_, QKeySequence(Qt::SHIFT | Qt::Key_U));
     key(jointAction_, QKeySequence(Qt::SHIFT | Qt::Key_J));
     key(duplicateAction_, QKeySequence(Qt::CTRL | Qt::Key_D));
-    key(dragAction_, QKeySequence(Qt::Key_G));
     key(alignAction_, QKeySequence(Qt::Key_A));  // las herramientas de sketch (también la A) solo están activas dentro de un sketch
     key(measureAction_, QKeySequence(Qt::Key_I));
     key(sectionAction_, QKeySequence(Qt::SHIFT | Qt::Key_S));

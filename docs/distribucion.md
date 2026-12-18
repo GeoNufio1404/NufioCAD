@@ -8,8 +8,8 @@ se firma**, qué esperar de SmartScreen y Defender, y la lista de lo que hay que
 | Pieza | Estado |
 |---|---|
 | Reglas de instalación de Windows (`src/app/CMakeLists.txt`): el programa, las DLL de OpenCASCADE y de vcpkg, Qt con `windeployqt` (DLL y plugins), `qt.conf`, avisos de licencias | ✅ **Probado el 19 nov. 2026**: `cmake --install` deja una copia que arranca y pasa la prueba de interfaz (113 MB) |
-| Paquete ZIP portátil (`cpack -G ZIP`) | ✅ Probado: `NufioCAD-0.1.0-win64.zip`, 44,7 MB |
-| Instalador NSIS (`cpack -G NSIS`): menú Inicio, escritorio, asociación de `.nuf`, desinstalador, avisos de terceros | ⚠️ Configurado, **sin probar** (no hay NSIS en el PC de desarrollo; lo instala el flujo de publicación con `choco install nsis`) |
+| Paquete ZIP portátil (`cpack -G ZIP`) | ✅ Probado: `NufioCAD-0.2.0-win64.zip`, 44,7 MB |
+| Instalador NSIS (`cpack -G NSIS`): menú Inicio, escritorio, asociación de `.nuf`, desinstalador, avisos de terceros | ✅ **Probado** (24 nov. 2026, NSIS 3.13: `NufioCAD-0.2.0-win64.exe`, 65 MB; las órdenes de asociación de `.nuf` fallaban y se corrigieron). Instalado y probado por Geonufio (24 nov. 2026). El ZIP del mismo paquete, en una carpeta limpia y sin Qt en el PATH, pasa la prueba de interfaz (59 pasos, 0 fallidos) |
 | Linux: `.tar.gz`, `.deb`, `.rpm` (`cpack`) y AppImage (`packaging/linux/crear-appimage.sh`) | ⚠️ Configurado, **sin probar**; el CI de Linux ya comprueba que el `.tar.gz` se genera |
 | Firma (`packaging/windows/firmar.ps1` y `cmake/FirmarPaquete.cmake`) | ⚠️ Listo, pero **hace falta un certificado** (decisión tuya, ver abajo) |
 | Flujo `.github/workflows/publicar.yml` (etiqueta `vX.Y.Z`): compila, empaqueta, firma si hay certificado, SHA-256 y versión en borrador | ⚠️ **Sin ejecutar**: la primera vez, lanzarlo a mano (Actions › Publicar › Run workflow) y mirar el resultado |
@@ -18,9 +18,9 @@ se firma**, qué esperar de SmartScreen y Defender, y la lista de lo que hay que
 
 ## Antes de publicar: lo que decides tú
 
-1. **La licencia de NufioCAD.** El repositorio todavía **no declara una licencia** para el código propio. Hay que elegirla
-   (MIT, Apache-2.0, GPL, propietaria…) y añadir el archivo `LICENSE` en la raíz, citarla en el README y en los avisos. Las
-   bibliotecas que se usan permiten cualquier opción (LGPL: Qt y OpenCASCADE se enlazan de forma dinámica y PlaneGCS de forma
+1. ~~**La licencia de NufioCAD.**~~ ✅ 24 nov. 2026: **MIT** (código abierto), archivo `LICENSE` en la raíz; es la página de
+   licencia del instalador y se instala junto al programa. Es una licencia aprobada por la OSI, así que cumple lo que pide
+   SignPath Foundation para firmar gratis. Las bibliotecas que se usan permiten cualquier opción (LGPL: Qt y OpenCASCADE se enlazan de forma dinámica y PlaneGCS de forma
    estática, por lo que hay que ofrecer su código y permitir reenlazar: ya se dice en los avisos).
 2. **El firmante** (ver «Firma»). Sin firma, la versión se puede publicar igual, pero Windows 11 con Smart App Control en
    modo estricto **no la deja ejecutar**.
@@ -63,9 +63,28 @@ de los paquetes de Qt y de OpenCASCADE de la distribución. Un Flatpak (con su m
 
 1. Todo lo de la versión fusionado en `main`, con la versión puesta en `project(NufioCAD VERSION …)` de `CMakeLists.txt` (de ahí sale la
    del programa, la del instalador y la de los paquetes).
-2. `git tag v0.2.0 && git push origin v0.2.0`. El flujo **Publicar** compila Windows y Linux, empaqueta, firma (si hay certificado), calcula
+2. Lanza el flujo **Publicar** a mano (ver más abajo); la etiqueta ya no lo dispara. El flujo **Publicar** compila Windows y Linux, empaqueta, firma (si hay certificado), calcula
    los SHA-256 y deja la versión **en borrador** en GitHub, con los archivos y los SHA-256 en las notas.
-3. Se revisa el borrador (notas, archivos), se instala y prueba el instalador en un Windows limpio y se publica.
+3. Con el ZIP desempaquetado, `packaging\windows\comprobar-dependencias.ps1 -Carpeta <carpeta>` tiene que decir OK: comprueba que el paquete
+   lleva todo lo que necesita (también las bibliotecas de Visual C++, que en el equipo de desarrollo siempre están y por eso no se notan).
+4. Se revisa el borrador (notas, archivos), se instala y prueba el instalador en un Windows limpio y se publica.
+
+## Publicar desde GitHub (a mano)
+
+El flujo **Publicar** (`.github/workflows/publicar.yml`) ya **no se dispara** al empujar una etiqueta ni una rama: solo a mano
+(Actions › Publicar › Run workflow, o `gh workflow run Publicar --ref main -f version=0.2.3 -f plataformas=windows`).
+
+| Entrada | Qué hace |
+|---|---|
+| `version` | La del `CMakeLists.txt` (si no coincide, el flujo se para antes de gastar nada) |
+| `plataformas` | `windows` (lo habitual), `linux` o `ambas` |
+| `publicar` | Falso (por omisión): solo construye y sube los archivos como artefactos (7 días). Verdadero: además crea la Release **en borrador**, solo desde `main` y con una etiqueta que no exista |
+| `etiqueta` | Vacío = `v<versión>` |
+
+La primera vez sin caché compila OpenCASCADE (~70 min en total ~90); con la caché de vcpkg, ~20 min. Windows desempaqueta el ZIP, pasa
+`comprobar-dependencias.ps1` y arranca `--self-check` con un PATH limpio. **Linux nunca se ha probado** (AppImage, .deb y .rpm).
+Hasta validarlo, las versiones se siguen publicando a mano (`pack.cmd` y `gh release create`). Detalle del análisis: auditoría 5 y
+`docs/registro-de-cambios.md`.
 
 ## Firma de código (D3)
 
@@ -125,7 +144,7 @@ certificación; Microsoft firma el paquete. Queda como paso posterior.
 página de licencia. PlaneGCS (LGPL-2.1+) se enlaza estáticamente: se ofrece su código (`third_party/planegcs/`) y el de NufioCAD para volver
 a compilar. Al subir de versión una biblioteca o añadir otra, **actualiza este archivo** (y `README.md`).
 
-## Lista antes de publicar la v0.2.0
+## Lista antes de publicar una versión
 
 - [ ] Elegir y añadir la licencia de NufioCAD (`LICENSE`).
 - [ ] Elegir el firmante y poner los secretos (o publicar sin firmar, sabiendo lo de Smart App Control).
