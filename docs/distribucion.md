@@ -87,8 +87,7 @@ Hasta validarlo, las versiones se siguen publicando a mano (`pack.cmd` y `gh rel
 ## Firma de código (D3, descartada)
 
 No se firma ni se comprará certificado (18 dic. 2026). Se retiraron `cmake/FirmarPaquete.cmake` y las plantillas de winget.
-`packaging/windows/firmar.ps1` y el paso «Firmar» de `.github/workflows/publicar.yml` no hacen nada sin los secretos
-`WINDOWS_CERT_PFX_BASE64` y `WINDOWS_CERT_PASSWORD`; se quitarán cuando se indique en qué rama tocar el flujo.
+Se retiraron también `packaging/windows/firmar.ps1` y los pasos de firma de `.github/workflows/publicar.yml` (18 dic. 2026).
 Sin firma, el SHA-256 de cada descarga va en las notas de la versión (`Get-FileHash NufioCAD-<versión>-win64.exe`).
 
 ## Falsos positivos de antivirus (D5)
