@@ -10,6 +10,14 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Versión 0.2.4: tutorial, código ordenado y limpieza (18 dic. 2026)
+
+- **Rendimiento:** **sin cambios de rendimiento** en esta versión; no hay mejoras ni empeoramientos medidos. Los 265 casos de pruebas que ya existían el 16 nov. tardan hoy 10,9 s (antes, 16 s), sin tocar su código de cálculo; la suite completa (474 casos) tarda 355 s solo porque creció (ver la entrada siguiente).
+- **Tutorial:** 34 ejercicios con pruebas automáticas (13 a 34: mecanismos, bisagras, muelles, engranajes cónicos, tornillo sin fin…).
+- **Código partido sin cambiar el comportamiento:** `createMenus`, `InterfaceCheck::run`, `Modeling`, `Generators`, `findProfiles`, `Edit`, `Svg` y `DocumentFile` en archivos por responsabilidad. Verificado: pruebas 100 % y prueba de interfaz 79 pasos, 0 fallidos.
+- **Quitado:** el **aviso de voladizos** de la revisión para imprimir y el ajuste «Voladizo máximo» (la revisión de paredes finas y de piezas no herméticas sigue); la firma de código y las plantillas de winget.
+- **Cómo volver atrás:** `git revert -m 1` sobre las fusiones correspondientes en `develop`; la etiqueta `v0.2.3` deja a mano la versión anterior.
+
 ## Tiempo de la suite medido (18 dic. 2026)
 
 - **Qué:** `nuf_tests` tarda 355 s (474 casos, Release, equipo en reposo), no los ~16 s de la medición del 16 nov. (265 casos). No es una regresión: los 265 casos de entonces suman hoy **10,9 s** (`--durations yes`); los 209 nuevos suman ~346 s, y 12 de ellos (planetario 55 s, medidas de flechas de todos los generadores 33 s, todos los generadores con cada opción 32 s, reabrir cualquiera 30 s, tutoriales 20 y 32…) pesan 264 s. Los tutoriales en conjunto, ~61 s.
