@@ -10,6 +10,31 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## Versión 0.2.4: tutorial, código ordenado y limpieza (18 dic. 2026)
+
+- **Rendimiento:** **sin cambios de rendimiento** en esta versión; no hay mejoras ni empeoramientos medidos. Los 265 casos de pruebas que ya existían el 16 nov. tardan hoy 10,9 s (antes, 16 s), sin tocar su código de cálculo; la suite completa (474 casos) tarda 355 s solo porque creció (ver la entrada siguiente).
+- **Tutorial:** 34 ejercicios con pruebas automáticas (13 a 34: mecanismos, bisagras, muelles, engranajes cónicos, tornillo sin fin…).
+- **Código partido sin cambiar el comportamiento:** `createMenus`, `InterfaceCheck::run`, `Modeling`, `Generators`, `findProfiles`, `Edit`, `Svg` y `DocumentFile` en archivos por responsabilidad. Verificado: pruebas 100 % y prueba de interfaz 79 pasos, 0 fallidos.
+- **Quitado:** el **aviso de voladizos** de la revisión para imprimir y el ajuste «Voladizo máximo» (la revisión de paredes finas y de piezas no herméticas sigue); la firma de código y las plantillas de winget.
+- **Cómo volver atrás:** `git revert -m 1` sobre las fusiones correspondientes en `develop`; la etiqueta `v0.2.3` deja a mano la versión anterior.
+
+## Tiempo de la suite medido (18 dic. 2026)
+
+- **Qué:** `nuf_tests` tarda 355 s (474 casos, Release, equipo en reposo), no los ~16 s de la medición del 16 nov. (265 casos). No es una regresión: los 265 casos de entonces suman hoy **10,9 s** (`--durations yes`); los 209 nuevos suman ~346 s, y 12 de ellos (planetario 55 s, medidas de flechas de todos los generadores 33 s, todos los generadores con cada opción 32 s, reabrir cualquiera 30 s, tutoriales 20 y 32…) pesan 264 s. Los tutoriales en conjunto, ~61 s.
+- **Para iterar:** filtra por etiqueta o nombre (`nuf_tests "<filtro>"`); la suite completa solo una vez al final.
+
+## Aviso de voladizos retirado (18 dic. 2026, rama `feature/quitar-voladizos`)
+
+- **Qué:** la revisión para imprimir ya no avisa de voladizos. Quitados `analyzeOverhang` y `OverhangReport` (`Exchange.cpp/.hpp`), el bloque de `Printability.cpp`, `PrintSettings::overhangAngle` y el cuadro **Voladizo máximo** de «Mi impresora» (`ExportDialog`), con sus pruebas y filas de la guía (IMP.PK5.2, MOD.12, MOD.16) y los avisos citados en los tutoriales 05, 08, 09, 11 y 12.
+- **Cómo volver atrás:** `git revert -m 1` sobre la fusión de esa rama en `develop`. El ajuste guardado `print/overhang` queda inofensivo en la configuración de quien lo usó.
+
+## Limpieza y refactorización (18 dic. 2026, rama `feature/limpieza-docs-y-firma` y anteriores)
+
+- **Qué:** archivos grandes partidos por responsabilidad, sin cambiar el comportamiento: `InterfaceCheck::run`, `MainWindow::createMenus`, `Modeling.cpp` (`GearModeling.cpp`, `ThreadModeling.cpp`), `Generators.cpp` (`GeneratorsBoxes/Sign/Gears.cpp`), `findProfiles` (clase `ProfileFinder`), `Edit.cpp` (`EditCurves.cpp`), `Svg.cpp` (`SvgPath.cpp`, `SvgXml.cpp`) y `DocumentFile.cpp` (`DocumentFeatures.cpp`, `BodyClipboard.cpp`). Cada uno con su encabezado interno `*Support.hpp`.
+- **Código quitado:** `StallWatch::stalls()` y `SketchFeature::setAttachment()` (sin usos); `cmake/FirmarPaquete.cmake` y las plantillas de winget.
+- **Planes descartados** (hoja de ruta, distribución y decisiones): pruebas manuales P1, firma con certificado (D3, D4, D6), pruebas de instaladores, avisos de voladizos y litofanías.
+- **Cómo volver atrás:** `git revert -m 1` sobre las fusiones de esa rama en `develop`.
+
 ## Versión 0.2.3: mejoras pequeñas y arreglos de la prueba manual (3 dic. 2026)
 
 Resumen para quien la instala (las notas completas están en la Release de GitHub):

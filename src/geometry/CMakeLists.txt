@@ -4,6 +4,7 @@ nuf_add_library(geometry SOURCES
     src/Cancel.cpp
     src/DisplayMesh.cpp
     src/Exchange.cpp
+    src/GearModeling.cpp
     src/Guarded.cpp
     src/Kernel.cpp
     src/Measure.cpp
@@ -11,7 +12,8 @@ nuf_add_library(geometry SOURCES
     src/Printability.cpp
     src/Shape.cpp
     src/SketchFaces.cpp
-    src/TaskPool.cpp)
+    src/TaskPool.cpp
+    src/ThreadModeling.cpp)
 
 target_include_directories(nuf_geometry SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(nuf_geometry

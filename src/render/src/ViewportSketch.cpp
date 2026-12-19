@@ -190,6 +190,7 @@ std::pair<std::vector<sketch::Geometry>, geometry::ElementRef> Viewport::Impl::p
             if (const ShownBody* body = bodyOf(object)) {
                 if (const auto index = geometry::edgeIndexOf(body->shape, owner->Shape())) {
                     source = body->shape.edgeRef(*index);
+                    source.body = body->key;
                 }
             }
             return {projected, source};

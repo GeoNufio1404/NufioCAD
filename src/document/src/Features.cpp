@@ -350,6 +350,10 @@ std::optional<std::string> applyOperation(ModelState& state, const Feature& feat
     std::vector<std::size_t> touched;
     if (operation != Operation::NewBody) {
         for (std::size_t i = 0; i < state.bodies.size(); ++i) {
+            const auto& wanted = feature.targetBodies;
+            if (!wanted.empty() && std::ranges::find(wanted, state.bodies[i].key) == wanted.end()) {
+                continue;   // un cuerpo que no se eligió como destino
+            }
             if (geometry::touches(state.bodies[i].shape, tool)) {
                 touched.push_back(i);
             }

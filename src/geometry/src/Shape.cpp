@@ -296,7 +296,15 @@ std::optional<Frame> Shape::faceFrame(int index) const
         const gp_Ax1 axis = surface.GetType() == GeomAbs_Cylinder ? surface.Cylinder().Axis() : surface.Cone().Axis();
         // El punto del eje más cercano al centro de la cara.
         const gp_Vec along(axis.Direction().XYZ());
-        const double t = gp_Vec(axis.Location(), gp_Pnt(center.x, center.y, center.z)).Dot(along);
+        double t = gp_Vec(axis.Location(), gp_Pnt(center.x, center.y, center.z)).Dot(along);
+        if (surface.GetType() == GeomAbs_Cone) {
+            // El centro de masa de un cono queda hacia la base grande: se toma la mitad del tramo del eje que cubre la cara.
+            double u0 = 0.0, u1 = 0.0, v0 = 0.0, v1 = 0.0;
+            BRepTools::UVBounds(faceAt(*this, index), u0, u1, v0, v1);
+            const double along0 = gp_Vec(axis.Location(), surface.Value(u0, v0)).Dot(along);
+            const double along1 = gp_Vec(axis.Location(), surface.Value(u0, v1)).Dot(along);
+            t = 0.5 * (along0 + along1);
+        }
         const gp_Pnt onAxis = axis.Location().Translated(along * t);
         return makeFrame(toVec3(onAxis.XYZ()), toVec3(axis.Direction().XYZ()), Frame::Kind::Axis);
     }

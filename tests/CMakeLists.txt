@@ -38,7 +38,8 @@ add_executable(nuf_tests
     test_assembly.cpp
     test_generators_audit.cpp
     test_acid.cpp
-    test_profile_ref.cpp)
+    test_profile_ref.cpp
+    test_tutorial.cpp)
 
 nuf_set_warnings(nuf_tests)
 target_compile_definitions(nuf_tests PRIVATE NUF_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")

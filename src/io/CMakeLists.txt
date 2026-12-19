@@ -1,5 +1,7 @@
 # io: archivo nativo .nuf (SQLite, parámetros en JSON, sólidos importados y miniatura).
-nuf_add_library(io SOURCES src/NufFile.cpp src/DocumentFile.cpp)
+nuf_add_library(io SOURCES src/NufFile.cpp src/DocumentFile.cpp
+    src/DocumentFeatures.cpp
+    src/BodyClipboard.cpp)
 target_link_libraries(nuf_io PUBLIC nuf::document)
 target_link_libraries(nuf_io PRIVATE nlohmann_json::nlohmann_json)
 

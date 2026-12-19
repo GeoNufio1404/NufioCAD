@@ -78,9 +78,6 @@ jobs:
     timeout-minutes: 180           # primera vez sin caché: OCCT con vcpkg tarda ~70 min (visto el 20 nov. 2026); con caché, ~20 min
     env:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
-      # Los secretos no se pueden mirar en un «if»: se pasan a variables.
-      WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
-      WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
 
@@ -150,23 +147,9 @@ jobs:
           if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { Write-Error "No se encontró makensis.exe"; exit 1 }
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /VERSION
 
-      - name: Preparar el certificado
-        if: ${{ env.WINDOWS_CERT_PFX_BASE64 != '' }}
-        shell: pwsh
-        run: |
-          $ruta = Join-Path $env:RUNNER_TEMP "nufiocad.pfx"
-          [IO.File]::WriteAllBytes($ruta, [Convert]::FromBase64String($env:WINDOWS_CERT_PFX_BASE64))
-          "WINDOWS_CERT_PFX=$ruta" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "NUF_FIRMAR=1" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-
       - name: Empaquetar (instalador NSIS y ZIP)
         working-directory: build/windows-release
         run: cpack -G "NSIS;ZIP"
-
-      - name: Firmar el instalador
-        if: ${{ env.WINDOWS_CERT_PFX_BASE64 != '' }}
-        shell: pwsh
-        run: ./packaging/windows/firmar.ps1 -Ruta (Get-ChildItem build/windows-release/NufioCAD-*-win64.exe).FullName
 
       # El ZIP desempaquetado en una carpeta limpia debe bastarse solo: todas las DLL que piden sus binarios están dentro (o son de
       # Windows), no hay vc_redist.x64.exe y el programa arranca con un PATH sin Qt ni vcpkg.
@@ -302,8 +285,7 @@ jobs:
             cat SHA256SUMS.txt
             echo '```'
             echo
-            echo "En las primeras descargas Windows SmartScreen puede avisar de que el programa es poco habitual: es normal hasta que"
-            echo "el certificado gana reputación (ver docs/distribucion.md)."
+            echo "El instalador no está firmado: Windows SmartScreen puede avisar de que el programa es poco habitual (ver docs/distribucion.md)."
           } > notas.md
           ls -l
 

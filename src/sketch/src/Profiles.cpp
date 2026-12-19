@@ -273,495 +273,562 @@ Loop toLoop(const Cycle& cycle, const std::vector<HalfEdge>& halfEdges, const st
 
 } // namespace
 
-std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
-{
-    // --- Vértices y aristas -------------------------------------------------
-    std::vector<Vec2> vertices;
-    // Rejilla de celdas del doble de la tolerancia: un vértice cercano solo
-    // puede estar en la celda de p o en las ocho vecinas (antes se recorrían
-    // todos los vértices, y con miles de líneas era cuadrático).
-    const double cell = std::max(tolerance, 1e-12) * 2.0;
-    std::unordered_map<long long, std::vector<int>> vertexCells;
-    const auto cellKey = [&](long long cx, long long cy) { return cx * 1000003LL + cy; };
-    const auto vertexAt = [&](Vec2 p) {
-        const long long cx = (long long)std::floor(p.x / cell);
-        const long long cy = (long long)std::floor(p.y / cell);
-        for (long long dx = -1; dx <= 1; ++dx) {
-            for (long long dy = -1; dy <= 1; ++dy) {
-                const auto it = vertexCells.find(cellKey(cx + dx, cy + dy));
-                if (it == vertexCells.end()) {
-                    continue;
-                }
-                for (const int i : it->second) {
-                    if (distance(vertices[std::size_t(i)], p) <= tolerance) {
-                        return i;
-                    }
-                }
-            }
-        }
-        vertices.push_back(p);
-        vertexCells[cellKey(cx, cy)].push_back(int(vertices.size() - 1));
-        return int(vertices.size() - 1);
-    };
+namespace {
 
+// Busca los perfiles en fases; cada método de aquí es una etapa y deja su resultado en los miembros.
+class ProfileFinder {
+public:
+    ProfileFinder(const Sketch& sketchIn, double toleranceIn)
+        : sketch(sketchIn), tolerance(toleranceIn), cell(std::max(toleranceIn, 1e-12) * 2.0)
+    {
+    }
+
+    std::vector<Profile> run()
+    {
+        collectSources();
+        dropCoveredCurves();
+        findContacts();
+        cutIntoEdges();
+        dropRepeatedLines();
+        pruneLooseEdges();
+        linkComponents();
+        orderHalfEdges();
+        traceCycles();
+        buildRegions();
+        return assignHoles();
+    }
+
+private:
     // Curvas que cuentan (sin construcción, referencias ni puntos).
-    struct Source {
-        const Entity* entity;
-        std::vector<Vec2> points;  // polilínea; cerrada: el último repite el primero
-        bool closed;
-        std::vector<double> cuts;  // posiciones (en la polilínea) donde se parte
-    };
+        struct Source {
+            const Entity* entity;
+            std::vector<Vec2> points;  // polilínea; cerrada: el último repite el primero
+            bool closed;
+            std::vector<double> cuts;  // posiciones (en la polilínea) donde se parte
+        };
+
+        struct Region {
+            Loop loop;
+            int component;
+            std::vector<CurvePiece> pieces;  // el contorno sobre las curvas exactas (antihorario)
+        };
+
+    const Sketch& sketch;
+    double tolerance;
+    // Rejilla de celdas del doble de la tolerancia: un vértice cercano solo puede estar en la celda de p o en las ocho
+    // vecinas (antes se recorrían todos los vértices, y con miles de líneas era cuadrático).
+    double cell;
+    std::vector<Vec2> vertices;
+    std::unordered_map<long long, std::vector<int>> vertexCells;
     std::vector<Source> sources;
-    // Extremo de una curva abierta junto a p (a menos del 2 % de su largo).
-    const auto nearEndpoint = [](const Source& src, Vec2 p, double tol) -> std::optional<Vec2> {
-        if (src.closed) {
-            return std::nullopt;
-        }
-        double length = 0.0;
-        for (std::size_t k = 0; k + 1 < src.points.size(); ++k) {
-            length += distance(src.points[k], src.points[k + 1]);
-        }
-        const double near = std::max(tol, 0.02 * length);
-        for (const Vec2& end : {src.points.front(), src.points.back()}) {
-            if (distance(end, p) <= near) {
-                return end;
-            }
-        }
-        return std::nullopt;
-    };
-    for (const Entity& e : sketch.entities()) {
-        if (e.reference || e.construction || std::holds_alternative<Point>(e.geometry)) {
-            continue;
-        }
-        std::vector<Vec2> points = polyline(e.geometry);
-        const bool closed = isClosedCurve(e.geometry);
-        if (points.size() < 2 || (!closed && distance(points.front(), points.back()) <= tolerance)) {
-            continue;  // degenerada o cerrada sobre sí misma
-        }
-        sources.push_back({&e, std::move(points), closed, {}});
-    }
-
-    // Curvas encimadas: una curva que queda entera sobre otra (duplicada al
-    // copiar y pegar en el sitio, o redibujada encima) no cambia las
-    // regiones, que dependen solo de los puntos que cubren las curvas; se
-    // quita. Sin esto la copia y la original se tocan en todos sus puntos
-    // (ninguna región, y una búsqueda de contactos que no acaba). Las rectas
-    // encimadas ya se tratan aparte (tramos repetidos, más abajo).
-    {
-        struct Extent {
-            double x0, y0, x1, y1;
-        };
-        std::vector<Extent> extents;
-        extents.reserve(sources.size());
-        for (const Source& src : sources) {
-            Extent x{1e300, 1e300, -1e300, -1e300};
-            for (const Vec2& p : src.points) {
-                x = {std::min(x.x0, p.x), std::min(x.y0, p.y), std::max(x.x1, p.x), std::max(x.y1, p.y)};
-            }
-            extents.push_back(x);
-        }
-        std::vector<bool> drop(sources.size(), false);
-        for (std::size_t i = 0; i < sources.size(); ++i) {
-            if (drop[i] || std::holds_alternative<Line>(sources[i].entity->geometry)) {
-                continue;
-            }
-            const Extent& host = extents[i];
-            const double slack = 0.02 * std::max(host.x1 - host.x0, host.y1 - host.y0) + tolerance;
-            for (std::size_t j = 0; j < sources.size(); ++j) {
-                const Extent& x = extents[j];
-                if (j == i || drop[j] || std::holds_alternative<Line>(sources[j].entity->geometry)
-                    || x.x0 < host.x0 - slack || x.y0 < host.y0 - slack || x.x1 > host.x1 + slack
-                    || x.y1 > host.y1 + slack) {
-                    continue;
-                }
-                if (detail::liesOn(sources[j].entity->geometry, sources[i].entity->geometry, tolerance)) {
-                    drop[j] = true;
-                }
-            }
-        }
-        std::size_t kept = 0;
-        for (std::size_t i = 0; i < sources.size(); ++i) {
-            if (!drop[i]) {
-                sources[kept++] = std::move(sources[i]);
-            }
-        }
-        sources.resize(kept);
-    }
-
-    // Puntos comunes entre curvas. Política de tolerancia:
-    // - Dos curvas tienen un punto común donde están a ≤ «tolerance» (el
-    //   mismo valor que une vértices), tanto si se cruzan como si solo se
-    //   tocan (tangencia exacta o casi exacta: una separación o un solape
-    //   menor que la tolerancia cuenta como contacto).
-    // - Dos puntos comunes entre los que las curvas no se separan más de
-    //   «tolerance» son uno solo: la región entre ellas sería más fina que la
-    //   tolerancia y no se podría construir.
-    // - El punto se afina sobre las curvas exactas (no sobre sus polilíneas):
-    //   el tramo de cada curva empieza y acaba sobre ella, como exige el
-    //   modelador al recortar la arista. Antes se cortaban las polilíneas y el
-    //   corte de una elipse o spline caía fuera de la curva (hasta 0,03 mm):
-    //   ninguna región con esos tramos formaba una cara.
-    // Entre dos rectas el cruce es exacto y analítico.
-    std::vector<std::vector<std::pair<double, Vec2>>> splits(sources.size());
-    // Caja de cada curva (algo holgada: la polilínea de un círculo queda por
-    // dentro de la curva): dos curvas con las cajas separadas no se cruzan, y
-    // no hace falta calcular su intersección.
-    struct Box {
-        double x0, y0, x1, y1;
-    };
-    std::vector<Box> boxes;
-    boxes.reserve(sources.size());
-    for (const Source& src : sources) {
-        Box box{1e300, 1e300, -1e300, -1e300};
-        for (const Vec2& p : src.points) {
-            box.x0 = std::min(box.x0, p.x);
-            box.y0 = std::min(box.y0, p.y);
-            box.x1 = std::max(box.x1, p.x);
-            box.y1 = std::max(box.y1, p.y);
-        }
-        const double margin = 0.05 * std::max(box.x1 - box.x0, box.y1 - box.y0) + 2.0 * tolerance + 1e-9;
-        boxes.push_back({box.x0 - margin, box.y0 - margin, box.x1 + margin, box.y1 + margin});
-    }
-    for (std::size_t i = 0; i < sources.size(); ++i) {
-        for (std::size_t j = i + 1; j < sources.size(); ++j) {
-            if (boxes[i].x1 < boxes[j].x0 || boxes[j].x1 < boxes[i].x0 || boxes[i].y1 < boxes[j].y0
-                || boxes[j].y1 < boxes[i].y0) {
-                continue;
-            }
-            const auto* lineA = std::get_if<Line>(&sources[i].entity->geometry);
-            const auto* lineB = std::get_if<Line>(&sources[j].entity->geometry);
-            std::vector<Vec2> crossings;  // entre dos rectas (el punto es de las dos)
-            if (lineA && lineB) {
-                crossings = detail::intersections(detail::curveOf(*sources[i].entity),
-                                                  detail::curveOf(*sources[j].entity));
-            } else {
-                // Cruces y contactos sobre las curvas exactas (ver la política
-                // de tolerancia arriba). Cada curva se parte en su propio
-                // punto: el tramo empieza y acaba sobre la curva.
-                const bool simple = detail::isSimpleCurve(*sources[i].entity) && detail::isSimpleCurve(*sources[j].entity);
-                for (const detail::Contact& c :
-                     detail::contacts(sources[i].entity->geometry, sources[j].entity->geometry, tolerance)) {
-                    // Junto a una unión de las dos curvas no es un cruce (dos
-                    // tramos vecinos de una letra se «tocan» ahí).
-                    if (!simple && nearEndpoint(sources[i], c.onFirst, tolerance)
-                        && nearEndpoint(sources[j], c.onSecond, tolerance)) {
-                        continue;
-                    }
-                    splits[i].emplace_back(c.first, c.onFirst);
-                    splits[j].emplace_back(c.second, c.onSecond);
-                }
-            }
-            // Rectas encimadas (misma recta y tramo en común): ninguna cruza a
-            // la otra, pero cada extremo que cae dentro de la otra la parte.
-            if (lineA && lineB) {
-                const auto strictlyInside = [&](const Line& host, Vec2 p) {
-                    const Vec2 d{host.end.x - host.start.x, host.end.y - host.start.y};
-                    const double length = std::hypot(d.x, d.y);
-                    if (length <= tolerance) {
-                        return false;
-                    }
-                    const double along = ((p.x - host.start.x) * d.x + (p.y - host.start.y) * d.y) / length;
-                    const double across = ((p.x - host.start.x) * d.y - (p.y - host.start.y) * d.x) / length;
-                    return std::abs(across) <= tolerance && along > tolerance && along < length - tolerance;
-                };
-                for (Vec2 p : {lineB->start, lineB->end}) {
-                    if (strictlyInside(*lineA, p)) {
-                        crossings.push_back(p);
-                    }
-                }
-                for (Vec2 p : {lineA->start, lineA->end}) {
-                    if (strictlyInside(*lineB, p)) {
-                        crossings.push_back(p);
-                    }
-                }
-            }
-            for (const Vec2& p : crossings) {
-                splits[i].emplace_back(positionOn(sources[i].points, p), p);
-                splits[j].emplace_back(positionOn(sources[j].points, p), p);
-            }
-        }
-    }
-
+    std::vector<std::vector<std::pair<double, Vec2>>> splits;  // cortes por curva
     std::vector<Edge> edges;
-    std::vector<const Entity*> closed;  // círculos y elipses sin cruces: contornos por sí solos
-    for (std::size_t i = 0; i < sources.size(); ++i) {
-        const Source& src = sources[i];
-        const Entity& e = *src.entity;
-        auto& cuts = splits[i];
-        std::ranges::sort(cuts, [](const auto& a, const auto& b) { return a.first < b.first; });
-        // Sin repetir (un cruce en un extremo o dos curvas por el mismo punto).
-        std::vector<std::pair<double, Vec2>> unique;
-        for (const auto& c : cuts) {
-            if (unique.empty() || distance(unique.back().second, c.second) > tolerance) {
-                unique.push_back(c);
-            }
-        }
-        if (src.closed && unique.size() >= 2 && distance(unique.front().second, unique.back().second) <= tolerance) {
-            unique.pop_back();
-        }
-        if (src.closed && unique.empty()) {
-            closed.push_back(&e);  // sin contactos: contorno por sí sola
-            continue;
-        }
-        // Un solo contacto (dos círculos tangentes): la curva entera es una
-        // vuelta entera que sale y vuelve a ese vértice, para que el grafo vea
-        // que las dos figuras se tocan y la región entre ellas se cierre ahí.
-
-        // Parámetro de la curva en una posición de su polilínea.
-        const detail::Sampling sampling = detail::sampling(e.geometry);
-        const auto parameterAt = [&](double position) {
-            return sampling.from + (sampling.to - sampling.from) * position / sampling.segments;
-        };
-        // Tramos: entre cortes consecutivos (y los extremos, si es abierta).
-        std::vector<std::pair<double, Vec2>> marks;
-        const double last = double(src.points.size() - 1);
-        if (!src.closed) {
-            marks.emplace_back(0.0, src.points.front());
-        }
-        for (const auto& c : unique) {
-            if (src.closed || (distance(c.second, src.points.front()) > tolerance
-                               && distance(c.second, src.points.back()) > tolerance)) {
-                marks.push_back(c);
-            }
-        }
-        if (src.closed) {
-            marks.emplace_back(marks.front().first + last, marks.front().second);  // vuelta completa
-        } else {
-            marks.emplace_back(last, src.points.back());
-        }
-        const bool whole = marks.size() == 2 && !src.closed;
-        for (std::size_t k = 0; k + 1 < marks.size(); ++k) {
-            const auto [t0, p0] = marks[k];
-            const auto [t1, p1] = marks[k + 1];
-            if (distance(p0, p1) <= tolerance && t1 - t0 < 1.0) {
-                continue;  // tramo nulo
-            }
-            Edge edge;
-            edge.entity = e.id;
-            edge.from = vertexAt(p0);
-            edge.to = vertexAt(p1);
-            edge.points.push_back(p0);
-            for (double t = std::floor(t0) + 1.0; t < t1 - 1e-9; t += 1.0) {
-                edge.points.push_back(src.points[std::size_t(std::fmod(t, last))]);
-            }
-            edge.points.push_back(p1);
-            edge.atStart = leaving(e.geometry, parameterAt(t0), edge.points, true);
-            edge.atEnd = leaving(e.geometry, parameterAt(t1), edge.points, false);
-            edge.geometry = &e.geometry;
-            edge.tStart = parameterAt(t0);
-            edge.tEnd = parameterAt(t1);
-            edge.area = detail::areaIntegral(e.geometry, parameterAt(t0), parameterAt(t1),
-                                             int(std::ceil(t1 - t0 - 1e-9)));
-            if (!whole) {
-                edge.trim = Trim{p0, p1};
-            }
-            edges.push_back(std::move(edge));
-        }
-    }
-
-    // Tramos de recta repetidos (dos rectas encimadas dan el mismo tramo
-    // entre los mismos vértices): se queda uno solo. Solo rectas: un tramo
-    // corto de curva también puede tener una polilínea de dos puntos (la lente
-    // fina entre dos círculos que casi se tocan) y no repite al de la otra.
-    {
-        std::map<std::pair<int, int>, bool> seen;  // pareja de vértices (ordenada) ya vista
-        for (Edge& e : edges) {
-            if (!e.alive || e.geometry == nullptr || !std::holds_alternative<Line>(*e.geometry)) {
-                continue;
-            }
-            const std::pair<int, int> key{std::min(e.from, e.to), std::max(e.from, e.to)};
-            if (!seen.emplace(key, true).second) {
-                e.alive = false;
-            }
-        }
-    }
-
-    // Quita las aristas sueltas (con un extremo que no se une a nada): no
-    // pueden cerrar ninguna región.
-    std::vector<int> degree(vertices.size(), 0);
-    for (const Edge& e : edges) {
-        if (e.alive) {
-            ++degree[e.from];
-            ++degree[e.to];
-        }
-    }
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (Edge& e : edges) {
-            if (e.alive && (degree[e.from] < 2 || degree[e.to] < 2)) {
-                e.alive = false;
-                --degree[e.from];
-                --degree[e.to];
-                changed = true;
-            }
-        }
-    }
-
-    // --- Componentes conexas (union-find sobre vértices) ---------------------
-    std::vector<int> parent(vertices.size());
-    for (std::size_t i = 0; i < parent.size(); ++i) {
-        parent[i] = int(i);
-    }
-    const auto find = [&](int v) {
-        while (parent[v] != v) {
-            v = parent[v] = parent[parent[v]];
-        }
-        return v;
-    };
-    for (const Edge& e : edges) {
-        if (e.alive) {
-            parent[find(e.from)] = find(e.to);
-        }
-    }
-
-    // --- Medias aristas ordenadas por ángulo en cada vértice ------------------
+    std::vector<const Entity*> closedCurves;  // círculos y elipses sin cruces: contornos por sí solos
+    std::vector<int> parent;  // union-find sobre vértices
     std::vector<HalfEdge> halfEdges;
-    for (std::size_t i = 0; i < edges.size(); ++i) {
-        const Edge& e = edges[i];
-        if (!e.alive) {
-            continue;
-        }
-        const auto towards = [](Vec2 from, Vec2 to) { return std::atan2(to.y - from.y, to.x - from.x); };
-        // Un punto a un cuarto del recorrido desde cada extremo.
-        const Vec2 nearStart = e.points[std::max<std::size_t>(1, e.points.size() / 4)];
-        const Vec2 nearEnd = e.points[std::min(e.points.size() - 2, e.points.size() - 1 - e.points.size() / 4)];
-        halfEdges.push_back({int(i), false, e.from, e.to, sortAngle(e.atStart.angle), e.atStart.curvature,
-                             towards(e.points.front(), nearStart)});
-        halfEdges.push_back({int(i), true, e.to, e.from, sortAngle(e.atEnd.angle), e.atEnd.curvature,
-                             towards(e.points.back(), nearEnd)});
-    }
     std::map<int, std::vector<int>> outgoing;  // vértice → medias aristas, antihorario
-    for (std::size_t h = 0; h < halfEdges.size(); ++h) {
-        outgoing[halfEdges[h].from].push_back(int(h));
-    }
-    for (auto& [vertex, list] : outgoing) {
-        std::ranges::sort(list, [&](int a, int b) {
-            const HalfEdge& p = halfEdges[a];
-            const HalfEdge& q = halfEdges[b];
-            if (std::abs(p.angle - q.angle) > 1e-6) {
-                return p.angle < q.angle;
-            }
-            // Tangentes: primero la que gira hacia la derecha (horario), la
-            // de menor curvatura; con la misma, la que se aparta a la derecha.
-            if (std::abs(p.curvature - q.curvature) > 1e-9 * (1.0 + std::abs(p.curvature) + std::abs(q.curvature))) {
-                return p.curvature < q.curvature;
-            }
-            return angleDifference(p.farAngle, q.farAngle) < 0.0;
-        });
-    }
-    // La gemela de h es la otra media arista de la misma curva (índice par/impar).
-    const auto twin = [](int h) { return h ^ 1; };
-    // Siguiente media arista de la cara que queda a la izquierda de h: en el
-    // vértice de llegada, la anterior a la gemela en orden antihorario.
-    const auto next = [&](int h) {
-        const std::vector<int>& list = outgoing[halfEdges[h].to];
-        const auto it = std::ranges::find(list, twin(h));
-        const std::size_t i = std::size_t(it - list.begin());
-        return list[(i + list.size() - 1) % list.size()];
-    };
-
-    // --- Ciclos (caras del grafo) ----------------------------------------------
     std::vector<Cycle> cycles;
-    std::vector<bool> used(halfEdges.size(), false);
-    for (std::size_t start = 0; start < halfEdges.size(); ++start) {
-        if (used[start]) {
-            continue;
-        }
-        Cycle cycle;
-        int h = int(start);
-        while (!used[h]) {
-            used[h] = true;
-            cycle.halfEdges.push_back(h);
-            const Edge& e = edges[halfEdges[h].edge];
-            std::vector<Vec2> pts = e.points;
-            if (halfEdges[h].reversed) {
-                std::ranges::reverse(pts);
-            }
-            cycle.polygon.insert(cycle.polygon.end(), pts.begin(), pts.end() - 1);
-            h = next(h);
-        }
-        // Área con signo sobre las curvas exactas (no la del polígono).
-        cycle.area = 0.0;
-        for (const int k : cycle.halfEdges) {
-            const double a = edges[std::size_t(halfEdges[std::size_t(k)].edge)].area;
-            cycle.area += halfEdges[std::size_t(k)].reversed ? -a : a;
-        }
-        cycle.component = find(halfEdges[start].from);
-        if (std::abs(cycle.area) > kMinArea) {
-            cycles.push_back(std::move(cycle));
-        }
-    }
-
-    // Caras acotadas (antihorarias) y contorno exterior de cada componente
-    // (el ciclo horario), que es lo que hace de agujero si queda dentro de otra.
-    // Un ciclo puede pasar dos veces por un vértice (la luna entre dos círculos
-    // tangentes por dentro): queda como un solo contorno (con el círculo
-    // pequeño de agujero que toca el borde, el modelador lo da por cortado).
-    struct Region {
-        Loop loop;
-        int component;
-        std::vector<CurvePiece> pieces;  // el contorno sobre las curvas exactas (antihorario)
-    };
     std::vector<Region> faces;
     std::map<int, Loop> boundaries;
-    for (const Cycle& cycle : cycles) {
-        if (cycle.area > 0.0) {
-            std::vector<CurvePiece> pieces;
-            for (const int h : cycle.halfEdges) {
-                const Edge& e = edges[std::size_t(halfEdges[std::size_t(h)].edge)];
-                pieces.push_back({e.geometry, e.tStart, e.tEnd, halfEdges[std::size_t(h)].reversed});
+
+    static long long cellKey(long long cx, long long cy) { return cx * 1000003LL + cy; }
+
+    int vertexAt(Vec2 p)
+    {
+            const long long cx = (long long)std::floor(p.x / cell);
+            const long long cy = (long long)std::floor(p.y / cell);
+            for (long long dx = -1; dx <= 1; ++dx) {
+                for (long long dy = -1; dy <= 1; ++dy) {
+                    const auto it = vertexCells.find(cellKey(cx + dx, cy + dy));
+                    if (it == vertexCells.end()) {
+                        continue;
+                    }
+                    for (const int i : it->second) {
+                        if (distance(vertices[std::size_t(i)], p) <= tolerance) {
+                            return i;
+                        }
+                    }
+                }
             }
-            faces.push_back({toLoop(cycle, halfEdges, edges, false), cycle.component, std::move(pieces)});
-        } else {
-            boundaries[cycle.component] = toLoop(cycle, halfEdges, edges, true);
-        }
-    }
-    // Cada círculo o elipse es una componente propia: cara y contorno a la vez.
-    int nextComponent = int(vertices.size());
-    for (const Entity* e : closed) {
-        Loop loop;
-        loop.edges = {{e->id, false, std::nullopt}};
-        loop.polygon = polyline(e->geometry);
-        loop.polygon.pop_back();
-        loop.area = std::abs(signedArea(loop.polygon));
-        if (const auto* c = std::get_if<Circle>(&e->geometry)) {
-            loop.area = std::numbers::pi * c->radius * c->radius;
-        } else if (const auto* el = std::get_if<Ellipse>(&e->geometry)) {
-            loop.area = std::numbers::pi * el->majorRadius * el->minorRadius;
-        }
-        boundaries[nextComponent] = loop;
-        const detail::Sampling range = detail::sampling(e->geometry);
-        std::vector<CurvePiece> pieces{{&e->geometry, range.from, range.to, signedArea(loop.polygon) < 0.0, true}};
-        faces.push_back({std::move(loop), nextComponent, std::move(pieces)});
-        ++nextComponent;
+            vertices.push_back(p);
+            vertexCells[cellKey(cx, cy)].push_back(int(vertices.size() - 1));
+            return int(vertices.size() - 1);
     }
 
-    // --- Agujeros: componentes dentro de una cara de otra componente ----------
-    std::vector<Profile> profiles;
-    for (const Region& face : faces) {
-        Profile profile;
-        profile.outer = face.loop;
-        profile.area = face.loop.area;
-        profiles.push_back(std::move(profile));
+    static std::optional<Vec2> nearEndpoint(const Source& src, Vec2 p, double tol)
+    {
+            if (src.closed) {
+                return std::nullopt;
+            }
+            double length = 0.0;
+            for (std::size_t k = 0; k + 1 < src.points.size(); ++k) {
+                length += distance(src.points[k], src.points[k + 1]);
+            }
+            const double near = std::max(tol, 0.02 * length);
+            for (const Vec2& end : {src.points.front(), src.points.back()}) {
+                if (distance(end, p) <= near) {
+                    return end;
+                }
+            }
+            return std::nullopt;
     }
-    for (const auto& [component, boundary] : boundaries) {
-        // La cara más pequeña (de otra componente) que contiene este contorno.
-        std::optional<std::size_t> container;
-        for (std::size_t i = 0; i < faces.size(); ++i) {
-            if (faces[i].component == component || faces[i].loop.area <= boundary.area
-                || !contains(faces[i].pieces, faces[i].loop.polygon, boundary.polygon.front())) {
+
+    void collectSources()
+    {
+        for (const Entity& e : sketch.entities()) {
+            if (e.reference || e.construction || std::holds_alternative<Point>(e.geometry)) {
                 continue;
             }
-            if (!container || faces[i].loop.area < faces[*container].loop.area) {
-                container = i;
+            std::vector<Vec2> points = polyline(e.geometry);
+            const bool closed = isClosedCurve(e.geometry);
+            if (points.size() < 2 || (!closed && distance(points.front(), points.back()) <= tolerance)) {
+                continue;  // degenerada o cerrada sobre sí misma
             }
-        }
-        if (container) {
-            profiles[*container].holes.push_back(boundary);
-            profiles[*container].area -= boundary.area;
+            sources.push_back({&e, std::move(points), closed, {}});
         }
     }
-    return profiles;
+
+    void dropCoveredCurves()
+    {
+        // Curvas encimadas: una curva que queda entera sobre otra (duplicada al
+        // copiar y pegar en el sitio, o redibujada encima) no cambia las
+        // regiones, que dependen solo de los puntos que cubren las curvas; se
+        // quita. Sin esto la copia y la original se tocan en todos sus puntos
+        // (ninguna región, y una búsqueda de contactos que no acaba). Las rectas
+        // encimadas ya se tratan aparte (tramos repetidos, más abajo).
+        {
+            struct Extent {
+                double x0, y0, x1, y1;
+            };
+            std::vector<Extent> extents;
+            extents.reserve(sources.size());
+            for (const Source& src : sources) {
+                Extent x{1e300, 1e300, -1e300, -1e300};
+                for (const Vec2& p : src.points) {
+                    x = {std::min(x.x0, p.x), std::min(x.y0, p.y), std::max(x.x1, p.x), std::max(x.y1, p.y)};
+                }
+                extents.push_back(x);
+            }
+            std::vector<bool> drop(sources.size(), false);
+            for (std::size_t i = 0; i < sources.size(); ++i) {
+                if (drop[i] || std::holds_alternative<Line>(sources[i].entity->geometry)) {
+                    continue;
+                }
+                const Extent& host = extents[i];
+                const double slack = 0.02 * std::max(host.x1 - host.x0, host.y1 - host.y0) + tolerance;
+                for (std::size_t j = 0; j < sources.size(); ++j) {
+                    const Extent& x = extents[j];
+                    if (j == i || drop[j] || std::holds_alternative<Line>(sources[j].entity->geometry)
+                        || x.x0 < host.x0 - slack || x.y0 < host.y0 - slack || x.x1 > host.x1 + slack
+                        || x.y1 > host.y1 + slack) {
+                        continue;
+                    }
+                    if (detail::liesOn(sources[j].entity->geometry, sources[i].entity->geometry, tolerance)) {
+                        drop[j] = true;
+                    }
+                }
+            }
+            std::size_t kept = 0;
+            for (std::size_t i = 0; i < sources.size(); ++i) {
+                if (!drop[i]) {
+                    sources[kept++] = std::move(sources[i]);
+                }
+            }
+            sources.resize(kept);
+        }
+    }
+
+    void findContacts()
+    {
+        // Puntos comunes entre curvas. Política de tolerancia:
+        // - Dos curvas tienen un punto común donde están a ≤ «tolerance» (el
+        //   mismo valor que une vértices), tanto si se cruzan como si solo se
+        //   tocan (tangencia exacta o casi exacta: una separación o un solape
+        //   menor que la tolerancia cuenta como contacto).
+        // - Dos puntos comunes entre los que las curvas no se separan más de
+        //   «tolerance» son uno solo: la región entre ellas sería más fina que la
+        //   tolerancia y no se podría construir.
+        // - El punto se afina sobre las curvas exactas (no sobre sus polilíneas):
+        //   el tramo de cada curva empieza y acaba sobre ella, como exige el
+        //   modelador al recortar la arista. Antes se cortaban las polilíneas y el
+        //   corte de una elipse o spline caía fuera de la curva (hasta 0,03 mm):
+        //   ninguna región con esos tramos formaba una cara.
+        // Entre dos rectas el cruce es exacto y analítico.
+    splits.resize(sources.size());
+        // Caja de cada curva (algo holgada: la polilínea de un círculo queda por
+        // dentro de la curva): dos curvas con las cajas separadas no se cruzan, y
+        // no hace falta calcular su intersección.
+        struct Box {
+            double x0, y0, x1, y1;
+        };
+        std::vector<Box> boxes;
+        boxes.reserve(sources.size());
+        for (const Source& src : sources) {
+            Box box{1e300, 1e300, -1e300, -1e300};
+            for (const Vec2& p : src.points) {
+                box.x0 = std::min(box.x0, p.x);
+                box.y0 = std::min(box.y0, p.y);
+                box.x1 = std::max(box.x1, p.x);
+                box.y1 = std::max(box.y1, p.y);
+            }
+            const double margin = 0.05 * std::max(box.x1 - box.x0, box.y1 - box.y0) + 2.0 * tolerance + 1e-9;
+            boxes.push_back({box.x0 - margin, box.y0 - margin, box.x1 + margin, box.y1 + margin});
+        }
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            for (std::size_t j = i + 1; j < sources.size(); ++j) {
+                if (boxes[i].x1 < boxes[j].x0 || boxes[j].x1 < boxes[i].x0 || boxes[i].y1 < boxes[j].y0
+                    || boxes[j].y1 < boxes[i].y0) {
+                    continue;
+                }
+                const auto* lineA = std::get_if<Line>(&sources[i].entity->geometry);
+                const auto* lineB = std::get_if<Line>(&sources[j].entity->geometry);
+                std::vector<Vec2> crossings;  // entre dos rectas (el punto es de las dos)
+                if (lineA && lineB) {
+                    crossings = detail::intersections(detail::curveOf(*sources[i].entity),
+                                                      detail::curveOf(*sources[j].entity));
+                } else {
+                    // Cruces y contactos sobre las curvas exactas (ver la política
+                    // de tolerancia arriba). Cada curva se parte en su propio
+                    // punto: el tramo empieza y acaba sobre la curva.
+                    const bool simple = detail::isSimpleCurve(*sources[i].entity) && detail::isSimpleCurve(*sources[j].entity);
+                    for (const detail::Contact& c :
+                         detail::contacts(sources[i].entity->geometry, sources[j].entity->geometry, tolerance)) {
+                        // Junto a una unión de las dos curvas no es un cruce (dos
+                        // tramos vecinos de una letra se «tocan» ahí).
+                        if (!simple && nearEndpoint(sources[i], c.onFirst, tolerance)
+                            && nearEndpoint(sources[j], c.onSecond, tolerance)) {
+                            continue;
+                        }
+                        splits[i].emplace_back(c.first, c.onFirst);
+                        splits[j].emplace_back(c.second, c.onSecond);
+                    }
+                }
+                // Rectas encimadas (misma recta y tramo en común): ninguna cruza a
+                // la otra, pero cada extremo que cae dentro de la otra la parte.
+                if (lineA && lineB) {
+                    const auto strictlyInside = [&](const Line& host, Vec2 p) {
+                        const Vec2 d{host.end.x - host.start.x, host.end.y - host.start.y};
+                        const double length = std::hypot(d.x, d.y);
+                        if (length <= tolerance) {
+                            return false;
+                        }
+                        const double along = ((p.x - host.start.x) * d.x + (p.y - host.start.y) * d.y) / length;
+                        const double across = ((p.x - host.start.x) * d.y - (p.y - host.start.y) * d.x) / length;
+                        return std::abs(across) <= tolerance && along > tolerance && along < length - tolerance;
+                    };
+                    for (Vec2 p : {lineB->start, lineB->end}) {
+                        if (strictlyInside(*lineA, p)) {
+                            crossings.push_back(p);
+                        }
+                    }
+                    for (Vec2 p : {lineA->start, lineA->end}) {
+                        if (strictlyInside(*lineB, p)) {
+                            crossings.push_back(p);
+                        }
+                    }
+                }
+                for (const Vec2& p : crossings) {
+                    splits[i].emplace_back(positionOn(sources[i].points, p), p);
+                    splits[j].emplace_back(positionOn(sources[j].points, p), p);
+                }
+            }
+        }
+    }
+
+    void cutIntoEdges()
+    {
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            const Source& src = sources[i];
+            const Entity& e = *src.entity;
+            auto& cuts = splits[i];
+            std::ranges::sort(cuts, [](const auto& a, const auto& b) { return a.first < b.first; });
+            // Sin repetir (un cruce en un extremo o dos curvas por el mismo punto).
+            std::vector<std::pair<double, Vec2>> unique;
+            for (const auto& c : cuts) {
+                if (unique.empty() || distance(unique.back().second, c.second) > tolerance) {
+                    unique.push_back(c);
+                }
+            }
+            if (src.closed && unique.size() >= 2 && distance(unique.front().second, unique.back().second) <= tolerance) {
+                unique.pop_back();
+            }
+            if (src.closed && unique.empty()) {
+                closedCurves.push_back(&e);  // sin contactos: contorno por sí sola
+                continue;
+            }
+            // Un solo contacto (dos círculos tangentes): la curva entera es una
+            // vuelta entera que sale y vuelve a ese vértice, para que el grafo vea
+            // que las dos figuras se tocan y la región entre ellas se cierre ahí.
+
+            // Parámetro de la curva en una posición de su polilínea.
+            const detail::Sampling sampling = detail::sampling(e.geometry);
+            const auto parameterAt = [&](double position) {
+                return sampling.from + (sampling.to - sampling.from) * position / sampling.segments;
+            };
+            // Tramos: entre cortes consecutivos (y los extremos, si es abierta).
+            std::vector<std::pair<double, Vec2>> marks;
+            const double last = double(src.points.size() - 1);
+            if (!src.closed) {
+                marks.emplace_back(0.0, src.points.front());
+            }
+            for (const auto& c : unique) {
+                if (src.closed || (distance(c.second, src.points.front()) > tolerance
+                                   && distance(c.second, src.points.back()) > tolerance)) {
+                    marks.push_back(c);
+                }
+            }
+            if (src.closed) {
+                marks.emplace_back(marks.front().first + last, marks.front().second);  // vuelta completa
+            } else {
+                marks.emplace_back(last, src.points.back());
+            }
+            const bool whole = marks.size() == 2 && !src.closed;
+            for (std::size_t k = 0; k + 1 < marks.size(); ++k) {
+                const auto [t0, p0] = marks[k];
+                const auto [t1, p1] = marks[k + 1];
+                if (distance(p0, p1) <= tolerance && t1 - t0 < 1.0) {
+                    continue;  // tramo nulo
+                }
+                Edge edge;
+                edge.entity = e.id;
+                edge.from = vertexAt(p0);
+                edge.to = vertexAt(p1);
+                edge.points.push_back(p0);
+                for (double t = std::floor(t0) + 1.0; t < t1 - 1e-9; t += 1.0) {
+                    edge.points.push_back(src.points[std::size_t(std::fmod(t, last))]);
+                }
+                edge.points.push_back(p1);
+                edge.atStart = leaving(e.geometry, parameterAt(t0), edge.points, true);
+                edge.atEnd = leaving(e.geometry, parameterAt(t1), edge.points, false);
+                edge.geometry = &e.geometry;
+                edge.tStart = parameterAt(t0);
+                edge.tEnd = parameterAt(t1);
+                edge.area = detail::areaIntegral(e.geometry, parameterAt(t0), parameterAt(t1),
+                                                 int(std::ceil(t1 - t0 - 1e-9)));
+                if (!whole) {
+                    edge.trim = Trim{p0, p1};
+                }
+                edges.push_back(std::move(edge));
+            }
+        }
+    }
+
+    void dropRepeatedLines()
+    {
+        // Tramos de recta repetidos (dos rectas encimadas dan el mismo tramo
+        // entre los mismos vértices): se queda uno solo. Solo rectas: un tramo
+        // corto de curva también puede tener una polilínea de dos puntos (la lente
+        // fina entre dos círculos que casi se tocan) y no repite al de la otra.
+        {
+            std::map<std::pair<int, int>, bool> seen;  // pareja de vértices (ordenada) ya vista
+            for (Edge& e : edges) {
+                if (!e.alive || e.geometry == nullptr || !std::holds_alternative<Line>(*e.geometry)) {
+                    continue;
+                }
+                const std::pair<int, int> key{std::min(e.from, e.to), std::max(e.from, e.to)};
+                if (!seen.emplace(key, true).second) {
+                    e.alive = false;
+                }
+            }
+        }
+    }
+
+    void pruneLooseEdges()
+    {
+        // Quita las aristas sueltas (con un extremo que no se une a nada): no
+        // pueden cerrar ninguna región.
+        std::vector<int> degree(vertices.size(), 0);
+        for (const Edge& e : edges) {
+            if (e.alive) {
+                ++degree[e.from];
+                ++degree[e.to];
+            }
+        }
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (Edge& e : edges) {
+                if (e.alive && (degree[e.from] < 2 || degree[e.to] < 2)) {
+                    e.alive = false;
+                    --degree[e.from];
+                    --degree[e.to];
+                    changed = true;
+                }
+            }
+        }
+    }
+
+    int find(int v)
+    {
+            while (parent[v] != v) {
+                v = parent[v] = parent[parent[v]];
+            }
+            return v;
+    }
+
+    void linkComponents()
+    {
+    parent.resize(vertices.size());
+        for (std::size_t i = 0; i < parent.size(); ++i) {
+            parent[i] = int(i);
+        }
+        for (const Edge& e : edges) {
+            if (e.alive) {
+                parent[find(e.from)] = find(e.to);
+            }
+        }
+    }
+
+    static int twin(int h)
+    {
+    return h ^ 1;
+    }
+
+    int next(int h)
+    {
+            const std::vector<int>& list = outgoing[halfEdges[h].to];
+            const auto it = std::ranges::find(list, twin(h));
+            const std::size_t i = std::size_t(it - list.begin());
+            return list[(i + list.size() - 1) % list.size()];
+    }
+
+    void orderHalfEdges()
+    {
+        for (std::size_t i = 0; i < edges.size(); ++i) {
+            const Edge& e = edges[i];
+            if (!e.alive) {
+                continue;
+            }
+            const auto towards = [](Vec2 from, Vec2 to) { return std::atan2(to.y - from.y, to.x - from.x); };
+            // Un punto a un cuarto del recorrido desde cada extremo.
+            const Vec2 nearStart = e.points[std::max<std::size_t>(1, e.points.size() / 4)];
+            const Vec2 nearEnd = e.points[std::min(e.points.size() - 2, e.points.size() - 1 - e.points.size() / 4)];
+            halfEdges.push_back({int(i), false, e.from, e.to, sortAngle(e.atStart.angle), e.atStart.curvature,
+                                 towards(e.points.front(), nearStart)});
+            halfEdges.push_back({int(i), true, e.to, e.from, sortAngle(e.atEnd.angle), e.atEnd.curvature,
+                                 towards(e.points.back(), nearEnd)});
+        }
+        for (std::size_t h = 0; h < halfEdges.size(); ++h) {
+            outgoing[halfEdges[h].from].push_back(int(h));
+        }
+        for (auto& [vertex, list] : outgoing) {
+            std::ranges::sort(list, [&](int a, int b) {
+                const HalfEdge& p = halfEdges[a];
+                const HalfEdge& q = halfEdges[b];
+                if (std::abs(p.angle - q.angle) > 1e-6) {
+                    return p.angle < q.angle;
+                }
+                // Tangentes: primero la que gira hacia la derecha (horario), la
+                // de menor curvatura; con la misma, la que se aparta a la derecha.
+                if (std::abs(p.curvature - q.curvature) > 1e-9 * (1.0 + std::abs(p.curvature) + std::abs(q.curvature))) {
+                    return p.curvature < q.curvature;
+                }
+                return angleDifference(p.farAngle, q.farAngle) < 0.0;
+            });
+        }
+    }
+
+    void traceCycles()
+    {
+        std::vector<bool> used(halfEdges.size(), false);
+        for (std::size_t start = 0; start < halfEdges.size(); ++start) {
+            if (used[start]) {
+                continue;
+            }
+            Cycle cycle;
+            int h = int(start);
+            while (!used[h]) {
+                used[h] = true;
+                cycle.halfEdges.push_back(h);
+                const Edge& e = edges[halfEdges[h].edge];
+                std::vector<Vec2> pts = e.points;
+                if (halfEdges[h].reversed) {
+                    std::ranges::reverse(pts);
+                }
+                cycle.polygon.insert(cycle.polygon.end(), pts.begin(), pts.end() - 1);
+                h = next(h);
+            }
+            // Área con signo sobre las curvas exactas (no la del polígono).
+            cycle.area = 0.0;
+            for (const int k : cycle.halfEdges) {
+                const double a = edges[std::size_t(halfEdges[std::size_t(k)].edge)].area;
+                cycle.area += halfEdges[std::size_t(k)].reversed ? -a : a;
+            }
+            cycle.component = find(halfEdges[start].from);
+            if (std::abs(cycle.area) > kMinArea) {
+                cycles.push_back(std::move(cycle));
+            }
+        }
+    }
+
+    void buildRegions()
+    {
+        for (const Cycle& cycle : cycles) {
+            if (cycle.area > 0.0) {
+                std::vector<CurvePiece> pieces;
+                for (const int h : cycle.halfEdges) {
+                    const Edge& e = edges[std::size_t(halfEdges[std::size_t(h)].edge)];
+                    pieces.push_back({e.geometry, e.tStart, e.tEnd, halfEdges[std::size_t(h)].reversed});
+                }
+                faces.push_back({toLoop(cycle, halfEdges, edges, false), cycle.component, std::move(pieces)});
+            } else {
+                boundaries[cycle.component] = toLoop(cycle, halfEdges, edges, true);
+            }
+        }
+        int nextComponent = int(vertices.size());
+        for (const Entity* e : closedCurves) {
+            Loop loop;
+            loop.edges = {{e->id, false, std::nullopt}};
+            loop.polygon = polyline(e->geometry);
+            loop.polygon.pop_back();
+            loop.area = std::abs(signedArea(loop.polygon));
+            if (const auto* c = std::get_if<Circle>(&e->geometry)) {
+                loop.area = std::numbers::pi * c->radius * c->radius;
+            } else if (const auto* el = std::get_if<Ellipse>(&e->geometry)) {
+                loop.area = std::numbers::pi * el->majorRadius * el->minorRadius;
+            }
+            boundaries[nextComponent] = loop;
+            const detail::Sampling range = detail::sampling(e->geometry);
+            std::vector<CurvePiece> pieces{{&e->geometry, range.from, range.to, signedArea(loop.polygon) < 0.0, true}};
+            faces.push_back({std::move(loop), nextComponent, std::move(pieces)});
+            ++nextComponent;
+        }
+    }
+
+    std::vector<Profile> assignHoles()
+    {
+        std::vector<Profile> profiles;
+        for (const Region& face : faces) {
+            Profile profile;
+            profile.outer = face.loop;
+            profile.area = face.loop.area;
+            profiles.push_back(std::move(profile));
+        }
+        for (const auto& [component, boundary] : boundaries) {
+            // La cara más pequeña (de otra componente) que contiene este contorno.
+            std::optional<std::size_t> container;
+            for (std::size_t i = 0; i < faces.size(); ++i) {
+                if (faces[i].component == component || faces[i].loop.area <= boundary.area
+                    || !contains(faces[i].pieces, faces[i].loop.polygon, boundary.polygon.front())) {
+                    continue;
+                }
+                if (!container || faces[i].loop.area < faces[*container].loop.area) {
+                    container = i;
+                }
+            }
+            if (container) {
+                profiles[*container].holes.push_back(boundary);
+                profiles[*container].area -= boundary.area;
+            }
+        }
+        return profiles;
+    }
+};
+
+} // namespace
+
+std::vector<Profile> findProfiles(const Sketch& sketch, double tolerance)
+{
+    return ProfileFinder(sketch, tolerance).run();
 }
 
 namespace {
