@@ -10,6 +10,12 @@ Qué cambió en cada entrega, en qué archivos y **cómo volver atrás** si algo
 
 ---
 
+## La suite de pruebas corre en paralelo (21 dic. 2026, rama `feature/pruebas-en-paralelo`)
+
+- **Qué:** en Windows, `ctest` reparte `nuf_tests` en 24 partes (`--shard-index`) y corre 8 a la vez (`CMakePresets.json`), cada una con su carpeta temporal. **No se quitó ni se ocultó ninguna prueba** (474 casos comprobados). De 355 s a 97–119 s en este equipo (12 hilos).
+- **Cómo comprobar que un cambio no rompe nada:** mientras trabajas, `nuf_tests "<filtro o [etiqueta]>"`; antes de fusionar, `ctest --preset windows-release` (todo); si tocaste la interfaz, además `NufioCAD.exe --prueba-interfaz`.
+- **Cómo volver atrás:** `git revert -m 1` sobre la fusión de esa rama.
+
 ## Versión 0.2.4: tutorial, código ordenado y limpieza (18 dic. 2026)
 
 - **Rendimiento:** **sin cambios de rendimiento** en esta versión; no hay mejoras ni empeoramientos medidos. Los 265 casos de pruebas que ya existían el 16 nov. tardan hoy 10,9 s (antes, 16 s), sin tocar su código de cálculo; la suite completa (474 casos) tarda 355 s solo porque creció (ver la entrada siguiente).

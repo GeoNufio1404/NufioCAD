@@ -55,8 +55,18 @@ include(Catch)
 if(WIN32)
     # En Windows ctest pasa el nombre de cada prueba con la página de códigos
     # del sistema, no en UTF-8, y Catch2 no encuentra las que llevan tildes:
-    # se ejecuta el binario entero como una sola prueba.
-    add_test(NAME nuf_tests COMMAND nuf_tests)
+    # por eso no se registra cada caso, sino el binario repartido en partes
+    # (--shard-index) que ctest corre a la vez. Juntas son la suite completa.
+    # Cada parte tiene su carpeta temporal para que no se pisen archivos.
+    set(NUF_TEST_SHARDS 24)
+    math(EXPR last_shard "${NUF_TEST_SHARDS} - 1")
+    foreach(shard RANGE ${last_shard})
+        set(shard_tmp "${CMAKE_CURRENT_BINARY_DIR}/tmp/${shard}")
+        file(MAKE_DIRECTORY "${shard_tmp}")
+        add_test(NAME nuf_tests_${shard}
+                 COMMAND nuf_tests --shard-count ${NUF_TEST_SHARDS} --shard-index ${shard})
+        set_tests_properties(nuf_tests_${shard} PROPERTIES ENVIRONMENT "TMP=${shard_tmp};TEMP=${shard_tmp}")
+    endforeach()
 else()
     # PRE_TEST: descubre las pruebas al correr ctest.
     catch_discover_tests(nuf_tests DISCOVERY_MODE PRE_TEST)
